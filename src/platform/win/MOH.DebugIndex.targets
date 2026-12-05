@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <PropertyGroup>
+    <MOHDebugIndexPython Condition="'$(MOHDebugIndexPython)'==''">python</MOHDebugIndexPython>
+  </PropertyGroup>
+  <Target Name="MOHDebugSourceIndex"
+          Condition="'$(Configuration)|$(Platform)'=='Debug|Win32' and '$(DesignTimeBuild)'!='true'">
+    <Exec WorkingDirectory="$(ProjectDir)..\..\.."
+          Command="&quot;$(MOHDebugIndexPython)&quot; -B &quot;$(ProjectDir)..\..\..\tools\debug_source_index.py&quot; --configuration Debug" />
+  </Target>
+</Project>

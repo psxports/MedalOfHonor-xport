@@ -1,18 +1,14 @@
 #include "game_shell_signatures.h"
+#include "batch.h"
 #include "psx.h"
+#include "psx_spu.h"
+#include "psx_gpu.h"
 #include "xport_trace.h"
-
-uint32 sub_800269C8(void);
 
 uint32 sub_8001AB5C(uint32 counter)
 {
-    uint32 control, mask, value;
     FUNCTION_MARKER(0x8001AB5Cu, "SLUS_009.74");
-    control = r_u32(0x8002E128u);
-    mask = r_u32(0x8002E130u + (counter & 0xFFFFu) * 4u);
-    value = r_u32(control + 4u);
-    w_u32(control + 4u, value & ~mask);
-    return 1u;
+    return psx_root_counter_stop(counter);
 }
 
 uint32 sub_8001D140(uint32 callback)
@@ -26,37 +22,32 @@ uint32 sub_8001D140(uint32 callback)
 
 uint32 sub_80016D40(uint32 callback)
 {
-    uint32 previous;
+    PsxInterruptCallback previous;
     FUNCTION_MARKER(0x80016D40u, "SLUS_009.74");
-    if (r_u8(0x8002DF1Au) >= 2u)
-        moh_draft_indirect_call(r_u32(0x8002DF14u), 0x80014828u, callback);
-    previous = r_u32(0x8002DF24u);
-    w_u32(0x8002DF24u, callback);
-    return previous;
+    if (callback)
+        draft_fail_fast("TODO: nonnull guest DrawSyncCallback adapter", 0x80016D40u);
+    previous = DrawSyncCallback(NULL);
+    if (!previous) return 0u;
+    if (previous == sub_8005173C) return 0x8005173Cu;
+    draft_fail_fast("TODO: previous native DrawSyncCallback identity", 0x80016D40u);
+    return 0u;
 }
 
-uint32 sub_8001CB6C(void)
+void sub_8001CB6C(void)
 {
     FUNCTION_MARKER(0x8001CB6Cu, "SLUS_009.74");
-    return moh_draft_indirect_call(r_u32(r_u32(0x8002F258u) + 16u));
+    stopIntr();
 }
 
-uint32 sub_8001D160(void)
+void sub_8001D160(void)
 {
     FUNCTION_MARKER(0x8001D160u, "SLUS_009.74");
-    return sub_800269C8();
+    sub_800269C8();
 }
 
-void moh_native_spu_quit(void)
+void native_spu_quit(void)
 {
-    /* Native SPU teardown replaces BIOS interrupt and event teardown */
-    SpuQuit();
-    if (r_u32(0x800303BCu) == 1u) {
-        w_u32(0x800303BCu, 0u);
-        w_u32(0x800302F4u, 0u);
-        w_u32(0x800302F8u, 0u);
-        /* TODO Native teardown owns original 2ACD0, 2B058 and 1D1A0 event effects */
-    }
+    sub_8001D160();
 }
 
 uint32 sub_8001CFB4(void)
@@ -65,7 +56,7 @@ uint32 sub_8001CFB4(void)
     FUNCTION_MARKER(0x8001CFB4u, "SLUS_009.74");
     if (!r_u16(0x8002E1D0u)) return 0u;
     /* TODO Raw callback teardown requires a native interrupt adapter */
-    moh_draft_missing_call(0x8001AF88u);
+    draft_missing_call(0x8001AF88u);
     interrupt_mask = r_u32(0x8002F260u);
     dma_control = r_u32(0x8002F264u);
     w_u16(0x8002E202u, r_u16(interrupt_mask));
@@ -75,27 +66,27 @@ uint32 sub_8001CFB4(void)
     w_u16(interrupt_status, r_u16(interrupt_mask));
     dma_control = r_u32(0x8002F264u);
     w_u32(dma_control, r_u32(dma_control) & 0x77777777u);
-    moh_draft_missing_call(0x800269B8u);
+    draft_missing_call(0x800269B8u);
     w_u16(0x8002E1D0u, 0u);
     return 0x8002E1D0u;
 }
 
-uint32 sub_8001AF68(void)
+void sub_8001AF68(void)
 {
     FUNCTION_MARKER(0x8001AF68u, "SLUS_009.74");
-    return moh_draft_missing_call(0x80021B80u, 1u);
+    sub_80021B80(1);
 }
 
 uint32 sub_80016D30(void)
 {
     FUNCTION_MARKER(0x80016D30u, "SLUS_009.74");
-    return r_u8(0x8002DF1Au);
+    return (uint8)graph_debug_level;
 }
 
 uint32 sub_8002666C(uint32 callback)
 {
     FUNCTION_MARKER(0x8002666Cu, "SLUS_009.74");
-    return moh_draft_missing_call(0x8001CAA8u, 9u, callback);
+    return sub_8001CAA8(9, callback);
 }
 
 uint32 sub_80022E54(void)
@@ -110,16 +101,8 @@ void sub_8001DFB0(uint32 allocation)
     if (allocation) sub_80036E44(allocation);
 }
 
-uint32 sub_800269C8(void)
+void sub_800269C8(void)
 {
     FUNCTION_MARKER(0x800269C8u, "SLUS_009.74");
-    if (r_u32(0x800303BCu) != 1u) return 1u;
-    w_u32(0x800303BCu, 0u);
-    moh_draft_missing_call(0x8001AF88u);
-    w_u32(0x800302F4u, 0u);
-    w_u32(0x800302F8u, 0u);
-    sub_8002ACD0(0u);
-    moh_draft_missing_call(0x8002B058u, r_u32(0x80030354u));
-    moh_draft_missing_call(0x8001D1A0u, r_u32(0x80030354u));
-    return moh_draft_missing_call(0x8001AD38u);
+    spu_sequence_vm_quit();
 }

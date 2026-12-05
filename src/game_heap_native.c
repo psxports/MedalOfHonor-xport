@@ -26,27 +26,27 @@ uint32 sub_80016718(uint32 size)
     {
         allocation = sub_80036BF0(size);
         if (allocation) return allocation;
-        moh_draft_indirect_call(r_u32(0x80035D1Cu));
+        draft_indirect_call(r_u32(0x80035D1Cu));
     }
 }
 
 uint32 sub_80036DC4(uint32 size, uint32 count, uint32 owner, uint32 flags)
 {
     uint32 allocation, cursor, units;
-    FUNCTION_MARKER(0x80036DC4u, "SLUS_009.74");
-    if (count != 1u) size *= count;
-    if (!size) return 0u;
+    FUNCTION_MARKER(0x80036DC4, "SLUS_009.74");
+    if (count != 1) size *= count;
+    if (!size) return 0;
     allocation = sub_80036C14(size, owner, flags);
-    if (!allocation) return 0u;
+    if (!allocation) return 0;
     cursor = allocation;
-    units = r_u32(allocation - 16u) - 1u;
+    units = r_u32(allocation - 16) - 1;
     do
     {
-        w_u32(cursor, 0u);
-        w_u32(cursor + 4u, 0u);
-        w_u32(cursor + 8u, 0u);
-        w_u32(cursor + 12u, 0u);
-        cursor += 16u;
+        w_u32(cursor, 0);
+        w_u32(cursor + 4, 0);
+        w_u32(cursor + 8, 0);
+        w_u32(cursor + 12, 0);
+        cursor += 16;
         --units;
     } while (units);
     return allocation;
@@ -54,6 +54,6 @@ uint32 sub_80036DC4(uint32 size, uint32 count, uint32 owner, uint32 flags)
 
 uint32 sub_80036DA0(uint32 size, uint32 count)
 {
-    FUNCTION_MARKER(0x80036DA0u, "SLUS_009.74");
-    return sub_80036DC4(size, count, 0u, 0u);
+    FUNCTION_MARKER(0x80036DA0, "SLUS_009.74");
+    return sub_80036DC4(size, count, 0, 0);
 }

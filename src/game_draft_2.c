@@ -1,42 +1,96 @@
 #include "psx.h"
+#include "psx_gpu.h"
+#include "psx_spu.h"
+#include "psx_stream.h"
 #include "game_draft_signatures.h"
+#include "batch.h"
+#include <string.h>
 
 /* Unverified draft C, integration and adapters are deferred */
 
-uint32 sub_8001AC88(uint32 a0)
+uint32 sub_8001AC88(uint32 string)
 {
-    uint32 length = 0;
-    if (a0) while (r_u8(a0++)) ++length;
-    return length;
+    FUNCTION_MARKER(0x8001AC88, "SLUS_009.74");
+    if (!string)
+        return 0;
+    return strlen_guest(string);
 }
 
-uint32 sub_8001D0CC(uint32 a0, uint32 a1)
+void sub_8001D0CC(uint32 destination, uint32 words)
 {
-    /* Continued from the existing word-clear draft */
-    uint32 remaining = a1 - 1u;
-    if (a1) do { w_u32(a0, 0u); a0 += 4u; --remaining; } while (remaining != 0xFFFFFFFFu);
-    return remaining;
+    uint32 bytes;
+    void *native_destination;
+    FUNCTION_MARKER(0x8001D0CC, "SLUS_009.74");
+    if (!words)
+        return;
+    if (words > 0x3FFFFFFF || (destination & 3))
+        xport_unimplemented_failfast();
+    bytes = words * 4;
+    native_destination = psx_addr(destination, bytes);
+    if (!native_destination)
+        xport_unimplemented_failfast();
+    memset(native_destination, 0, bytes);
 }
 
-uint32 sub_80023CDC(uint32 a0) { return sub_800272BC(1u, a0); }
-uint32 sub_80023CAC(uint32 a0) { return sub_8002703C(1u, a0); }
-uint32 sub_80028A74(uint32 a0, uint32 a1) { return sub_800272BC(a0, a1); }
-uint32 sub_80023C08(void) { return r_u32(0x800345D4u); }
-uint32 sub_80023BF8(void) { w_u32(0x800345D4u, 1u); return 1u; }
-void sub_80022E08(uint32 a0) { w_u32(0x800D0A78u, a0); }
-uint32 sub_80022E48(void) { return 0x80034602u; }
-uint32 sub_80022E20(uint32 a0) { return r_u32(0x800345F4u + (a0 << 2)); }
+uint32 sub_80023CDC(uint32 result)
+{
+    FUNCTION_MARKER(0x80023CDC, "SLUS_009.74");
+    return sub_800272BC(1, result);
+}
+
+uint32 sub_80023CAC(uint32 result)
+{
+    FUNCTION_MARKER(0x80023CAC, "SLUS_009.74");
+    return sub_8002703C(1, result);
+}
+uint32 sub_80028A74(uint32 mode, uint32 result)
+{
+    FUNCTION_MARKER(0x80028A74, "SLUS_009.74");
+    return sub_800272BC(mode, result);
+}
+uint32 sub_80023C08(void)
+{
+    FUNCTION_MARKER(0x80023C08u, "SLUS_009.74");
+    return r_u32(0x800345D4u);
+}
+uint32 sub_80023BF8(void)
+{
+    FUNCTION_MARKER(0x80023BF8u, "SLUS_009.74");
+    w_u32(0x800345D4u, 1u);
+    return 1u;
+}
+void sub_80022E08(uint32 a0)
+{
+    FUNCTION_MARKER(0x80022E08u, "SLUS_009.74");
+    w_u32(0x800D0A78u, a0);
+}
+
+uint32 sub_80022E48(void)
+{
+    FUNCTION_MARKER(0x80022E48u, "SLUS_009.74");
+    return 0x80034602u;
+}
+
+uint32 sub_80022E20(uint32 a0)
+{
+    FUNCTION_MARKER(0x80022E20u, "SLUS_009.74");
+    return r_u32(0x800345F4u + (a0 << 2));
+}
 
 uint32 sub_8001E0EC(uint32 a0)
 {
-    uint32 previous = r_u32(0x8003504Cu);
+    uint32 previous;
+    FUNCTION_MARKER(0x8001E0ECu, "SLUS_009.74");
+    previous = r_u32(0x8003504Cu);
     w_u32(0x8003504Cu, a0);
     return previous;
 }
 
 uint32 sub_8002AE48(uint32 a0)
 {
-    uint32 previous = r_u32(0x800D0A88u);
+    uint32 previous;
+    FUNCTION_MARKER(0x8002AE48u, "SLUS_009.74");
+    previous = r_u32(0x800D0A88u);
     w_u32(0x800D0A88u, a0);
     return previous;
 }
@@ -50,11 +104,10 @@ uint32 sub_80025130(uint32 a0, uint32 a1)
     return 1u;
 }
 
-uint32 sub_80017D68(uint32 a0, uint32 a1, uint32 a2)
+uint32 sub_80017D68(uint32 dfe, uint32 dtd, uint32 tpage)
 {
-    uint32 command = 0xE1000000u;
-    if (a1) command |= 0x200u;
-    return command | (a2 & 0x9FFu) | (a0 ? 0x400u : 0u);
+    FUNCTION_MARKER(0x80017D68, "SLUS_009.74");
+    return psx_draw_mode(dfe, dtd, tpage);
 }
 
 uint32 sub_80021888(void)
@@ -67,35 +120,37 @@ uint32 sub_80021888(void)
 
 uint32 sub_8001CB08(uint32 a0)
 {
-    /* TODO Bind the callback table to native targets */
-    return moh_draft_indirect_call(r_u32(r_u32(0x8002F258u) + 20u), 4u, a0);
+    FUNCTION_MARKER(0x8001CB08u, "SLUS_009.74");
+    return vsync_callback_image_guest(4u, a0, NULL);
 }
 
 uint32 sub_8001CAD8(uint32 argument0, uint32 argument1)
 {
-    /* TODO Bind the callback table and its forwarded argument ABI */
-    return moh_draft_indirect_call(r_u32(r_u32(0x8002F258u) + 4u), argument0, argument1);
+    FUNCTION_MARKER(0x8001CAD8u, "SLUS_009.74");
+    return dma_callback_image_guest(argument0, argument1, NULL);
 }
 
 uint32 sub_8001AD98(void)
 {
-    sub_80023B80();
-    moh_draft_missing_call(0x8001985Cu);
-    moh_draft_missing_call(0x80022600u);
+    FUNCTION_MARKER(0x8001AD98u, "SLUS_009.74");
+    sdk_ds_stop_native();
+    sdk_ds_command_queue_flush_native();
+    sub_80022600();
     return sub_80023BF8();
 }
 
-uint32 moh_native_cd_stop(void)
+uint32 native_cd_stop(void)
 {
     /* Synchronous native reads have no CD interrupt pipeline to stop */
     w_u32(0x800345D4u, 0u);
     w_u32(0x80035044u, 0u);
     w_u32(0x80035048u, 0u);
-    return moh_native_cd_reset();
+    return native_cd_reset();
 }
 
 uint32 sub_80022D34(void)
 {
+    FUNCTION_MARKER(0x80022D34u, "SLUS_009.74");
     w_u32(0x800345D4u, 0u);
     sub_80027A18();
     w_u32(0x80035044u, 0u);
@@ -103,15 +158,12 @@ uint32 sub_80022D34(void)
     return sub_8001CB3C(0u, 0u);
 }
 
-uint32 sub_80018794(uint32 a0)
+void sub_80018794(uint32 source)
 {
-    uint32 target;
-    w_u32(r_u32(0x8002E020u), 0x04000002u);
-    w_u32(r_u32(0x8002E024u), a0);
-    w_u32(r_u32(0x8002E028u), 0u);
-    target = r_u32(0x8002E02Cu);
-    w_u32(target, 0x01000401u);
-    return target;
+    FUNCTION_MARKER(0x80018794, "SLUS_009.74");
+    if (!gpu_port_write(4, 0x04000002))
+        draft_fail_fast("Unsupported GPU linked mode", 0x80018794);
+    gpu_submit_linked_guest_native(source);
 }
 
 uint32 sub_8001AEE8(uint32 a0)
@@ -130,27 +182,19 @@ uint32 sub_8001F740(uint32 first_high_product, uint32 first_dividend, uint32 sec
     w_u32(0x800D1590u, 6u);
     w_u16(0x800D1598u, (uint16)left);
     w_u16(0x800D159Au, (uint16)right);
-    return moh_draft_missing_call(0x80028F40u, 0x800D1590u, second_high_product, (uint32)((sint32)second_dividend >> 31));
+    return draft_missing_call(0x80028F40u, 0x800D1590u, second_high_product, (uint32)((sint32)second_dividend >> 31));
 }
 
-void sub_80020138(void) { sub_8001FF08(0u); }
+void sub_80020138(void)
+{
+    FUNCTION_MARKER(0x80020138, "SLUS_009.74");
+    sub_8001FF08(0);
+}
 
 void sub_8001F17C(void)
 {
-    sub_8001AF88();
-    if (r_u32(0x80035064u) == 1u)
-    {
-        sub_8001D0F0(0u);
-        sub_8001D1B0(0u);
-    }
-    else
-    {
-        moh_draft_missing_call(0x80028B60u, 0u);
-        moh_draft_missing_call(0x80028B90u, 0u);
-    }
-    w_u8(r_u32(0x8002F37Cu), 0u);
-    w_u8(r_u32(0x8002F388u), 0u);
-    sub_8001AD38();
+    FUNCTION_MARKER(0x8001F17C, "SLUS_009.74");
+    StUnSetRing();
 }
 
 uint32 sub_80016CD4(uint32 a0)
@@ -158,17 +202,15 @@ uint32 sub_80016CD4(uint32 a0)
     uint32 previous = r_u8(0x8002DF1Au);
     w_u8(0x8002DF1Au, (uint8)a0);
     if (a0 & 255u)
-        moh_draft_indirect_call(r_u32(0x8002DF14u), 0x800147E8u,
+        draft_indirect_call(r_u32(0x8002DF14u), 0x800147E8u,
             r_u8(0x8002DF1Au), r_u8(0x8002DF18u), r_u8(0x8002DF1Bu));
     return previous;
 }
 
-uint32 sub_80016DA0(uint32 a0)
+void sub_80016DA0(uint32 enabled)
 {
-    if (r_u8(0x8002DF1Au) >= 2u)
-        moh_draft_indirect_call(r_u32(0x8002DF14u), 0x80014844u, a0);
-    if (!a0) sub_800191F8(0x8002DF84u, 0xFFFFFFFFu, 20u);
-    return moh_draft_indirect_call(r_u32(r_u32(0x8002DF10u) + 16u), a0 ? 0x03000000u : 0x03000001u);
+    FUNCTION_MARKER(0x80016DA0, "SLUS_009.74");
+    SetDispMask(enabled != 0);
 }
 
 uint32 sub_80016FBC(uint32 a0, uint32 a1, uint32 a2, uint32 a3)
@@ -177,15 +219,26 @@ uint32 sub_80016FBC(uint32 a0, uint32 a1, uint32 a2, uint32 a3)
     sub_80016EA0(0x80014890u, a0);
     color = ((a3 & 255u) << 16) | ((a2 & 255u) << 8) | (a1 & 255u);
     table = r_u32(0x8002DF10u);
-    return moh_draft_indirect_call(r_u32(table + 8u), r_u32(table + 12u), a0, 8u, color);
+    return draft_indirect_call(r_u32(table + 8u), r_u32(table + 12u), a0, 8u, color);
 }
 
-uint32 sub_8001704C(uint32 a0, uint32 a1)
+uint32 sub_8001704C(uint32 rectangle, uint32 pixels)
 {
-    uint32 table;
-    sub_80016EA0(0x800148A8u, a0);
-    table = r_u32(0x8002DF10u);
-    return moh_draft_indirect_call(r_u32(table + 8u), r_u32(table + 32u), a0, 8u, a1);
+    PSX_RECT *area;
+    uint32 *source;
+    sint32 width, height;
+    uint32 bytes;
+    FUNCTION_MARKER(0x8001704C, "SLUS_009.74");
+    width = r_s16(rectangle + 4);
+    height = r_s16(rectangle + 6);
+    if (width < 0 || height < 0)
+        draft_fail_fast("Unsupported image upload extent", rectangle);
+    bytes = (uint32)width * (uint32)height * 2;
+    area = psx_addr(rectangle, 8);
+    source = psx_addr(pixels, bytes ? bytes : 1);
+    if (!area || !source || (rectangle & 1) || (pixels & 3))
+        draft_fail_fast("Invalid image upload span", rectangle);
+    return LoadImagePSX(area, source);
 }
 
 uint32 sub_800172E0(uint32 ot, uint32 incoming_v0)
@@ -193,9 +246,9 @@ uint32 sub_800172E0(uint32 ot, uint32 incoming_v0)
     uint32 table;
     /* TODO Recover the debug-level value carried in incoming v0 at callers */
     if (incoming_v0 >= 2u)
-        moh_draft_indirect_call(r_u32(0x8002DF14u), 0x800148FCu, ot);
+        draft_indirect_call(r_u32(0x8002DF14u), 0x800148FCu, ot);
     table = r_u32(0x8002DF10u);
-    return moh_draft_indirect_call(r_u32(table + 8u), r_u32(table + 24u), ot, 0u, 0u);
+    return draft_indirect_call(r_u32(table + 8u), r_u32(table + 24u), ot, 0u, 0u);
 }
 
 uint32 sub_8002178C(uint32 a0, uint32 a1)
@@ -207,7 +260,7 @@ uint32 sub_8002178C(uint32 a0, uint32 a1)
         if (!alignment)
         {
             /* TODO Map the original BREAK 7 exception */
-            return moh_draft_missing_call(0x800217B8u);
+            return draft_missing_call(0x800217B8u);
         }
         if (a1 % alignment) a1 = (a1 + alignment) & ~r_u32(0x800302ECu);
     }
@@ -238,19 +291,21 @@ uint32 sub_80027A18(void)
 
 uint32 sub_80022BBC(void)
 {
+    FUNCTION_MARKER(0x80022BBC, "SLUS_009.74");
+    ds_require_native_callback_profile();
     sub_80027BDC();
-    sub_80027AEC();
-    w_u32(0x800D0A78u, 0u);
-    w_u32(0x800D0A74u, r_u32(0x800D0A78u));
-    w_u32(0x800D0A70u, 0u);
+    sdk_cd_initialize_volume_native();
+    w_u32(0x800D0A78, 0);
+    w_u32(0x800D0A74, r_u32(0x800D0A78));
+    w_u32(0x800D0A70, 0);
     sub_80022C54();
-    moh_draft_missing_call(0x80019710u, 0u);
-    w_u32(0x80035044u, 0x800233D4u);
-    w_u32(0x80035048u, 0x80023A3Cu);
-    sub_8001CB3C(0u, 0x8002307Cu);
-    w_u32(0x80035064u, 1u);
-    w_u32(0x800345D4u, 1u);
-    return 1u;
+    sub_80019710(0);
+    CdSyncCallback(cd_callback_image_native(0x800233D4, "SLUS_009.74"));
+    CdReadyCallback(cd_callback_image_native(0x80023A3C, "SLUS_009.74"));
+    sub_8001CB3C(0, 0x8002307C);
+    w_u32(0x80035064, 1);
+    w_u32(0x800345D4, 1);
+    return 1;
 }
 
 uint32 sub_80022C54(void)
@@ -283,20 +338,32 @@ uint32 sub_80022C54(void)
     return 1u;
 }
 
-uint32 sub_80037BB4(uint32 a0, uint32 a1)
+uint32 sub_80037BB4(uint32 left, uint32 right)
 {
-    uint32 left_size = sub_8001AC88(a0), size = sub_8001AC88(a1);
-    if (left_size != size) return 0u;
-    while (size >= 4u)
+    uint32 left_size, size, left_word, right_word, left_byte, right_byte;
+    FUNCTION_MARKER(0x80037BB4, "SLUS_009.74");
+    left_size = sub_8001AC88(left);
+    size = sub_8001AC88(right);
+    if (left_size != size) return 0;
+    while (size >= 4)
     {
-        if (r_u32(a0) != r_u32(a1)) return 0u;
-        a0 += 4u; a1 += 4u; size -= 4u;
+        left_word = r_u32(left);
+        left += 4;
+        right_word = r_u32(right);
+        right += 4;
+        if (left_word != right_word) return 0;
+        size -= 4;
     }
-    while (size--)
+    while (size != 0)
     {
-        if (r_u8(a0++) != r_u8(a1++)) return 0u;
+        right_byte = r_u8(right);
+        ++right;
+        left_byte = r_u8(left);
+        ++left;
+        if (left_byte != right_byte) return 0;
+        --size;
     }
-    return 1u;
+    return 1;
 }
 
 uint32 sub_80023AD0(uint32 a0, uint32 a1)
@@ -331,7 +398,7 @@ uint32 sub_80023A3C(uint32 a0, uint32 a1)
     if (result)
     {
         result = r_u32(0x800345D4u);
-        if (result) return moh_draft_indirect_call(r_u32(0x800D0A78u), a0 & 255u, a1);
+        if (result) return draft_indirect_call(r_u32(0x800D0A78u), a0 & 255u, a1);
     }
     return result;
 }
@@ -378,7 +445,7 @@ uint32 sub_800234E4(uint32 a0, uint32 a1)
     if (result)
     {
         result = r_u32(0x800345D4u);
-        if (result) return moh_draft_indirect_call(r_u32(0x800D0A74u), a0 & 255u, a1);
+        if (result) return draft_indirect_call(r_u32(0x800D0A74u), a0 & 255u, a1);
     }
     return result;
 }
@@ -439,7 +506,7 @@ uint32 sub_8002AD00(uint32 a0)
     if ((sint32)count >= 32)
     {
         /* TODO Bind write with the original fd, guest buffer and byte count */
-        moh_draft_missing_call(0x80028264u, 1u, 0x800D1798u, count);
+        draft_missing_call(0x80028264u, 1u, 0x800D1798u, count);
         w_u32(0x800358F0u, 0u);
     }
     result = r_u32(0x800358F0u);
@@ -450,63 +517,22 @@ uint32 sub_8002AD00(uint32 a0)
 
 uint32 sub_80016B60(uint32 mode)
 {
-    uint32 subtype = mode & 7u, graph_type, width, height;
-    if (subtype == 0u || subtype == 3u)
-        moh_draft_missing_call(0x80015B28u, 0x800147B4u, 0x8002DED0u, 0x8002DF18u);
-    if (subtype == 0u || subtype == 3u || subtype == 5u)
-    {
-        sub_800191F8(0x8002DF18u, 0u, 128u);
-        sub_8001CA78();
-        moh_draft_missing_call(0x80022550u, r_u32(0x8002DF10u) & 0xFFFFFFu);
-        w_u8(0x8002DF18u, sub_80018D40(mode));
-        graph_type = r_u8(0x8002DF18u);
-        w_u8(0x8002DF19u, 1u);
-        width = r_u16(0x8002DF98u + 4u * graph_type);
-        graph_type = r_u8(0x8002DF18u);
-        w_u16(0x8002DF1Cu, width);
-        height = r_u16(0x8002DFA4u + 4u * graph_type);
-        w_u16(0x8002DF1Eu, height);
-        sub_800191F8(0x8002DF28u, 0xFFFFFFFFu, 92u);
-        sub_800191F8(0x8002DF84u, 0xFFFFFFFFu, 20u);
-        return r_u8(0x8002DF18u);
-    }
-    if (r_u8(0x8002DF1Au) >= 2u)
-        moh_draft_indirect_call(r_u32(0x8002DF14u), 0x800147D4u, mode);
-    return moh_draft_indirect_call(r_u32(r_u32(0x8002DF10u) + 52u), 1u);
+    FUNCTION_MARKER(0x80016B60, "SLUS_009.74");
+    return ResetGraph((sint32)mode);
 }
 
 uint32 sub_80018AE0(void)
 {
-    uint32 tail, entry, argument0, argument1, target, status_port, target_index;
-    if (r_u32(r_u32(0x8002E02Cu)) & 0x01000000u) return 1u;
-    w_u32(0x8002E04Cu, sub_8001CBAC(0u));
-    while (r_u32(0x8002E040u) != r_u32(0x8002E044u)
-        && !(r_u32(r_u32(0x8002E02Cu)) & 0x01000000u))
-    {
-        tail = r_u32(0x8002E044u);
-        if (((tail + 1u) & 63u) == r_u32(0x8002E040u) && !r_u32(0x8002DF24u))
-            sub_8001CAD8(2u, 0u);
-        status_port = r_u32(0x8002E020u);
-        while (!(r_u32(status_port) & 0x04000000u)) {}
-        target_index = r_u32(0x8002E044u);
-        entry = 0x800CA304u + 96u * r_u32(0x8002E044u);
-        argument0 = r_u32(entry + 4u);
-        argument1 = r_u32(0x800CA30Cu + 96u * r_u32(0x8002E044u));
-        target = r_u32(0x800CA304u + 96u * target_index);
-        /* TODO Resolve the queue callback targets */
-        moh_draft_indirect_call(target, argument0, argument1);
-        w_u32(0x8002E044u, (r_u32(0x8002E044u) + 1u) & 63u);
-    }
-    sub_8001CBAC(r_u32(0x8002E04Cu));
-    if (r_u32(0x8002E040u) == r_u32(0x8002E044u)
-        && !(r_u32(r_u32(0x8002E02Cu)) & 0x01000000u)
-        && r_u32(0x8002DF20u) && r_u32(0x8002DF24u))
-    {
-        target = r_u32(0x8002DF24u);
-        w_u32(0x8002DF20u, 0u);
-        moh_draft_indirect_call(target);
-    }
-    return (r_u32(0x8002E040u) - r_u32(0x8002E044u)) & 63u;
+    const GpuPsyqSubmit *profile;
+    sint32 result;
+    FUNCTION_MARKER(0x80018AE0, "SLUS_009.74");
+    profile = gpu_queue_profile_native();
+    if (!profile || !profile->driver)
+        draft_fail_fast("Unbound GPU queue profile", 0x80018AE0);
+    result = gpu_psyq_queue_pump(profile->driver);
+    if (result < 0)
+        draft_fail_fast("Unsupported GPU queue pump", 0x80018AE0);
+    return result;
 }
 
 uint32 sub_80018E7C(uint32 a0)
@@ -551,12 +577,15 @@ uint32 sub_80017F6C(uint32 a0, uint32 a1)
 
 uint32 sub_80025464(uint32 a0)
 {
-    uint32 skip = 0u, output;
+    uint32 skip = 0u, output, callback_mode, callback;
+    FUNCTION_MARKER(0x80025464u, "SLUS_009.74");
     if (r_u32(0x80034780u) && (r_u8(r_u32(a0 + 60u)) >> 4) == 8u)
         skip = r_u8(a0 + 55u) == 0u;
     w_u32(0x800347B8u, skip);
-    if (!skip) moh_draft_indirect_call(r_u32(0x80034740u), a0);
-    output = moh_draft_indirect_call(r_u32(0x8003473Cu), a0, r_u32(0x800347B8u));
+    if (!skip) draft_indirect_call(r_u32(0x80034740u), a0);
+    callback_mode = r_u32(0x800347B8u);
+    callback = r_u32(0x8003473Cu);
+    output = draft_indirect_call(callback, a0, callback_mode);
     output = sub_8002454C(a0, output & 255u);
     if (output != 90u && output && (sint32)output >= 0) return 0xFFFFFFFCu;
     return output;
@@ -576,7 +605,7 @@ uint32 sub_80023D74(void)
         current = r_u32(0x80034784u);
         w_u32(0x80034778u, 0u); w_u32(0x80034774u, current);
         if (!sub_80023F04(r_u32(0x80034768u) + 240u * current))
-            moh_draft_indirect_call(r_u32(0x80034734u), 0xFFFFu);
+            draft_indirect_call(r_u32(0x80034734u), 0xFFFFu);
         w_u32(0x8003477Cu, 0u);
         while ((sint32)r_u32(0x80034788u) >= (sint32)r_u32(0x80034774u))
             sub_80024238(r_u32(0x80034768u) + 240u * r_u32(0x80034774u));
@@ -585,20 +614,6 @@ uint32 sub_80023D74(void)
     return 0u;
 }
 
-uint32 sub_80036A70(uint32 status)
-{
-    uint32 result;
-    if ((status & 255u) == 2u)
-    {
-        result = moh_draft_missing_call(0x80019640u, r_u32(0x800385A0u));
-        w_u32(0x80038598u, 0u);
-        /* TODO Original v0 is reloaded with the global's high address after the callback */
-        return 0x80040000u;
-    }
-    result = moh_draft_missing_call(0x80019220u, 0x8003859Cu, r_u32(0x80038594u), 0x80037D90u, 0x80u);
-    if ((sint32)result <= 0) moh_draft_missing_call(0x80015B28u, 0x80035F64u);
-    return moh_draft_missing_call(0x80015B28u, 0x80035F44u);
-}
 
 uint32 sub_8002454C(uint32 a0, uint32 a1)
 {
@@ -651,279 +666,85 @@ uint32 sub_8002454C(uint32 a0, uint32 a1)
     return received;
 }
 
-void sub_8001FF08(uint32 a0)
+void sub_8001FF08(uint32 vblank_counter)
 {
-    uint32 mode, counter = 0xF2000002u, reload = 17640u, callback, use_vblank;
-    sint32 delay = 998;
-    while (delay-- >= 0) {}
-    mode = r_u32(0x8002FF5Cu);
-    w_u8(0x8002FF6Eu, 6u); w_u8(0x8002FF6Cu, 0u); w_u8(0x8002FF6Du, 0u);
-    w_u32(0x8002FF68u, 0u);
-    if (mode == 0u) { w_u8(0x8002FF6Eu, 127u); return; }
-    if (mode == 3u) reload = 0x89D0u;
-    else if (mode == 5u)
-    {
-        w_u8(0x8002FF6Eu, 0u);
-        if (a0) { counter = 0xF2000003u; reload = 1u; }
-        else w_u8(0x8002FF6Cu, 1u);
-    }
-    else if (mode != 2u)
-    {
-        if (r_u32(0x8002FF60u)) return;
-        mode = r_u32(0x8002FF5Cu);
-        if (!mode) moh_draft_fail_fast("Original sequencer division by zero", 0x80020008u);
-        /* The full MIPS divides by the requested frequency, unlike the truncated IDA formula */
-        if ((sint32)mode < 70)
-        {
-            reload = (uint32)(2116800 / (sint32)mode);
-            w_u8(0x8002FF6Du, (uint8)(r_u8(0x8002FF6Du) + 1u));
-        }
-        else reload = (uint32)(4233600 / (sint32)mode);
-    }
-    use_vblank = r_u8(0x8002FF6Cu);
-    sub_8001AF88();
-    if (use_vblank) sub_8001CB08(r_u32(0x8002FF64u));
-    else
-    {
-        moh_draft_missing_call(0x8001AB90u, counter);
-        moh_draft_missing_call(0x8001AA90u, counter, reload & 0xFFFFu, 4096u);
-        if (!r_u8(0x8002FF6Eu))
-        {
-            callback = sub_8001CAA8(0u, 0u);
-            w_u32(0x8002FF68u, callback);
-            callback = 0x80020158u;
-        }
-        else callback = r_u8(0x8002FF6Du) ? 0x800201A4u : r_u32(0x8002FF64u);
-        sub_8001CAA8((uint32)(sint32)(sint8)r_u8(0x8002FF6Eu), callback);
-    }
-    sub_8001AD38();
+    FUNCTION_MARKER(0x8001FF08, "SLUS_009.74");
+    spu_sequence_start_timer(vblank_counter);
 }
 
-uint32 sub_800362E8(uint32 a0, uint32 a1, uint32 a2)
+uint32 filename_path_refs_native(uint32 resident_profile, XportMemoryRef destination, uint32 capacity, uint32 filename, uint32 cdrom_prefix)
 {
-    uint32 input = a1, output, byte;
-    /* TODO Local buffer and string SDK adapters are deferred */
-    moh_draft_missing_call(0x8001AD48u, a0, 0x80035D20u);
-    if (a2) moh_draft_missing_call(0x8001ABC8u, a0, 0x80035D24u);
-    if (r_u8(input) != 92u) moh_draft_missing_call(0x8001ABC8u, a0, 0x80035D2Cu);
-    output = a0 + sub_8001AC88(a0);
-    while ((byte = r_u8(input)) != 0u)
-    {
-        w_u8(output++, (uint8)(byte < 97u ? byte : byte - 32u));
-        ++input;
-        if ((sint32)(input - a1) >= 126)
-            moh_draft_missing_call(0x80015B28u, 0x80035D30u, a1, 128u);
+    uint32 source = filename, output;
+    uint8 byte;
+    uint32 empty = resident_profile ? 0x80035D20 : 0x80039DD0;
+    uint32 root = resident_profile ? 0x80035D2C : 0x80039DD4;
+    uint32 diagnostic = resident_profile ? 0x80035D30 : 0x80039DD8;
+    uint32 suffix = resident_profile ? 0x80035D6C : 0x80039E14;
+    char *path = (char *)destination.host_pointer;
+    if (destination.kind == XPORT_MEMORY_REF_GUEST) {
+        strcpy_guest(destination.guest_address, empty);
+        if (cdrom_prefix) strcat_guest(destination.guest_address, 0x80035D24);
+        if (r_u8(filename) != 0x5C) strcat_guest(destination.guest_address, root);
+        output = strlen_guest(destination.guest_address);
+    } else {
+        if (destination.kind != XPORT_MEMORY_REF_HOST || !path || !capacity)
+            draft_fail_fast("Invalid native filename path output", filename);
+        output = 0;
+        path[0] = 0;
+        if (cdrom_prefix) {
+            if (capacity < 7) draft_fail_fast("Native filename path exceeds capacity", filename);
+            memcpy(path, "cdrom:", 7); output = 6;
+        }
+        if (r_u8(filename) != 0x5C) {
+            if (capacity - output < 2) draft_fail_fast("Native filename path exceeds capacity", filename);
+            path[output++] = '\\'; path[output] = 0;
+        }
     }
-    w_u8(output, 0u);
-    moh_draft_missing_call(0x8001ABC8u, a0, 0x80035D6Cu);
-    return a0;
+    byte = r_u8(source);
+    while (byte) {
+        if (destination.kind == XPORT_MEMORY_REF_GUEST)
+            w_u8(destination.guest_address + output, byte < 0x61 ? byte : (uint8)(byte - 0x20));
+        else {
+            if (output >= capacity) draft_fail_fast("Native filename path exceeds capacity", filename);
+            path[output] = byte < 0x61 ? byte : (uint8)(byte - 0x20);
+        }
+        ++source; ++output;
+        if ((sint32)(source - filename) >= 126)
+            printf_guest_string_integer_guest(diagnostic, 60, filename, 128);
+        byte = r_u8(source);
+    }
+    if (destination.kind == XPORT_MEMORY_REF_GUEST) {
+        w_u8(destination.guest_address + output, 0);
+        strcat_guest(destination.guest_address, suffix);
+    } else {
+        if (output >= capacity) draft_fail_fast("Native filename path exceeds capacity", filename);
+        path[output] = 0;
+        if (capacity - output < 3) draft_fail_fast("Native filename path exceeds capacity", filename);
+        memcpy(path + output, ";1", 3);
+    }
+    return output + 3;
 }
 
-uint32 sub_800363FC(uint32 filename, uint32 size_address, uint32 destination)
+uint32 sub_800362E8(uint32 destination, uint32 filename, uint32 cdrom_prefix)
 {
-    uint8 name_storage[128];
-    uint32 position_storage[2];
-    uint32 name, position, attempts = 1u, result, file_size = 0u, allocation = 0u;
-    uint32 first_sector, sectors, copied;
-    /* TODO Bind native addressable locals for filename conversion and directory lookup */
-    name = moh_draft_local_address(name_storage, sizeof(name_storage));
-    position = moh_draft_local_address(position_storage, sizeof(position_storage));
-    sub_800362E8(name, filename, 0u);
-    for (;;)
-    {
-        result = sub_800374EC(position, name);
-        if (result + 1u >= 2u) break;
-        moh_draft_missing_call(0x80015B28u, 0x80035D70u, name, attempts);
-        moh_draft_missing_call(0x80015B28u, 0x80035D98u, result);
-        moh_native_cd_reset();
-        moh_native_draw_sync(0u);
-        moh_draft_missing_call(0x80015DB8u, 0u);
-        moh_draft_missing_call(0x80015DB8u, 0u);
-        moh_draft_missing_call(0x80015DB8u, 0u);
-        if (attempts++ < 32u) continue;
-        moh_draft_missing_call(0x80015B28u, 0x80035DA4u, name, attempts);
-        goto finish;
-    }
-    sub_8001ADD8(r_u32(position), 0x8003859Cu);
-    file_size = r_u32(position + 4u);
-    allocation = destination ? destination : sub_80036BF0(file_size + 1u);
-    if (!allocation) goto finish;
-    first_sector = r_u32(position);
-    w_u32(0x80038590u, allocation);
-    /* The original alternate buffered branch is unreachable with its zero-initialized carried count */
-    w_u32(0x80038594u, (uint32)((sint32)file_size >> 11));
-    if (r_u32(0x80038594u))
-    {
-        w_u32(0x80038598u, 1u);
-        w_u32(0x800385A0u, moh_draft_missing_call(0x80019640u, 0x800369ECu));
-        while ((sint32)moh_draft_missing_call(0x80019220u, 0x8003859Cu,
-            r_u32(0x80038594u), r_u32(0x80038590u), 128u) <= 0)
-        {
-            moh_native_cd_reset();
-            moh_draft_missing_call(0x80015DB8u, 0u);
-            moh_draft_missing_call(0x80015DB8u, 0u);
-            moh_draft_missing_call(0x80019640u, 0x800369ECu);
-            moh_draft_missing_call(0x80015B28u, 0x80035DCCu);
-        }
-        while (r_u32(0x80038598u)) {}
-        sectors = r_u32(0x80038594u);
-        copied = sectors << 11;
-        sub_8001ADD8(first_sector + r_u32(0x80038594u), 0x8003859Cu);
-        if (file_size != copied)
-        {
-            w_u32(0x80038598u, 1u);
-            w_u32(0x800385A0u, moh_draft_missing_call(0x80019640u, 0x80036A70u));
-            while ((sint32)moh_draft_missing_call(0x80019220u, 0x8003859Cu, 1u, 0x80037D90u, 128u) <= 0)
-            {
-                moh_draft_missing_call(0x80015B28u, 0x80035E00u);
-                moh_native_cd_reset();
-                moh_draft_missing_call(0x80015DB8u, 0u);
-                moh_draft_missing_call(0x80015DB8u, 0u);
-                moh_draft_missing_call(0x80019640u, 0x80036A70u);
-            }
-            while (r_u32(0x80038598u)) {}
-            result = r_u32(0x80038590u) + copied;
-            w_u32(0x80038590u, result);
-            moh_draft_missing_call(0x800154ECu, result, 0x80037D90u, file_size - copied);
-        }
-    }
-    else
-    {
-        w_u32(0x80038598u, 1u);
-        w_u32(0x800385A0u, moh_draft_missing_call(0x80019640u, 0x80036A70u));
-        while ((sint32)moh_draft_missing_call(0x80019220u, 0x8003859Cu, 1u, 0x80037D90u, 128u) <= 0)
-        {
-            moh_draft_missing_call(0x80015B28u, 0x80035E34u);
-            moh_native_cd_reset();
-            moh_draft_missing_call(0x80015DB8u, 0u);
-            moh_draft_missing_call(0x80015DB8u, 0u);
-            moh_draft_missing_call(0x80019640u, 0x80036A70u);
-        }
-        while (r_u32(0x80038598u)) {}
-        moh_draft_missing_call(0x800154ECu, r_u32(0x80038590u), 0x80037D90u, file_size);
-    }
-finish:
-    if (allocation) w_u8(allocation + file_size, 0u);
-    if (size_address) w_u32(size_address, file_size);
-    return allocation;
+    FUNCTION_MARKER(0x800362E8, "SLUS_009.74");
+    filename_path_refs_native(1, xport_guest_ref(destination), 0, filename, cdrom_prefix);
+    return destination;
 }
 
-uint32 sub_800374EC(uint32 a0, uint32 a1)
+uint32 sub_800363FC(uint32 filename, uint32 *size_out, uint32 destination)
 {
-    uint8 component_storage[128];
-    uint32 position_storage[2];
-    uint32 component, position, directory = 0x80038E38u, records = 0x80039638u;
-    uint32 hashes = 0x80039A38u, checksum = 0u, fresh = 0u, cursor = a1, level;
-    uint32 name, record, hash, found, result, length, remaining, word, shift, cache_search;
-    /* TODO Guest-local adapters and oversized component aliasing are unresolved */
-    component = moh_draft_local_address(component_storage, sizeof(component_storage));
-    position = moh_draft_local_address(position_storage, sizeof(position_storage));
-    if (r_u8(a1) != 92u)
-    {
-        moh_draft_missing_call(0x80015B28u, 0x80036200u, a1);
-        return 0u;
-    }
-    if (r_u32(0x80039D30u))
-    {
-        w_u32(position, r_u32(0x80039D48u));
-        w_u32(position + 4u, r_u32(0x80039D4Cu));
-    }
-    else
-    {
-        sub_8003740C(position, position + 4u);
-        w_u32(0x80039D30u, 1u);
-        w_u32(0x80039D48u, r_u32(position));
-        w_u32(0x80039D4Cu, r_u32(position + 4u));
-    }
-    for (level = 0u; ; ++level)
-    {
-        ++cursor;
-        if (level >= 8u)
-        {
-            moh_draft_missing_call(0x80015B28u, 0x800362B4u, a1);
-            return 0u;
-        }
-        word = component;
-        w_u8(component, 0u);
-        while (r_u8(cursor) != 92u && r_u8(cursor))
-        {
-            w_u8(word++, r_u8(cursor++));
-            /* TODO Original 16-byte component buffer has no explicit bound */
-        }
-        w_u8(word, 0u);
-        if (!r_u8(cursor))
-        {
-            found = 0u; name = directory; record = records; hash = hashes;
-            if (r_u8(0x80039D44u) && !fresh)
-            {
-                while (name < r_u32(0x80039D34u))
-                {
-                    if (r_u32(hash) == checksum && sub_80037BB4(component, name)) { found = 1u; break; }
-                    name += 16u; record += 8u; hash += 4u;
-                }
-                if (found)
-                {
-                    w_u32(a0, r_u32(record)); w_u32(a0 + 4u, r_u32(record + 4u));
-                    return a0;
-                }
-            }
-            result = sub_80037A0C(position, position + 4u, component);
-            if (!result)
-            {
-                moh_draft_missing_call(0x80015B28u, 0x8003624Cu, a1);
-                return 0u;
-            }
-            if (!r_u8(0x80039D44u) || fresh) w_u8(0x80039D44u, 1u);
-            moh_draft_missing_call(0x80015B28u, 0x80036230u, a1);
-            moh_draft_missing_call(0x80015B28u, 0x8003623Cu, r_u32(position), result);
-            w_u32(a0 + 4u, result); w_u32(a0, r_u32(position));
-            sub_80037C70(component, a0, checksum);
-            return a0;
-        }
-        name = directory; record = records; hash = hashes; found = 0u;
-        cache_search = r_u8(0x80039D44u) && !fresh;
-        if (cache_search)
-        {
-            while (name < r_u32(0x80039D34u))
-            {
-                if (r_u32(hash) == checksum && sub_80037BB4(component, name)) { found = 1u; break; }
-                name += 16u; record += 8u; hash += 4u;
-            }
-        }
-        if (found)
-        {
-            length = sub_8001AC88(component);
-            records = record; directory = name; hashes = hash;
-            w_u32(position, r_u32(records)); w_u32(position + 4u, r_u32(records + 4u));
-        }
-        else
-        {
-            if (!sub_80037A0C(position, position + 4u, component))
-            {
-                moh_draft_missing_call(0x80015B28u, 0x8003627Cu, a1);
-                return 0xFFFFFFFFu;
-            }
-            length = sub_8001AC88(component);
-            if (!cache_search)
-            {
-                record = r_u32(0x80039D3Cu);
-                w_u8(0x80039D44u, 1u);
-            }
-            fresh = 1u;
-            w_u32(record, r_u32(position)); w_u32(record + 4u, r_u32(position + 4u));
-            sub_80037C70(component, record, checksum);
-        }
-        remaining = length; word = component; shift = 0u;
-        while ((sint32)remaining >= 4)
-        {
-            checksum += r_u32(word); word += 4u; remaining -= 4u;
-        }
-        while ((sint32)remaining > 0)
-        {
-            checksum += (uint32)r_u8(word++) << (shift & 31u);
-            --remaining; shift += 8u;
-        }
-    }
+    uint32 size, result;
+    FUNCTION_MARKER(0x800363FC, "SLUS_009.74");
+    result = read_asset(filename, destination, &size);
+    if (size_out) *size_out = size;
+    return result;
+}
+
+uint32 sub_800374EC(uint32 result, uint32 filename)
+{
+    FUNCTION_MARKER(0x800374EC, "SLUS_009.74");
+    return native_find_asset(result, filename);
 }
 
 uint32 sub_80029530(uint32 a0, uint32 a1, uint32 a2, uint32 a3)
@@ -979,8 +800,8 @@ uint32 sub_80029530(uint32 a0, uint32 a1, uint32 a2, uint32 a3)
         sample_table += 2u;
     }
     aligned = (total + 63u) & 0xFFFFFFC0u;
-    /* TODO Resolve the allocation callback; a3 also receives the final sample-table cursor */
-    allocated = moh_draft_indirect_call(a2, aligned, a3, index, sample_table);
+    /* todo: bind native VAB ownership; callback receives size, allocation argument, bank and sample-table end */
+    allocated = draft_indirect_call(a2, aligned, a3, index, sample_table);
     if (allocated == 0xFFFFFFFFu) return 0xFFFFFFFFu;
     if (allocated + aligned > 0x80000u) goto invalid_bank;
     w_u32(0x800D161Cu + (index << 2), allocated);
@@ -1004,9 +825,9 @@ no_slot:
     return 0xFFFFFFFFu;
 }
 
-uint32 moh_draft_cd_timeout(void)
+uint32 draft_cd_timeout(void)
 {
-    uint32 now = moh_draft_missing_call(0x80015DB8u, 0xFFFFFFFFu);
+    uint32 now = draft_missing_call(0x80015DB8u, 0xFFFFFFFFu);
     uint32 iterations, sync, ready, label, ready_name, command, command_name, sync_name;
     if ((sint32)r_u32(0x800D0D3Cu) >= (sint32)now)
     {
@@ -1014,7 +835,7 @@ uint32 moh_draft_cd_timeout(void)
         w_u32(0x800D0D40u, iterations + 1u);
         if ((sint32)iterations <= 3932160) return 0u;
     }
-    moh_draft_missing_call(0x800224B0u, 0x80015178u);
+    draft_missing_call(0x800224B0u, 0x80015178u);
     sync = r_u8(0x80035320u);
     ready = r_u8(0x80035321u);
     label = r_u32(0x800D0D44u);
@@ -1023,12 +844,12 @@ uint32 moh_draft_cd_timeout(void)
     command_name = r_u32(0x80035068u + 4u * command);
     sync_name = r_u32(0x800350E8u + 4u * sync);
     /* Keep the fifth printf argument originally passed on the stack */
-    moh_draft_missing_call(0x80015B28u, 0x80015188u, label, command_name, sync_name, ready_name);
+    draft_missing_call(0x80015B28u, 0x80015188u, label, command_name, sync_name, ready_name);
     sub_80027A18();
     return 0xFFFFFFFFu;
 }
 
-void moh_draft_cd_dispatch(uint32 site)
+void draft_cd_dispatch(uint32 site)
 {
     uint32 port, saved_bank, flags, callback;
     if (!sub_8001CB9C()) return;
@@ -1041,48 +862,45 @@ void moh_draft_cd_dispatch(uint32 site)
         if (flags & 4u)
         {
             callback = r_u32(0x80035048u);
-            if (callback) moh_draft_indirect_call(callback, r_u8(0x80035321u), 0x800D0D2Cu);
+            if (callback) draft_indirect_call(callback, r_u8(0x80035321u), 0x800D0D2Cu);
         }
         if (flags & 2u)
         {
             callback = r_u32(0x80035044u);
-            if (callback) moh_draft_indirect_call(callback, r_u8(0x80035320u), 0x800D0D24u);
+            if (callback) draft_indirect_call(callback, r_u8(0x80035320u), 0x800D0D24u);
         }
     }
     w_u8(r_u32(0x80035308u), (uint8)saved_bank);
 }
 
-uint32 sub_8002703C(uint32 a0, uint32 a1)
+uint32 sub_8002703C(uint32 mode, uint32 result)
 {
-    uint32 result, i;
-    w_u32(0x800D0D3Cu, moh_draft_missing_call(0x80015DB8u, 0xFFFFFFFFu) + 960u);
-    w_u32(0x800D0D40u, 0u);
-    w_u32(0x800D0D44u, 0x80015200u);
-    do
+    uint8 response[8];
+    sint32 completion;
+    uint32 index;
+    FUNCTION_MARKER(0x8002703C, "SLUS_009.74");
+    /* use the existing CD owner; private polling and controller timing are retired */
+    completion = CdSync((sint32)mode, result ? response : NULL);
+    if (result && (completion == 2 || completion == 5))
     {
-        if (moh_draft_cd_timeout()) return 0xFFFFFFFFu;
-        moh_draft_cd_dispatch(0x800271A4u);
-        result = r_u8(0x80035320u);
-        if (result == 2u || result == 5u)
-        {
-            w_u8(0x80035320u, 2u);
-            if (a1) for (i = 0u; i < 8u; ++i) w_u8(a1 + i, r_u8(0x800D0D24u + i));
-            return result;
-        }
-    } while (!a0);
-    return 0u;
+        if (!psx_addr(result, sizeof(response)))
+            draft_fail_fast("Invalid CD sync result span", result);
+        for (index = 0; index < 8; ++index)
+            w_u8(result + index, response[index]);
+    }
+    return completion;
 }
 
 uint32 sub_800272BC(uint32 a0, uint32 a1)
 {
     uint32 result, source, i;
-    w_u32(0x800D0D3Cu, moh_draft_missing_call(0x80015DB8u, 0xFFFFFFFFu) + 960u);
+    w_u32(0x800D0D3Cu, draft_missing_call(0x80015DB8u, 0xFFFFFFFFu) + 960u);
     w_u32(0x800D0D40u, 0u);
     w_u32(0x800D0D44u, 0x80015208u);
     do
     {
-        if (moh_draft_cd_timeout()) return 0xFFFFFFFFu;
-        moh_draft_cd_dispatch(0x80027424u);
+        if (draft_cd_timeout()) return 0xFFFFFFFFu;
+        draft_cd_dispatch(0x80027424u);
         result = r_u8(0x80035322u);
         if (result)
         {

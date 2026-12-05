@@ -2,7 +2,7 @@
 #include "xport_trace.h"
 #include "psx.h"
 
-uint32 level_sub_8008B3D4(void)
+uint32 sub_8008B3D4(void)
 {
     FUNCTION_MARKER(0x8008B3D4u, "LEVEL.BIN");
     return 1u;
@@ -15,27 +15,38 @@ void level_sub_8006B894(void)
 
 uint32 level_sub_80064374(void)
 {
-    PSX_RECT rectangle = {142, 207, 60, 6};
-    uint32 index;
-    FUNCTION_MARKER(0x80064374u, "LEVEL.BIN");
-    if (r_u32(0x800386A4u) & 8u) w_u32(0x800AA174u, 1u);
-    moh_draft_missing_call(0x80015B28u, 0x8003C5E8u, 20u);
-    moh_draft_missing_call(0x8001D1D8u);
-    moh_draft_missing_call(0x8001CA78u);
-    for (index = 0u; index < 4u; ++index)
-        moh_draft_missing_call(0x8001AB2Cu, 0xF2000000u | index);
+    PSX_RECT rectangle;
+    uint32 index, width, height;
+    uint8 red, green, blue;
+    FUNCTION_MARKER(0x80064374, "LEVEL.BIN");
+    if (r_u32(0x800386A4) & 8) w_u32(0x800AA174, 1);
+    draft_missing_call(0x80015B28, 0x8003C5E8, 20);
+    draft_missing_call(0x8001D1D8);
+    draft_missing_call(0x8001CA78);
+    for (index = 0; index < 4; ++index)
+        draft_missing_call(0x8001AB2C, 0xF2000000 | index);
     level_sub_8004A634();
-    level_sub_80061598();
+    sub_80061598();
     level_sub_8004943C();
-    ClearImage(&rectangle, r_u8(0x80039D27u), r_u8(0x80039D28u), r_u8(0x80039D29u));
-    moh_draft_missing_call(0x8001CB08u, 0x80090D38u);
-    while (!(r_u32(0x8009C840u) & 32u)) {
-        level_sub_800502B4(0x8009A620u, r_u32(0x8009A5C8u), r_u32(0x8009A5CCu), 400u);
-        w_u32(0x8009A618u, (r_u32(0x800386A4u) & 2u) != 0u);
-        level_sub_800640B4();
+    red = r_u8(0x80039D27);
+    green = r_u8(0x80039D28);
+    blue = r_u8(0x80039D29);
+    rectangle.x = 142;
+    rectangle.y = 207;
+    rectangle.w = 60;
+    rectangle.h = 6;
+    ClearImage(&rectangle, red, green, blue);
+    /* sdk adapter TODO: register the guest callback */
+    draft_missing_call(0x8001CB08, 0x80090D38);
+    while (!(r_u32(0x8009C840) & 32)) {
+        width = r_u32(0x8009A5C8);
+        height = r_u32(0x8009A5CC);
+        sub_800502B4(0x8009A620, width, height, 400);
+        w_u32(0x8009A618, (r_u32(0x800386A4) & 2) != 0);
+        sub_800640B4();
     }
-    moh_draft_missing_call(0x8001CB08u, 0u);
-    return 0u;
+    draft_missing_call(0x8001CB08, 0);
+    return 0;
 }
 
 void level_sub_80087078(void)

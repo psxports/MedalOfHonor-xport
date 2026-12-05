@@ -1,13 +1,15 @@
 #include "game_shell_signatures.h"
+#include <string.h>
 #include "game_level_signatures.h"
+#include "batch.h"
 #include "xport_trace.h"
 #include "psx.h"
 #include <stdio.h>
 #include <stdlib.h>
 
-void level_sub_800563E8(void)
+void sub_800563E8(void)
 {
-    FUNCTION_MARKER(0x800563E8u, "LEVEL.BIN");
+    FUNCTION_MARKER(0x800563E8, "LEVEL.BIN");
 }
 
 uint32 level_sub_80072704(uint32 effects)
@@ -39,62 +41,71 @@ uint32 level_sub_80072704(uint32 effects)
     return result;
 }
 
-uint32 level_sub_800599E4(uint32 object, uint32 data, uint32 frame)
+uint32 sub_800599E4(uint32 owner, uint32 command, uint32 flags)
 {
     uint32 value;
-    FUNCTION_MARKER(0x800599E4u, "LEVEL.BIN");
-    value = moh_draft_missing_call(0x8005D148u, 1u, frame, r_u32(data + 4u), object);
-    w_u32(object + 0x234u, value);
-    value = moh_draft_missing_call(0x8005D148u, 2u, frame, r_u32(data + 8u), object);
-    w_u32(object + 0x238u, value);
-    value = moh_draft_missing_call(0x8005D148u, 3u, frame, r_u32(data + 12u), object);
-    w_u32(object + 0x23Cu, value);
-    return data + 16u;
+    FUNCTION_MARKER(0x800599E4, "LEVEL.BIN");
+    value = r_u32(command + 4);
+    value = sub_8005D148(1, flags, value, owner);
+    w_u32(owner + 0x234, value);
+    value = r_u32(command + 8);
+    value = sub_8005D148(2, flags, value, owner);
+    w_u32(owner + 0x238, value);
+    value = r_u32(command + 12);
+    value = sub_8005D148(3, flags, value, owner);
+    w_u32(owner + 0x23C, value);
+    return command + 16;
 }
 
-sint32 level_sub_80057C8C(uint32 object, uint32 route)
+sint32 sub_80057C8C(uint32 owner, uint32 index)
 {
-    uint32 record, point, vector, index, distance, best = 0x7FFFu;
-    sint32 count, result = -1;
-    FUNCTION_MARKER(0x80057C8Cu, "LEVEL.BIN");
-    if ((sint32)r_u32(0x8009E28Cu) < (sint32)route || (sint32)route < 0)
-        moh_draft_missing_call(0x80089B04u, 4u, 0x40u);
-    record = r_u32(0x8009E290u) + route * 8u;
-    count = (sint16)r_u16(record + 2u);
-    point = r_u32(record + 4u);
-    if (count <= 0) return result;
-    vector = moh_draft_missing_call(0x80016718u, 8u);
-    /* TODO: Original unused vector padding has no defined value */
-    for (index = 0u; (sint32)index < count; ++index, point += 20u) {
-        w_u16(vector, (uint32)(sint32)(sint16)r_u16(object + 0x20Eu) - r_u16(point));
-        w_u16(vector + 2u, (uint32)(sint32)(sint16)r_u16(object + 0x212u) - r_u16(point + 2u));
-        w_u16(vector + 4u, (uint32)(sint32)(sint16)r_u16(object + 0x216u) - r_u16(point + 4u));
-        distance = moh_draft_missing_call(0x80056EB4u, vector);
-        if ((uint16)distance < (uint16)best) { result = (sint32)index; best = distance; }
+    sint16 difference[3];
+    sint32 count, selected = -1;
+    uint32 pointer, point, row = 0, best = 0x7FFF, first, second, distance;
+    FUNCTION_MARKER(0x80057C8C, "LEVEL.BIN");
+    count = r_s32(0x8009E28C);
+    if (count < (sint32)index || (sint32)index < 0) sub_80089B04(4, 0x40);
+    pointer = r_u32(0x8009E290) + (index << 3);
+    count = r_s16(pointer + 2); point = r_u32(pointer + 4);
+    while ((sint32)row < count) {
+        first = (uint32)(sint32)r_s16(owner + 0x20E); second = r_u16(point);
+        difference[0] = first - second;
+        first = (uint32)(sint32)r_s16(owner + 0x212); second = r_u16(point + 2);
+        difference[1] = first - second;
+        first = (uint32)(sint32)r_s16(owner + 0x216); second = r_u16(point + 4);
+        difference[2] = first - second;
+        /* pending adapter TODO: length consumes only six defined local bytes */
+        distance = vector_magnitude_native(xport_host_ref(difference));
+        if ((uint16)distance < (uint16)best) { selected = (sint32)row; best = distance; }
+        ++row; point += 0x14;
     }
-    moh_draft_missing_call(0x80036E44u, vector);
-    return result;
+    return selected;
 }
 
-sint32 level_sub_80057C24(uint32 id)
+sint32 sub_80057C24(uint32 identifier)
 {
-    uint32 records, index, count;
-    FUNCTION_MARKER(0x80057C24u, "LEVEL.BIN");
-    count = r_u32(0x8009E28Cu);
-    records = r_u32(0x8009E290u);
-    for (index = 0u; (sint32)index < (sint32)count; ++index, records += 8u)
-        if ((sint16)r_u16(records) == (sint16)id) return (sint32)index;
-    moh_draft_missing_call(0x80089B04u, 4u, 0x40u);
+    sint32 count, requested;
+    uint32 pointer, index = 0;
+    FUNCTION_MARKER(0x80057C24, "LEVEL.BIN");
+    count = r_s32(0x8009E28C); pointer = r_u32(0x8009E290);
+    if (count > 0) {
+        requested = (sint16)identifier;
+        do {
+            if (r_s16(pointer) == requested) return (sint32)index;
+            ++index; pointer += 8;
+        } while ((sint32)index < count);
+    }
+    sub_80089B04(4, 0x40);
     return -1;
 }
 
-void level_sub_8005ABEC(uint32 extra)
+void sub_8005ABEC(uint32 extra)
 {
     FUNCTION_MARKER(0x8005ABECu, "LEVEL.BIN");
     w_u32(extra + 4u, r_u32(extra + 4u) & 0xFFFFA3FCu);
 }
 
-void level_sub_8005ABA0(uint32 object)
+void sub_8005ABA0(uint32 object)
 {
     uint32 extra, speed;
     FUNCTION_MARKER(0x8005ABA0u, "LEVEL.BIN");
@@ -110,274 +121,302 @@ void level_sub_8005ABA0(uint32 object)
     w_u16(extra + 0xCCu, speed);
 }
 
-void level_sub_8005AB04(uint32 object)
+void sub_8005AB04(uint32 owner)
 {
+    uint32 resource, pointer, table, handle, value;
     sint32 index;
-    uint32 records, handle, owner_view;
-    FUNCTION_MARKER(0x8005AB04u, "LEVEL.BIN");
-    index = (sint16)r_u16(r_u32(object + 0x38Cu) + 0xB6u);
+    FUNCTION_MARKER(0x8005AB04, "LEVEL.BIN");
+    resource = r_u32(owner + 0x38C);
+    index = r_s16(resource + 0xB6);
     if (index < 0) return;
-    records = r_u32(r_u32(r_u32(0x8009D648u) + 0x388u) + 8u);
-    handle = records + (uint32)index * 0x34u + 0x30u;
-    owner_view = moh_draft_missing_call(0x80016718u, 4u);
-    w_u32(owner_view, object);
-    if (moh_draft_missing_call(0x8006D7D0u, handle, owner_view)) {
-        moh_draft_missing_call(0x8006D84Cu, handle, 0u);
-        object = r_u32(owner_view);
-        w_u32(object + 0x10u, r_u32(object + 0x10u) & ~0x80u);
+    pointer = r_u32(0x8009D648);
+    pointer = r_u32(pointer + 0x388);
+    table = r_u32(pointer + 8);
+    handle = table + (uint32)index * 0x34 + 0x30;
+    /* local-address adapter remains fail-fast: TODO */
+    
+    if (object_handle_equals_refs_native(handle, xport_host_ref(&owner), 0))
+    {
+        level_sub_8006D84C(handle, 0);
+        value = r_u32(owner + 0x10);
+        w_u32(owner + 0x10, value & 0xFFFFFF7F);
     }
-    moh_draft_missing_call(0x80036E44u, owner_view);
 }
 
-uint32 level_sub_8005AC00(uint32 object, uint32 data, uint32 frame)
+uint32 sub_8005AC00(uint32 owner, uint32 command, uint32 flags)
 {
-    uint32 extra, third, fourth, value, mask;
-    sint32 command, mode;
-    FUNCTION_MARKER(0x8005AC00u, "LEVEL.BIN");
-    extra = r_u32(object + 0x38Cu);
-    third = (uint32)(sint32)(sint16)r_u16(data + 12u);
-    fourth = (uint32)(sint32)(sint16)r_u16(data + 14u);
-    command = (sint32)moh_draft_missing_call(0x8005D148u, 1u, frame, r_u32(data + 4u), object);
-    switch (command) {
-    case -1: case -2: case -0x1000: case -0x4000:
-        moh_draft_missing_call(0x8005ABA0u, object);
-        mask = ~(uint32)(0u - (uint32)command);
-        w_u32(extra + 4u, r_u32(extra + 4u) & mask);
-        break;
-    case -0x800:
-        moh_draft_missing_call(0x8005ABA0u, object);
-        moh_draft_missing_call(0x8005AB04u, object);
-        w_u32(extra + 4u, r_u32(extra + 4u) & ~0x800u);
-        break;
-    case -4: case -0x400:
-        w_u32(extra + 4u, r_u32(extra + 4u) & ~(uint32)(0u - (uint32)command));
-        break;
-    case -0x2000:
-        w_u32(extra + 4u, r_u32(extra + 4u) | 2u);
-        break;
-    case 0x2000:
-        w_u32(extra + 4u, r_u32(extra + 4u) & ~2u);
-        break;
-    case 0x8000:
-        w_u32(extra + 4u, 0u);
-        moh_draft_missing_call(0x8005AB04u, object);
-        moh_draft_missing_call(0x8005ABA0u, object);
+    uint32 operand, state, third, fourth, mode, value, mask, pointer, parameter;
+    FUNCTION_MARKER(0x8005AC00, "LEVEL.BIN");
+    /* original state pointers and command fields are unchecked */
+    operand = r_u32(command + 4); state = r_u32(owner + 0x38C); third = r_u16(command + 12); fourth = r_u16(command + 14);
+    mode = sub_8005D148(1, flags, operand, owner);
+    switch (mode) {
+    case 1:
+    case 2:
+    case 0x800:
+    case 0x1000:
+    case 0x4000:
+        sub_8005ABEC(state); sub_8005AB04(owner); sub_8005ABA0(owner);
+        value = r_u32(state + 4); w_u32(state + 4, value | mode);
+        operand = r_u32(command + 8); value = sub_8005D148(2, flags, operand, owner);
+        if (mode == 2) {
+            value = sub_80057C24(value); w_u16(state + 0xB8, value);
+            value = sub_8005D148(3, flags, (uint32)(sint32)(sint16)third, owner);
+            parameter = (uint32)(sint32)r_s16(state + 0xB8); w_u16(state + 0xBA, value);
+            value = sub_80057C8C(owner, parameter);
+            parameter = (uint32)(sint32)r_s16(state + 0xBA); w_u16(state + 0xBC, value);
+            if (parameter == 0 || parameter == 2) w_u16(state + 0xBE, 1);
+            else if (parameter == 1) w_u16(state + 0xBE, 0xFFFF);
+            else if (parameter == 0xFFFFFFFF) w_u16(state + 0xBA, 2);
+            break;
+        }
+        if (mode == 0x800) w_u32(state + 0x3C, value);
+        else if (mode == 0x1000) w_u32(state + 0x40, value);
+        else w_u32(state + 0x10, value);
+        value = sub_8005D148(3, flags, (uint32)(sint32)(sint16)third, owner);
+        if (mode == 0x4000) { w_u32(state + 0x50, value); break; }
+        if (mode == 1) w_u16(state + 0xC2, value);
+        else if (mode == 0x800) w_u32(state + 0x7C, value);
+        else w_u32(state + 0x80, value);
+        value = sub_8005D148(4, flags, (uint32)(sint32)(sint16)fourth, owner);
+        if (mode == 1) {
+            w_u16(state + 0xD4, value);
+            if ((sint16)value <= 0) w_u16(state + 0xD4, 0x100);
+            break;
+        }
+        w_u16(state + 0xA8, value);
+        if (mode == 0x800) {
+            pointer = r_u32(owner + 0x38C); parameter = r_u32(pointer + 0x3C); sub_80057474(owner, pointer, parameter);
+        }
+        operand = r_u16(command); value = sub_8005D148(5, flags, operand, owner); w_u16(state + 0xC2, value);
         break;
     case 4:
-        value = r_u32(extra + 4u) | 4u;
-        w_u32(extra + 4u, value);
-        if (value == 4u) moh_draft_missing_call(0x8005ABA0u, object);
-        value = moh_draft_missing_call(0x8005D148u, 2u, frame, r_u32(data + 8u), object);
-        w_u32(extra + 0x18u, value);
-        w_u32(extra + 0xDCu, value);
-        w_u32(extra, 0xFFFFFFF6u);
-        value = moh_draft_missing_call(0x8005D148u, 3u, frame, third, object);
-        w_u16(extra + 0xC0u, value);
-        value = moh_draft_missing_call(0x8005D148u, 4u, frame, fourth, object);
-        w_u32(extra + 0xD8u, (uint32)(sint32)(sint16)value);
+        value = r_u32(state + 4); value |= 4; w_u32(state + 4, value);
+        if (value == 4) sub_8005ABA0(owner);
+        operand = r_u32(command + 8); value = sub_8005D148(2, flags, operand, owner);
+        w_u32(state + 0x18, value); w_u32(state + 0xDC, value); w_u32(state, 0xFFFFFFF6);
+        value = sub_8005D148(3, flags, (uint32)(sint32)(sint16)third, owner); w_u16(state + 0xC0, value);
+        value = sub_8005D148(4, flags, (uint32)(sint32)(sint16)fourth, owner); w_u32(state + 0xD8, (uint32)(sint32)(sint16)value);
         break;
-    case 1: case 2: case 0x800: case 0x1000: case 0x4000:
-        moh_draft_missing_call(0x8005ABECu, extra);
-        moh_draft_missing_call(0x8005AB04u, object);
-        moh_draft_missing_call(0x8005ABA0u, object);
-        w_u32(extra + 4u, r_u32(extra + 4u) | (uint32)command);
-        value = moh_draft_missing_call(0x8005D148u, 2u, frame, r_u32(data + 8u), object);
-        if (command == 2) {
-            value = moh_draft_missing_call(0x80057C24u, value);
-            w_u16(extra + 0xB8u, value);
-            value = moh_draft_missing_call(0x8005D148u, 3u, frame, third, object);
-            w_u16(extra + 0xBAu, value);
-            value = moh_draft_missing_call(0x80057C8Cu, object, (uint32)(sint32)(sint16)r_u16(extra + 0xB8u));
-            mode = (sint16)r_u16(extra + 0xBAu);
-            w_u16(extra + 0xBCu, value);
-            if (mode == 0 || mode == 2) w_u16(extra + 0xBEu, 1u);
-            else if (mode == 1) w_u16(extra + 0xBEu, 0xFFFFu);
-            else if (mode == -1) w_u16(extra + 0xBAu, 2u);
-        } else if (command == 1) {
-            w_u32(extra + 0x10u, value);
-            value = moh_draft_missing_call(0x8005D148u, 3u, frame, third, object);
-            w_u16(extra + 0xC2u, value);
-            value = moh_draft_missing_call(0x8005D148u, 4u, frame, fourth, object);
-            w_u16(extra + 0xD4u, value);
-            if ((sint16)value <= 0) w_u16(extra + 0xD4u, 0x100u);
-        } else if (command == 0x4000) {
-            w_u32(extra + 0x10u, value);
-            value = moh_draft_missing_call(0x8005D148u, 3u, frame, third, object);
-            w_u32(extra + 0x50u, value);
-        } else {
-            w_u32(extra + (command == 0x800 ? 0x3Cu : 0x40u), value);
-            value = moh_draft_missing_call(0x8005D148u, 3u, frame, third, object);
-            w_u32(extra + (command == 0x800 ? 0x7Cu : 0x80u), value);
-            value = moh_draft_missing_call(0x8005D148u, 4u, frame, fourth, object);
-            w_u16(extra + 0xA8u, value);
-            if (command == 0x800) {
-                value = r_u32(object + 0x38Cu);
-                moh_draft_missing_call(0x80057474u, object, value, r_u32(value + 0x3Cu));
-            }
-            value = moh_draft_missing_call(0x8005D148u, 5u, frame, r_u16(data), object);
-            w_u16(extra + 0xC2u, value);
-        }
-        break;
-    default:
-        break;
+    case 0x2000: mask = 0xFFFFFFFD; goto clear_bits;
+    case 0xFFFFE000:
+        value = r_u32(state + 4); w_u32(state + 4, value | 2); break;
+    case 0x8000:
+        w_u32(state + 4, 0); sub_8005AB04(owner); sub_8005ABA0(owner); break;
+    case 0xFFFFFFFF: mask = 0xFFFFFFFE; goto reset_then_clear;
+    case 0xFFFFFFFE: mask = 0xFFFFFFFD; goto reset_then_clear;
+    case 0xFFFFC000: mask = 0xFFFFBFFF; goto reset_then_clear;
+    case 0xFFFFF000: mask = 0xFFFFEFFF; goto reset_then_clear;
+    case 0xFFFFFFFC: mask = 0xFFFFFFFB; goto clear_bits;
+    case 0xFFFFFC00: mask = 0xFFFFFBFF; goto clear_bits;
+    case 0xFFFFF800:
+        sub_8005ABA0(owner); sub_8005AB04(owner); mask = 0xFFFFF7FF; goto clear_bits;
+reset_then_clear:
+        sub_8005ABA0(owner);
+clear_bits:
+        value = r_u32(state + 4); w_u32(state + 4, value & mask); break;
+    default: break;
     }
-    return data + 16u;
+    return command + 16;
 }
 
-uint32 level_sub_80056EA0(uint32 value)
+uint32 sub_80056EA0(uint32 value)
 {
-    FUNCTION_MARKER(0x80056EA0u, "LEVEL.BIN");
-    return (sint32)value < 0 ? 0u - value : value;
+    FUNCTION_MARKER(0x80056EA0, "LEVEL.BIN");
+    return (sint32)value < 0 ? 0 - value : value;
 }
 
-sint32 level_sub_80056EB4(uint32 vector)
+sint32 vector_magnitude_native(XportMemoryRef vector)
 {
-    uint32 x, y, z, swap;
-    FUNCTION_MARKER(0x80056EB4u, "LEVEL.BIN");
-    x = moh_draft_missing_call(0x80056EA0u, (uint32)(sint32)(sint16)r_u16(vector));
-    y = moh_draft_missing_call(0x80056EA0u, (uint32)(sint32)(sint16)r_u16(vector + 2u));
-    z = moh_draft_missing_call(0x80056EA0u, (uint32)(sint32)(sint16)r_u16(vector + 4u));
-    if ((sint32)x < (sint32)y) { swap = x; x = y; y = swap; }
-    if ((sint32)x < (sint32)z) { swap = x; x = z; z = swap; }
-    return (sint32)(x + (uint32)((sint32)(y + z) >> 2));
+    uint32 values[3], index, first, second, third, temporary;
+    sint16 component;
+    if (vector.kind != XPORT_MEMORY_REF_GUEST && vector.kind != XPORT_MEMORY_REF_HOST)
+        abort();
+    if (vector.kind == XPORT_MEMORY_REF_HOST && !xport_memory_readable(vector.host_pointer, 6))
+        abort();
+    for (index = 0; index < 3; ++index) {
+        if (vector.kind == XPORT_MEMORY_REF_GUEST)
+            component = r_s16(vector.guest_address + index * 2);
+        else
+            memcpy(&component, (const uint8 *)vector.host_pointer + index * 2, sizeof(component));
+        values[index] = sub_80056EA0((uint32)(sint32)component);
+    }
+    first = values[0];
+    second = values[1];
+    third = values[2];
+    if (first < second) { temporary = first; first = second; second = temporary; }
+    if (first < third) { temporary = first; first = third; third = temporary; }
+    return first + ((second + third) >> 2);
 }
 
-sint32 level_sub_80056E40(uint32 angle)
+sint32 sub_80056EB4(uint32 vector)
 {
-    FUNCTION_MARKER(0x80056E40u, "LEVEL.BIN");
-    while ((sint16)angle < -0x800) angle += 0x1000u;
-    while ((sint16)angle > 0x800) angle -= 0x1000u;
+    FUNCTION_MARKER(0x80056EB4, "LEVEL.BIN");
+    return vector_magnitude_native(xport_guest_ref(vector));
+}
+
+sint32 sub_80056E40(uint32 angle)
+{
+    FUNCTION_MARKER(0x80056E40, "LEVEL.BIN");
+    while ((sint16)angle < -0x800) angle += 0x1000;
+    while ((sint16)angle > 0x800) angle -= 0x1000;
     return (sint16)angle;
 }
 
-uint32 level_sub_8005A0C8(uint32 object, uint32 target, uint32 property, uint32 range, uint32 check_objects, uint32 write_property)
+uint32 sub_8005A0C8(uint32 owner, uint32 target, uint32 property, uint32 range, uint32 check_actors, uint32 store_result)
 {
-    uint32 height, extra, local, cursor, result = 0u, forward, angle, first, second;
-    uint32 template0, template1, component, distance, other, radius, sum;
-    sint32 limit = (sint16)range;
-    VECTOR cross, squared;
-    FUNCTION_MARKER(0x8005A0C8u, "LEVEL.BIN");
-    height = r_u32(target + 0x2D4u);
-    extra = r_u32(object + 0x38Cu);
-    if (r_u32(target + 0x10u) & 0x800u) height = (uint32)((sint32)height >> 1);
-    if (!extra) {
-        result = moh_draft_missing_call(0x80056D08u, object, target, 3000u);
-        if (write_property) moh_draft_missing_call(0x8005C97Cu, object, property, result);
+    SVECTOR origin, tip, offset, direction, relative;
+    uint32 start[3], end[3], offset_words[2], values[3];
+    uint32 height, flags, resource, bone, model, first, second, x, y, z, dx, dz;
+    uint32 heading, delta, angle, sign, distance, current, candidate, radius, result, axis;
+    sint32 limit;
+    FUNCTION_MARKER(0x8005A0C8, "LEVEL.BIN");
+    height = r_u32(target + 0x2D4);
+    flags = r_u32(target + 0x10);
+    resource = r_u32(owner + 0x38C);
+    if (flags & 0x800) height = (uint32)((sint32)height >> 1);
+    if (!resource) {
+        result = sub_80056D08(owner, target, 3000);
+        if (store_result) sub_8005C97C(owner, property, result);
         return result;
     }
-    template0 = r_u32(0x8003C218u);
-    template1 = r_u32(0x8003C21Cu);
-    local = moh_draft_missing_call(0x80016718u, 80u);
-    /* TODO: Original unused vector padding has no defined value */
-    w_u32(local + 24u, template0);
-    w_u32(local + 28u, template1);
-    moh_draft_missing_call(0x8008DABCu, object, r_u32(object + 0x100u),
-        (uint32)(sint32)(sint16)r_u16(extra + 0xAAu), local + 8u, 0u, 0u);
-    moh_draft_missing_call(0x8008DABCu, object, r_u32(object + 0x100u),
-        (uint32)(sint32)(sint16)r_u16(extra + 0xAAu), local + 16u, local + 24u, 0u);
-    w_u16(local + 24u, r_u16(local + 16u) - r_u16(local + 8u));
-    w_u16(local + 28u, r_u16(local + 20u) - r_u16(local + 12u));
-    w_u16(local + 26u, r_u16(local + 18u) - r_u16(local + 10u));
-    forward = moh_draft_missing_call(0x8001536Cu, (uint32)(sint32)(sint16)r_u16(local + 24u),
-        (uint32)(sint32)(sint16)r_u16(local + 28u));
-    w_u16(local, (uint32)(sint32)(sint16)r_u16(target + 0x20Eu) - r_u16(local + 8u));
-    w_u16(local + 2u, (uint32)((sint32)(r_u32(target + 0x210u) - height) >> 16) - r_u16(local + 10u));
-    w_u16(local + 4u, (uint32)(sint32)(sint16)r_u16(target + 0x216u) - r_u16(local + 12u));
-    angle = moh_draft_missing_call(0x8001536Cu, (uint32)(sint32)(sint16)r_u16(local),
-        (uint32)(sint32)(sint16)r_u16(local + 4u));
-    angle = (uint32)(sint32)(sint16)(angle - forward);
-    first = moh_draft_missing_call(0x80056E40u, angle);
-    second = moh_draft_missing_call(0x80056E40u, angle);
-    if ((sint16)first < 0) second = 0u - second;
-    distance = moh_draft_missing_call(0x80056EB4u, local);
-    w_u32(local + 72u, distance);
-    if ((sint32)distance < limit && (sint16)second < (sint16)r_u16(extra + 0xB4u)) {
-        if (check_objects) {
-            moh_draft_missing_call(0x80016A40u, local, local);
-            for (cursor = r_u32(0x8009D64Cu); cursor; cursor = r_u32(cursor + 4u)) {
-                if (!(r_u32(cursor + 0x10u) & 0x4000u) || (r_u32(cursor + 12u) & 0x20080000u)) continue;
-                for (component = 0u; component < 3u; ++component)
-                    w_u16(local + 64u + component * 2u, r_u16(cursor + 0x2E0u + component * 2u) - r_u16(local + 8u + component * 2u));
-                other = moh_draft_missing_call(0x80056EB4u, local + 64u);
-                if ((sint32)other > limit || (sint32)other >= (sint32)r_u32(local + 72u)) continue;
-                xport_gte_write_control(0u, r_u32(local + 64u));
-                xport_gte_write_control(1u, r_u32(local + 68u));
-                for (component = 0u; component < 3u; ++component)
-                    xport_gte_write_data(9u + component, r_u16(local + component * 2u));
-                xport_gte_execute(0x41E012u);
-                if ((sint32)xport_gte_read_data(25u) <= 0) continue;
-                for (component = 0u; component < 3u; ++component) {
-                    xport_gte_write_control(component * 2u, (uint32)(sint32)(sint16)r_u16(local + 64u + component * 2u));
-                    xport_gte_write_data(9u + component, (uint32)(sint32)(sint16)r_u16(local + component * 2u));
-                }
-                xport_gte_execute(0x178000Cu);
-                for (component = 0u; component < 3u; ++component)
-                    w_u16(local + 64u + component * 2u, xport_gte_read_data(9u + component));
-                cross.vx = r_u16(local + 64u);
-                cross.vy = r_u16(local + 66u);
-                cross.vz = r_u16(local + 68u);
-                Square0(&cross, &squared);
-                radius = r_u16(cursor + 0x2E8u);
-                sum = (uint32)squared.vx + (uint32)squared.vy + (uint32)squared.vz;
-                if ((sint32)sum <= (sint32)(radius * radius)) {
-                    if (write_property) moh_draft_missing_call(0x8005C97Cu, object, property, 0u);
-                    moh_draft_missing_call(0x80036E44u, local);
-                    return 0u;
-                }
-            }
+    offset_words[0] = resource_lwl_lwr(0x8003C218);
+    offset_words[1] = resource_lwl_lwr(0x8003C218 + 4);
+    memcpy(&offset, offset_words, sizeof(offset));
+    bone = (uint32)r_s16(resource + 0xAA);
+    model = r_u32(owner + 0x100);
+    /* legacy repair: a missing model cannot produce a visibility origin */
+    if (!model) goto rejected;
+    level_attachment_point_native(owner, model, bone, xport_host_ref(&origin), xport_guest_ref(0), xport_guest_ref(0));
+    bone = (uint32)r_s16(resource + 0xAA);
+    model = r_u32(owner + 0x100);
+    if (!model) goto rejected;
+    level_attachment_point_native(owner, model, bone, xport_host_ref(&tip), xport_host_ref(&offset), xport_guest_ref(0));
+    dx = (uint32)(uint16)tip.vx - (uint16)origin.vx;
+    dz = (uint32)(uint16)tip.vz - (uint16)origin.vz;
+    offset.vx = (sint16)dx;
+    offset.vz = (sint16)dz;
+    offset.vy = (sint16)((uint16)tip.vy - (uint16)origin.vy);
+    heading = ratan2((sint16)dx, (sint16)dz);
+    x = (uint32)r_s16(target + 0x20E);
+    dx = x - (uint16)origin.vx;
+    direction.vx = (sint16)dx;
+    first = r_u32(target + 0x210);
+    second = (uint32)((sint32)(first - height) >> 16);
+    direction.vy = (sint16)(second - (uint16)origin.vy);
+    z = (uint32)r_s16(target + 0x216);
+    dz = z - (uint16)origin.vz;
+    direction.vz = (sint16)dz;
+    first = ratan2((sint16)dx, (sint16)dz);
+    delta = (uint32)(sint32)(sint16)(first - heading);
+    sign = sub_80056E40(delta);
+    angle = sub_80056E40(delta);
+    if ((sint16)sign < 0) angle = 0 - angle;
+    distance = vector_magnitude_native(xport_host_ref(&direction));
+    limit = (sint16)range;
+    if ((sint32)distance >= limit) goto rejected;
+    second = (uint32)r_s16(resource + 0xB4);
+    if ((sint16)angle >= (sint32)second) goto rejected;
+    if (check_actors) {
+        (void)VectorNormalSS(&direction, &direction);
+        for (current = r_u32(0x8009D64C); current; current = r_u32(current + 4)) {
+            flags = r_u32(current + 0x10);
+            if (!(flags & 0x4000)) continue;
+            flags = r_u32(current + 0xC);
+            if (flags & 0x20080000) continue;
+            first = r_u16(current + 0x2E0); relative.vx = (sint16)(first - (uint16)origin.vx);
+            first = r_u16(current + 0x2E2); relative.vy = (sint16)(first - (uint16)origin.vy);
+            first = r_u16(current + 0x2E4); relative.vz = (sint16)(first - (uint16)origin.vz);
+            candidate = vector_magnitude_native(xport_host_ref(&relative));
+            if ((sint32)candidate > limit || (sint32)candidate >= (sint32)distance) continue;
+            first = (uint16)relative.vx | ((uint32)(uint16)relative.vy << 16);
+            xport_gte_write_control(0, first);
+            /* approved legacy repair: define only the private matrix row R21 */
+            xport_gte_write_control(1, (uint16)relative.vz);
+            x = (uint16)direction.vx; y = (uint16)direction.vy; z = (uint16)direction.vz;
+            xport_gte_write_data(9, x); xport_gte_write_data(10, y); xport_gte_write_data(11, z);
+            xport_gte_execute(0x41E012);
+            first = xport_gte_read_data(25);
+            if ((sint32)first <= 0) continue;
+            x = (uint32)(sint32)relative.vx;
+            y = (uint32)(sint32)relative.vy;
+            xport_gte_write_control(0, x);
+            z = (uint32)(sint32)relative.vz;
+            xport_gte_write_control(2, y); xport_gte_write_control(4, z);
+            x = (uint32)(sint32)direction.vx;
+            y = (uint32)(sint32)direction.vy;
+            z = (uint32)(sint32)direction.vz;
+            xport_gte_write_data(9, x); xport_gte_write_data(10, y); xport_gte_write_data(11, z);
+            xport_gte_execute(0x178000C);
+            for (axis = 0; axis < 3; ++axis) values[axis] = xport_gte_read_data(9 + axis);
+            relative.vx = (sint16)values[0]; relative.vy = (sint16)values[1]; relative.vz = (sint16)values[2];
+            x = (uint16)relative.vx; y = (uint16)relative.vy; z = (uint16)relative.vz;
+            xport_gte_write_data(9, x); xport_gte_write_data(10, y); xport_gte_write_data(11, z);
+            xport_gte_execute(0xA00428);
+            radius = r_u16(current + 0x2E8);
+            radius *= radius;
+            x = xport_gte_read_data(25); y = xport_gte_read_data(26); z = xport_gte_read_data(27);
+            if ((sint32)(x + y + z) <= (sint32)radius) goto rejected;
         }
-        w_u32(local + 32u, (uint32)(sint32)(sint16)r_u16(local + 8u) << 16);
-        w_u32(local + 40u, (uint32)(sint32)(sint16)r_u16(local + 12u) << 16);
-        w_u32(local + 36u, (uint32)(sint32)(sint16)r_u16(local + 10u) << 16);
-        w_u32(local + 48u, r_u32(target + 0x20Cu));
-        w_u32(local + 52u, r_u32(target + 0x210u) - height);
-        w_u32(local + 56u, r_u32(target + 0x214u));
-        if ((sint32)moh_draft_missing_call(0x8003EF5Cu, local + 32u, local + 48u, local + 24u,
-                local + 16u, local + 72u, object + 0x318u, 0u) < 0) result = 1u;
     }
-    if (write_property) moh_draft_missing_call(0x8005C97Cu, object, property, result);
-    moh_draft_missing_call(0x80036E44u, local);
-    return result;
+    start[0] = (uint32)(sint32)origin.vx << 16;
+    start[2] = (uint32)(sint32)origin.vz << 16;
+    start[1] = (uint32)(sint32)origin.vy << 16;
+    end[0] = r_u32(target + 0x20C);
+    first = r_u32(target + 0x210);
+    end[1] = first - height;
+    end[2] = r_u32(target + 0x214);
+    result = level_ray_query_native(xport_host_ref(start), xport_host_ref(end), xport_host_ref(&offset),
+        xport_host_ref(&tip), xport_host_ref(&distance), xport_guest_ref(owner + 0x318), 0);
+    if ((sint32)result < 0) {
+        if (store_result) sub_8005C97C(owner, property, 1);
+        return 1;
+    }
+rejected:
+    if (store_result) sub_8005C97C(owner, property, 0);
+    return 0;
 }
 
-uint32 level_sub_8005BF2C(uint32 object, uint32 data, uint32 frame)
+uint32 sub_8005BF2C(uint32 owner, uint32 command, uint32 flags)
 {
-    uint32 current, desired, animation;
-    FUNCTION_MARKER(0x8005BF2Cu, "LEVEL.BIN");
-    current = (uint32)(sint32)(sint16)r_u16(object + 0x192u);
-    desired = (uint32)(sint32)(sint16)r_u16(data);
-    if (current != desired) {
-        animation = moh_draft_missing_call(0x8005D148u, 1u, frame, desired, object);
-        moh_draft_missing_call(0x8003F454u, object, (uint32)(sint32)(sint16)animation, 0u, 1u);
+    sint32 current, operand, animation;
+    uint32 value;
+    FUNCTION_MARKER(0x8005BF2C, "LEVEL.BIN");
+    current = r_s16(owner + 0x192);
+    operand = r_s16(command);
+    if (current != operand) {
+        value = sub_8005D148(1, flags, operand, owner);
+        animation = (sint16)value;
+        level_sub_8003F454(owner, animation, 0, 1);
     }
-    return data + 4u;
+    return command + 4;
 }
 
-void level_sub_80052AF4(uint32 object)
+void sub_80052AF4(uint32 object)
 {
-    uint32 cursor, destination = 0x80098160u, kind;
+    uint32 cursor, destination = 0x80098160, kind;
     sint32 count = -1;
-    FUNCTION_MARKER(0x80052AF4u, "LEVEL.BIN");
-    if (!(r_u32(object + 0x38u) & 0x60u)) return;
-    moh_draft_missing_call(0x8006D84Cu, 0x80098178u, object);
-    cursor = r_u32(0x8009D64Cu);
-    w_u8(0x80098184u, 0u);
-    for (; cursor; cursor = r_u32(cursor + 4u)) {
-        kind = r_u32(cursor + 8u);
-        if ((kind == 0x1402u || kind == 0x1405u) && cursor != object && count < 4 &&
-            moh_draft_missing_call(0x8005CBA8u, 0x109u, cursor)) {
-            destination += 4u;
+    FUNCTION_MARKER(0x80052AF4, "LEVEL.BIN");
+    if (!(r_u32(object + 0x38) & 0x60)) return;
+    level_sub_8006D84C(0x80098178, object);
+    cursor = r_u32(0x8009D64C);
+    w_u8(0x80098184, 0);
+    for (; cursor; cursor = r_u32(cursor + 4)) {
+        kind = r_u32(cursor + 8);
+        if ((kind == 0x1402 || kind == 0x1405) && cursor != object && count < 4 &&
+            level_sub_8005CBA8(0x109, cursor)) {
+            destination += 4;
             ++count;
-            moh_draft_missing_call(0x8006D84Cu, destination, cursor);
-            w_u8(0x80098184u, (uint32)count + 1u);
+            level_sub_8006D84C(destination, cursor);
+            w_u8(0x80098184, count + 1);
         }
     }
-    w_u16(0x8009817Cu, r_u16(object + 0x20Eu));
-    w_u16(0x8009817Eu, r_u16(object + 0x212u));
-    w_u16(0x80098180u, r_u16(object + 0x216u));
+    w_u16(0x8009817C, r_u16(object + 0x20E));
+    w_u16(0x8009817E, r_u16(object + 0x212));
+    w_u16(0x80098180, r_u16(object + 0x216));
 }
 
-static uint32 moh_enemy_rotate_toward(uint32 address, uint32 current, uint32 target)
+static uint32 enemy_rotate_toward(uint32 address, uint32 current, uint32 target)
 {
     uint32 next;
     if (current == target) return 1u;
@@ -393,536 +432,624 @@ static uint32 moh_enemy_rotate_toward(uint32 address, uint32 current, uint32 tar
     return 0u;
 }
 
-void level_sub_80055198(uint32 object)
+void sub_80055198(uint32 owner)
 {
-    uint32 state, block, rotation, table, index, flags, resource, value, sound, bank, shift;
-    uint32 random, current, desired, complete, second_complete, kind;
-    FUNCTION_MARKER(0x80055198u, "LEVEL.BIN");
-    state = r_u32(object + 0x388u);
-    block = state + 0x1Cu;
-    rotation = state + 0x7Cu;
-    table = 0x800980B0u;
-    for (index = 0u; (sint32)index < (sint32)r_u32(state + 0x18u);
-         ++index, table += 0x3Cu, rotation += 0x144u, block += 0x144u) {
+    uint32 state, block, rotation, table, index = 0, flags, resource, value, sound, bank, shift;
+    uint32 random, range, current, desired, complete, second_complete, kind, pointer;
+    sint32 floor_limit;
+    FUNCTION_MARKER(0x80055198, "LEVEL.BIN");
+    state = r_u32(owner + 0x388); block = state + 0x1C;
+    rotation = state + 0x7C; table = 0x800980B0;
+    while ((sint32)index < r_s32(state + 0x18))
+    {
         flags = r_u32(block);
-        if (flags & 2u) {
-            value = moh_draft_missing_call(0x80050E34u, block, r_u32(object + 0x210u));
-            if (value) {
-                sound = r_u32(table + 0x24u);
-                if (sound != 0xFFFFFFFFu) {
-                    shift = r_u32(rotation - 0x50u) - 1u;
-                    if ((sint32)shift < 0) shift = 0u;
-                    if ((sint32)sound >= 0) {
-                        if (r_u32(table + 0x28u)) {
-                            random = moh_draft_missing_call(0x8001552Cu);
-                            sound += (uint32)((sint32)(random * r_u32(table + 0x28u)) >> 15);
+        if (flags & 2)
+        {
+            floor_limit = r_s32(owner + 0x210);
+            value = sub_80050E34(block, floor_limit);
+            if (value)
+            {
+                sound = r_u32(table + 0x24);
+                if (sound != 0xFFFFFFFF)
+                {
+                    shift = r_u32(rotation - 0x50) - 1;
+                    if ((sint32)shift < 0) shift = 0;
+                    if ((sint32)sound >= 0)
+                    {
+                        range = r_u32(table + 0x28);
+                        if (range)
+                        {
+                            random = sub_8001552C(); range = r_u32(table + 0x28);
+                            sound += (uint32)((sint32)(random * range) >> 15);
                         }
-                        bank = r_u32(table + 0x2Cu);
-                        if ((sint32)bank < 0) bank = r_u16(r_u32(r_u32(object + 0x100u) + 8u) + 0xC8u);
-                        moh_draft_missing_call(0x80041CE8u, (uint32)(sint32)(sint16)bank, sound, object,
-                            0x10000u >> (shift & 31u), 0u, 0x10000u, 0x1800u, 0u, 0u, 0u, 0u);
+                        bank = r_u32(table + 0x2C);
+                        if ((sint32)bank < 0)
+                        {
+                            pointer = r_u32(owner + 0x100); pointer = r_u32(pointer + 8);
+                            bank = r_u16(pointer + 0xC8);
+                        }
+                        level_sub_80041CE8((sint16)bank, (sint32)sound, owner,
+                            0x10000 >> (shift & 31), 0, 0x10000, 0x1800, 0, 0, 0, 0);
                     }
                 }
             }
-        } else if ((flags & 1u) && moh_draft_missing_call(0x8005CBA8u, 0xDu, object) == 0xFFFFFFFFu) {
-            resource = r_u32(table + 0x20u);
-            if (resource && r_u32(r_u32(rotation + 0x3Cu)) != resource) {
-                moh_draft_missing_call(0x8006B234u, block + 0x94u, 0u, 0u);
-                moh_draft_missing_call(0x8006B1C4u, block + 0x94u, resource, 0x156u, 0u);
+        }
+        else if ((flags & 1) && level_sub_8005CBA8(0xD, owner) == 0xFFFFFFFF)
+        {
+            resource = r_u32(table + 0x20);
+            if (resource)
+            {
+                pointer = r_u32(rotation + 0x3C); value = r_u32(pointer);
+                if (value != resource)
+                {
+                    sub_8006B234(block + 0x94, 0, 0);
+                    level_sub_8006B1C4(block + 0x94, resource, 0x156, 0);
+                }
             }
-            moh_draft_missing_call(0x8006D84Cu, block + 0xE8u, 0u);
-            w_u32(rotation + 0x8Cu, 0u);
-            w_u32(block, r_u32(block) | 8u);
+            level_sub_8006D84C(block + 0xE8, 0);
+            w_u32(rotation + 0x8C, 0);
+            flags = r_u32(block); w_u32(block, flags | 8);
         }
-        if (!(r_u32(block) & 0x10u)) continue;
-        current = r_u32(rotation);
-        desired = r_u32(table + 0x30u);
-        if ((sint32)current < 0) {
-            if ((sint32)current < -0x4000000) desired -= 0x8000000u;
-        } else {
-            if ((sint32)current > 0x4000000) desired += 0x8000000u;
-            current = r_u32(rotation);
-        }
-        complete = moh_enemy_rotate_toward(rotation, current, desired);
-        current = r_u32(rotation + 8u);
-        desired = r_u32(table + 0x38u);
-        if ((sint32)current < 0) desired = 0u - desired;
-        second_complete = moh_enemy_rotate_toward(rotation + 8u, current, desired);
-        if (!complete || !second_complete) continue;
         flags = r_u32(block);
-        w_u32(block, flags & ~0x10u);
-        if (!(flags & 0x40u) || !r_u32(r_u32(r_u32(object + 0x1Cu) + 4u) + 0x7Cu)) continue;
-        kind = moh_draft_missing_call(0x8005CBA8u, 0xFu, object) & 0xFFu;
-        w_u32(block, (r_u32(block) & ~1u) | 0x20u);
-        moh_draft_missing_call(0x80083728u, object, block + 0x3Cu, rotation,
-            r_u32(0x80097FF0u + kind * 0x30u), kind);
+        if (flags & 0x10)
+        {
+            current = r_u32(rotation); desired = r_u32(table + 0x30);
+            if ((sint32)current < 0)
+            {
+                if ((sint32)current < -0x4000000) desired -= 0x8000000;
+            }
+            else
+            {
+                if ((sint32)current > 0x4000000) desired += 0x8000000;
+                current = r_u32(rotation);
+            }
+            complete = enemy_rotate_toward(rotation, current, desired);
+            current = r_u32(rotation + 8); desired = r_u32(table + 0x38);
+            if ((sint32)current < 0) desired = 0 - desired;
+            second_complete = enemy_rotate_toward(rotation + 8, current, desired);
+            if (complete && second_complete)
+            {
+                flags = r_u32(block); w_u32(block, flags & ~0x10u);
+                if (flags & 0x40)
+                {
+                    pointer = r_u32(owner + 0x1C); pointer = r_u32(pointer + 4);
+                    if (r_u32(pointer + 0x7C))
+                    {
+                        kind = level_sub_8005CBA8(0xF, owner) & 0xFF;
+                        flags = r_u32(block); w_u32(block, (flags & ~1u) | 0x20);
+                        value = r_u32(0x80097FF0 + kind * 0x30);
+                        sub_80083728(owner, block + 0x3C, rotation, value, kind);
+                    }
+                }
+            }
+        }
+        table += 0x3C; ++index; rotation += 0x144; block += 0x144;
     }
 }
 
-static void moh_enemy_spread(uint32 object, uint32 offset, sint32 range)
+static uint32 enemy_firing_timer(uint32 table, uint32 range_offset, uint32 byte_offset)
 {
-    uint32 old = r_u32(object + offset), random, delta;
-    if (!range) delta = 0u;
-    else {
-        random = moh_draft_missing_call(0x8001552Cu);
-        delta = random * ((uint32)range * 2u);
-        delta = (uint32)((sint32)delta >> 15) - (uint32)range;
-    }
-    w_u32(object + offset, old + (delta << 16));
-}
-
-static void moh_enemy_shot_sound(uint32 object, uint32 table, uint32 grenade_only)
-{
-    uint32 bank, sound = r_u32(table + 0x28u), mode;
-    if ((sint32)sound < 0) return;
-    bank = r_u32(table + 0x2Cu);
-    if ((sint32)bank < 0) bank = r_u16(r_u32(r_u32(object + 0x100u) + 8u) + 0xC8u);
-    mode = grenade_only ? 3u : (r_u32(table + 4u) == 0x1773u ? 3u : 0u);
-    moh_draft_missing_call(0x80041CE8u, (uint32)(sint32)(sint16)bank, sound, object,
-        0x10000u, 0u, 0x10000u, 0x1800u, 0u, 0u, mode, 0u);
-}
-
-static uint32 moh_enemy_timer(uint32 table, uint32 offset)
-{
-    uint32 range = r_u32(table + offset + 4u), base = r_u8(table + offset), random;
-    if (range) {
-        random = moh_draft_missing_call(0x8001552Cu);
-        range = r_u32(table + offset + 4u);
+    uint32 range, base, random;
+    range = r_u32(table + range_offset); base = r_u8(table + byte_offset);
+    if (range)
+    {
+        random = sub_8001552C(); range = r_u32(table + range_offset);
         base += (uint32)((sint32)(random * range) >> 15);
     }
     return base;
 }
 
-void level_sub_8005163C(uint32 object, uint32 target, uint32 kind, uint32 origin)
+static uint32 enemy_firing_angle(uint32 angle, uint32 spread, uint32 narrow)
 {
-    uint32 state, resource, spread, mode, table, value, projectile, local = 0u, grenade;
-    uint32 aim[3], old, random, delta, projectile_state;
-    sint32 first_angle, angle, range;
-    FUNCTION_MARKER(0x8005163Cu, "LEVEL.BIN");
-    state = r_u32(object + 0x388u);
-    resource = r_u32(object + 0x1Cu);
-    spread = r_u32(object + 0x38Cu);
-    mode = r_u8(state + 0x11u);
-    resource = r_u32(resource + 4u);
-    spread = r_u16(spread + 0xC8u);
-    table = 0x80097FF0u + (kind & 0xFFu) * 0x30u;
-    range = (sint16)spread;
-    if (!mode) {
-        value = r_u8(state + 0x14u);
-        w_u8(state + 0x14u, value ? value - 1u : 0u);
-        if (!r_u8(state + 0x13u)) {
-            value = r_u8(state + 0x12u);
-            if (value) w_u8(state + 0x12u, value - 1u);
-        }
-        goto done;
-    }
-    if (mode != 2u) {
-        if (mode > 4u) goto done;
-        value = r_u8(state + 0x12u);
-        if (!value) {
-            w_u8(state + 0x12u, moh_enemy_timer(table, 0x20u));
-            w_u8(state + 0x13u, moh_enemy_timer(table, 0x18u));
-            w_u8(state + 0x14u, 0u);
-            goto done;
-        }
-        value = r_u8(state + 0x14u);
-        if (value) { w_u8(state + 0x14u, value - 1u); goto done; }
-        if (!r_u8(state + 0x13u)) {
-            w_u8(state + 0x12u, r_u8(state + 0x12u) - 1u);
-            goto done;
-        }
-        w_u8(state + 0x14u, moh_enemy_timer(table, 0x10u));
-        first_angle = (sint16)moh_draft_missing_call(0x8003F858u, object, target);
-        angle = (sint16)moh_draft_missing_call(0x8003F858u, object, target);
-        if (first_angle < 0) angle = -angle;
-        mode = r_u8(state + 0x11u);
-        if (angle >= 0x15E && mode != 3u && mode != 4u) goto done;
-    }
-    if (mode != 3u) {
-        aim[0] = r_u16(target + 0x20Eu);
-        aim[1] = (r_u32(target + 0x210u) - (uint32)((sint32)r_u32(target + 0x2D4u) >> 1)) >> 16;
-        aim[2] = r_u16(target + 0x216u);
-        local = moh_draft_missing_call(0x80016718u, 8u);
-        w_u16(local, aim[0]); w_u16(local + 2u, aim[1]); w_u16(local + 4u, aim[2]);
-        /* TODO: Original aim-vector padding is unspecified */
-    }
-    grenade = r_u32(table + 4u) == 0x1773u;
-    if (grenade) {
-        projectile = moh_draft_missing_call(0x80045CA0u, object, r_u32(table + 8u), r_u32(table + 12u),
-            local, 0u, 0u, 0u, 0x13F1u, 0x800u, 0x10000u, 0x8000451u);
-        if (mode == 2u && !projectile) goto finish_shot;
-        if (mode == 3u && !projectile) goto continuous_shot;
-        if (mode != 3u) {
-            moh_enemy_spread(projectile, 0x228u, range);
-            old = r_u32(projectile + 0x22Cu);
-            delta = 0u;
-            if (range) {
-                random = moh_draft_missing_call(0x8001552Cu);
-                delta = (uint32)((sint32)(random * ((uint32)range * 2u)) >> 15) - (uint32)range;
-            }
-            if (mode == 2u) {
-                w_u32(projectile + 0x22Cu, old + (delta << 16));
-                projectile_state = r_u32(projectile + 0x388u);
-                w_u32(projectile + 0x200u, 0x820000u);
-            } else {
-                projectile_state = r_u32(projectile + 0x388u);
-                w_u32(projectile + 0x22Cu, old + (delta << 16));
-                w_u32(projectile + 0x200u, 0x960000u);
-            }
-        } else {
-            projectile_state = r_u32(projectile + 0x388u);
-            w_u32(projectile + 0x200u, 0x960000u);
-        }
-        w_u16(projectile_state + 0x3Au, r_u16(projectile_state + 0x3Au) << 1);
-        if (mode == 2u) moh_enemy_shot_sound(object, table, 1u);
-    } else {
-        value = r_u8(resource + 0x64u) << 16;
-        projectile = moh_draft_missing_call(0x80045A78u, object, r_u32(table + 8u), r_u32(table + 12u),
-            local, origin, 0u, 0u, value, 0u, 0u, 0x13F4u, 0x800u, 0u, 0x8000401u);
-        if (projectile) {
-            moh_draft_missing_call(0x800514E8u, projectile, object);
-            if (mode != 3u) {
-                value = r_u32(r_u32(r_u32(0x8009D654u) + 0x388u)) & 2u;
-                if (!value) {
-                    moh_enemy_spread(projectile, 0x228u, range);
-                    moh_enemy_spread(projectile, 0x22Cu, range);
-                } else if (mode == 2u) {
-                    old = r_u32(projectile + 0x228u);
-                    delta = (uint32)(range >> 1);
-                    if (range) {
-                        random = moh_draft_missing_call(0x8001552Cu);
-                        delta = (uint32)((-range) >> 1) + (uint32)((sint32)(random * (uint32)range) >> 15);
-                    }
-                    w_u32(projectile + 0x228u, old + (delta << 16));
-                    moh_enemy_spread(projectile, 0x22Cu, range);
-                } else {
-                    random = moh_draft_missing_call(0x8001552Cu);
-                    delta = (uint32)((sint32)(random * 40u) >> 15) - 20u;
-                    w_u32(projectile + 0x228u, r_u32(projectile + 0x228u) + (delta << 16));
-                    random = moh_draft_missing_call(0x8001552Cu);
-                    delta = (uint32)((sint32)(random * 180u) >> 15) - 90u;
-                    w_u32(projectile + 0x22Cu, r_u32(projectile + 0x22Cu) + (delta << 16));
-                }
-            }
+    sint32 range = (sint16)spread, delta, random;
+    if (narrow)
+    {
+        delta = range >> 1;
+        if (range)
+        {
+            random = sub_8001552C(); delta = (-range >> 1) + (random * range >> 15);
         }
     }
-    if (mode == 2u) goto finish_shot;
-continuous_shot:
-    moh_draft_missing_call(0x8006DCA0u, state + 0xB68u);
-    moh_enemy_shot_sound(object, table, 0u);
-    value = r_u8(state + 0x13u) - 1u;
-    w_u8(state + 0x13u, value);
-    if (!(value & 0xFFu)) {
-        w_u32(object + 0x3Cu, r_u32(object + 0x3Cu) | 1u);
-        w_u8(state + 0x13u, 0u);
+    else
+    {
+        delta = -range;
+        if (range)
+        {
+            random = sub_8001552C(); delta = (random * (range * 2) >> 15) - range;
+        }
     }
-    goto done;
-finish_shot:
-    moh_draft_missing_call(0x8006DCA0u, state + 0xB68u);
-    w_u8(state + 0x11u, 0u);
-done:
-    w_u8(state + 0x10u, r_u8(state + 0x11u));
-    if (local) moh_draft_missing_call(0x80036E44u, local);
+    return angle + ((uint32)delta << 16);
 }
 
-void level_sub_80055528(uint32 object)
+static void enemy_firing_point(uint32 target, SVECTOR *point)
+{
+    uint32 first, second, value;
+    point->vx = r_s16(target + 0x20E);
+    first = r_u32(target + 0x2D4); second = r_u32(target + 0x210);
+    value = second - (uint32)((sint32)first >> 1); point->vy = (sint32)value >> 16;
+    point->vz = r_s16(target + 0x216);
+}
+
+static uint32 enemy_firing_spawn(uint32 owner, uint32 table, XportMemoryRef point, uint32 model, uint32 resource, uint32 special)
+{
+    uint32 first, second, damage;
+    if (special)
+    {
+        first = r_u32(table + 8); second = r_u32(table + 12);
+        return rocket_create_point_refs_native(owner, first, second, point, 0, 0, 0, 0x13F1, 0x800, 0x10000, 0x08000451);
+    }
+    damage = r_u8(resource + 100) << 16; first = r_u32(table + 8); second = r_u32(table + 12);
+    return bullet_create_point_refs_native(owner, first, second, point, model, 0, 0, damage, 0, 0, 0x13F4, 0x800, 0, 0x08000401);
+}
+
+static void enemy_firing_sound(uint32 owner, uint32 table, uint32 force_special)
+{
+    uint32 choice, bank, pointer, flags;
+    choice = r_u32(table + 0x28);
+    if ((sint32)choice < 0) return;
+    bank = r_u32(table + 0x2C);
+    if ((sint32)bank < 0)
+    {
+        pointer = r_u32(owner + 0x100); pointer = r_u32(pointer + 8); bank = r_u16(pointer + 200);
+    }
+    flags = force_special ? 3 : (r_u32(table + 4) == 0x1773 ? 3 : 0);
+    level_sub_80041CE8((sint16)bank, choice, owner, 0x10000, 0, 0x10000, 0x1800, 0, 0, flags, 0);
+}
+
+void sub_8005163C(uint32 owner, uint32 target, uint32 kind, uint32 model)
+{
+    SVECTOR point;
+    uint32 data, pointer, resource, spread, mode, table, value, cached, first, second, special, projectile, shot_data;
+    XportMemoryRef point_view;
+    sint32 angle;
+    FUNCTION_MARKER(0x8005163C, "LEVEL.BIN");
+    data = r_u32(owner + 0x388); pointer = r_u32(owner + 0x1C); first = r_u32(owner + 0x38C);
+    mode = r_u8(data + 0x11); resource = r_u32(pointer + 4); spread = r_u16(first + 200);
+    table = 0x80097FF0 + (kind & 0xFF) * 48;
+    if (mode == 0)
+    {
+        value = r_u8(data + 0x14); value = value ? value - 1 : 0;
+        first = r_u8(data + 0x13); w_u8(data + 0x14, value);
+        if (!first)
+        {
+            value = r_u8(data + 0x12); if (value) w_u8(data + 0x12, value - 1);
+        }
+        goto finish;
+    }
+    if (mode == 2)
+    {
+        enemy_firing_point(target, &point);
+        point_view = xport_host_ref(&point);
+        special = r_u32(table + 4) == 0x1773;
+        projectile = enemy_firing_spawn(owner, table, point_view, model, resource, special);
+        if (special)
+        {
+            if (projectile)
+            {
+                value = r_u32(projectile + 0x228); w_u32(projectile + 0x228, enemy_firing_angle(value, spread, 0));
+                value = r_u32(projectile + 0x22C); w_u32(projectile + 0x22C, enemy_firing_angle(value, spread, 0));
+                shot_data = r_u32(projectile + 0x388); w_u32(projectile + 0x200, 0x820000);
+                value = r_u16(shot_data + 0x3A); w_u16(shot_data + 0x3A, value << 1);
+                enemy_firing_sound(owner, table, 1);
+            }
+        }
+        else if (projectile)
+        {
+            sub_800514E8(projectile, owner);
+            pointer = r_u32(0x8009D654); pointer = r_u32(pointer + 0x388); first = r_u32(pointer);
+            value = r_u32(projectile + 0x228); w_u32(projectile + 0x228, enemy_firing_angle(value, spread, (first & 2) != 0));
+            value = r_u32(projectile + 0x22C); w_u32(projectile + 0x22C, enemy_firing_angle(value, spread, 0));
+        }
+        level_sub_8006DCA0(data + 0xB68); w_u8(data + 0x11, 0);
+        goto finish;
+    }
+    if (mode != 1 && mode != 3 && mode != 4) goto finish;
+    cached = r_u8(data + 0x12);
+    if (!cached)
+    {
+        value = enemy_firing_timer(table, 0x24, 0x20); w_u8(data + 0x12, value);
+        value = enemy_firing_timer(table, 0x1C, 0x18); w_u8(data + 0x13, value); w_u8(data + 0x14, 0);
+        goto finish;
+    }
+    value = r_u8(data + 0x14);
+    if (value) { w_u8(data + 0x14, value - 1); goto finish; }
+    if (!r_u8(data + 0x13)) { w_u8(data + 0x12, cached - 1); goto finish; }
+    value = enemy_firing_timer(table, 0x14, 0x10); w_u8(data + 0x14, value);
+    first = sub_8003F858(owner, target); second = sub_8003F858(owner, target);
+    angle = (sint16)second; if ((sint16)first < 0) angle = -angle;
+    if (angle < 350) mode = r_u8(data + 0x11);
+    else
+    {
+        mode = r_u8(data + 0x11);
+        if (mode != 4)
+        {
+            if (mode != 3) goto finish;
+            mode = r_u8(data + 0x11);
+        }
+    }
+    point_view = xport_guest_ref(0);
+    if (mode != 3)
+    {
+        enemy_firing_point(target, &point);
+        point_view = xport_host_ref(&point);
+    }
+    special = r_u32(table + 4) == 0x1773;
+    projectile = enemy_firing_spawn(owner, table, point_view, model, resource, special);
+    if (special)
+    {
+        if (mode == 3)
+        {
+            if (projectile)
+            {
+                shot_data = r_u32(projectile + 0x388); w_u32(projectile + 0x200, 0x960000);
+                value = r_u16(shot_data + 0x3A); w_u16(shot_data + 0x3A, value << 1);
+            }
+        }
+        else
+        {
+            /* original aimed-special path uses the returned address even when zero */
+            value = r_u32(projectile + 0x228); w_u32(projectile + 0x228, enemy_firing_angle(value, spread, 0));
+            value = r_u32(projectile + 0x22C); value = enemy_firing_angle(value, spread, 0);
+            shot_data = r_u32(projectile + 0x388); w_u32(projectile + 0x22C, value);
+            w_u32(projectile + 0x200, 0x960000);
+            value = r_u16(shot_data + 0x3A); w_u16(shot_data + 0x3A, value << 1);
+        }
+    }
+    else if (projectile)
+    {
+        sub_800514E8(projectile, owner);
+        if (mode != 3)
+        {
+            pointer = r_u32(0x8009D654); pointer = r_u32(pointer + 0x388); first = r_u32(pointer);
+            if (first & 2)
+            {
+                value = sub_8001552C(); value = (uint32)((sint32)(value * 40) >> 15) - 20;
+                first = r_u32(projectile + 0x228); w_u32(projectile + 0x228, first + (value << 16));
+                value = sub_8001552C(); value = (uint32)((sint32)(value * 180) >> 15) - 90;
+                first = r_u32(projectile + 0x22C); w_u32(projectile + 0x22C, first + (value << 16));
+            }
+            else
+            {
+                value = r_u32(projectile + 0x228); w_u32(projectile + 0x228, enemy_firing_angle(value, spread, 0));
+                value = r_u32(projectile + 0x22C); w_u32(projectile + 0x22C, enemy_firing_angle(value, spread, 0));
+            }
+        }
+    }
+    level_sub_8006DCA0(data + 0xB68); enemy_firing_sound(owner, table, 0);
+    value = r_u8(data + 0x13) - 1; w_u8(data + 0x13, value);
+    if (!(value & 0xFF))
+    {
+        value = r_u32(owner + 0x3C); w_u32(owner + 0x3C, value | 1); w_u8(data + 0x13, 0);
+    }
+finish:
+    value = r_u8(data + 0x11); w_u8(data + 0x10, value);
+}
+
+void sub_80055528(uint32 owner)
 {
     sint32 full, half, third;
     uint32 player, extra, flags;
-    FUNCTION_MARKER(0x80055528u, "LEVEL.BIN");
-    if (!r_u32(0x80099B2Cu)) {
-        full = (sint16)r_u16(r_u32(object + 0x38Cu) + 0xB2u);
-        w_u32(0x80099B2Cu, 1u);
-        w_u16(0x800AB930u, (uint32)(full / 3));
+    FUNCTION_MARKER(0x80055528, "LEVEL.BIN");
+    if (!r_u32(0x80099B2C))
+    {
+        extra = r_u32(owner + 0x38C); full = r_s16(extra + 0xB2);
+        w_u32(0x80099B2C, 1); w_u16(0x800AB930, full / 3);
     }
-    player = r_u32(0x8009D654u);
-    player = r_u32(player + 0x388u);
-    extra = r_u32(object + 0x38Cu);
-    flags = r_u32(player);
-    full = (sint16)r_u16(extra + 0xB2u);
-    if (flags & 2u) {
+    player = r_u32(0x8009D654); player = r_u32(player + 0x388);
+    extra = r_u32(owner + 0x38C); flags = r_u32(player);
+    full = r_s16(extra + 0xB2);
+    if (flags & 2)
+    {
         third = full >> 2;
-        half = (sint16)((full >> 1) - (full >> 3));
-        full = (sint16)(full - third);
-    } else {
-        half = full >> 1;
-        third = (sint16)r_u16(0x800AB930u);
+        half = (full >> 1) - (full >> 3);
+        full -= third;
     }
-    moh_draft_missing_call(0x8005C97Cu, object, 5u, (uint32)full);
-    moh_draft_missing_call(0x8005C97Cu, object, 6u, (uint32)half);
-    moh_draft_missing_call(0x8005C97Cu, object, 7u, (uint32)(sint32)(sint16)third);
+    else
+    {
+        half = full >> 1; third = r_s16(0x800AB930);
+    }
+    sub_8005C97C(owner, 5, full);
+    sub_8005C97C(owner, 6, half);
+    sub_8005C97C(owner, 7, third);
 }
 
-void level_sub_80055628(uint32 object)
+void sub_80055628(uint32 owner)
 {
-    uint32 player, kind, state, handle, parent, checked, local = 0u, value, other;
-    FUNCTION_MARKER(0x80055628u, "LEVEL.BIN");
-    player = r_u32(0x8009D654u);
-    kind = moh_draft_missing_call(0x8005CBA8u, 0xFu, object);
-    state = r_u32(object + 0x388u);
-    if ((sint16)r_u16(object + 0xF6u) <= 0) {
-        handle = r_u32(object + 0x30u);
-        w_u32(object + 0xF4u, 0u);
-        parent = handle ? r_u32(0x8009D678u + (handle & 0xFFFFu) * 4u) : 0u;
-        handle = r_u32(object + 0x30u);
-        checked = handle ? r_u32(0x8009D678u + (handle & 0xFFFFu) * 4u) : 0u;
-        if (checked) {
-            local = moh_draft_missing_call(0x80016718u, 4u);
-            w_u32(local, object);
-            value = moh_draft_missing_call(0x8006D7D0u, parent + 0x30u, local);
-            object = r_u32(local);
-            if (value) moh_draft_missing_call(0x8006D84Cu, parent + 0x30u, 0u);
+    uint32 player, kind, state, handle, parent, checked, value, other;
+    uint32 simple_effect, effect;
+    FUNCTION_MARKER(0x80055628, "LEVEL.BIN");
+    player = r_u32(0x8009D654);
+    kind = level_sub_8005CBA8(0xF, owner);
+    state = r_u32(owner + 0x388); simple_effect = state + 0x3E8; effect = state + 0x49C;
+    if (r_s16(owner + 0xF6) <= 0)
+    {
+        handle = r_u32(owner + 0x30); w_u32(owner + 0xF4, 0);
+        parent = handle ? r_u32(0x8009D678 + ((handle & 0xFFFF) << 2)) : 0;
+        handle = r_u32(owner + 0x30);
+        checked = handle ? r_u32(0x8009D678 + ((handle & 0xFFFF) << 2)) : 0;
+        if (checked)
+        {
+            
+            value = object_handle_equals_refs_native(parent + 0x30, xport_host_ref(&owner), 0);
+            if (value) level_sub_8006D84C(parent + 0x30, 0);
         }
     }
-    moh_draft_missing_call(0x80055528u, object);
-    value = moh_draft_missing_call(0x8005CBA8u, 0x16u, object);
-    w_u8(state + 0x11u, value);
-    moh_draft_missing_call(0x8005163Cu, object, player, kind & 0xFFu, state + 0x1Cu);
-    moh_draft_missing_call(0x8005C97Cu, object, 0x16u, r_u8(state + 0x11u));
-    moh_draft_missing_call(0x80055198u, object);
-    if (moh_draft_missing_call(0x8005CBA8u, 0x1Au, object)) {
-        value = moh_draft_missing_call(0x8005CBA8u, 0x1Au, object);
-        other = moh_draft_missing_call(0x8005CBA8u, 0x1Bu, object);
-        moh_draft_missing_call(0x800523E4u, object, value, 0x800980B0u, other);
+    sub_80055528(owner);
+    value = level_sub_8005CBA8(0x16, owner); w_u8(state + 0x11, value);
+    sub_8005163C(owner, player, kind & 0xFF, state + 0x1C);
+    value = r_u8(state + 0x11); sub_8005C97C(owner, 0x16, value);
+    sub_80055198(owner);
+    value = level_sub_8005CBA8(0x1A, owner);
+    if (value)
+    {
+        value = level_sub_8005CBA8(0x1A, owner);
+        other = level_sub_8005CBA8(0x1B, owner);
+        sub_800523E4(owner, value, 0x800980B0, other);
     }
-    moh_draft_missing_call(0x80052AF4u, object);
-    moh_draft_missing_call(0x8003FBFCu, object);
-    moh_draft_missing_call(0x8005C97Cu, object, 0x13u, r_u32(object + 0x22Cu));
-    moh_draft_missing_call(0x8003F8F0u, object);
-    value = moh_draft_missing_call(0x8005CBA8u, 0x13u, object);
-    w_u32(object + 0x22Cu, value);
-    if (moh_draft_missing_call(0x8005CBA8u, 0x1Cu, object)) {
-        value = moh_draft_missing_call(0x8005CBA8u, 0xCu, object);
-        moh_draft_missing_call(0x80052084u, object, object + 0xBCu, value, state + 0x3E8u, state + 0x49Cu);
+    sub_80052AF4(owner);
+    level_sub_8003FBFC(owner);
+    value = r_u32(owner + 0x22C); sub_8005C97C(owner, 0x13, value);
+    level_sub_8003F8F0(owner);
+    value = level_sub_8005CBA8(0x13, owner); w_u32(owner + 0x22C, value);
+    value = level_sub_8005CBA8(0x1C, owner);
+    if (value)
+    {
+        value = level_sub_8005CBA8(0xC, owner);
+        sub_80052084(owner, owner + 0xBC, value, simple_effect, effect);
     }
-    value = moh_draft_missing_call(0x80072704u, state + 0x3E8u);
-    w_u32(state + 4u, value);
-    value = moh_draft_missing_call(0x800730D4u, object, state + 0x49Cu);
-    w_u32(state, value);
-    moh_draft_missing_call(0x800563E8u, object);
-    if (local) moh_draft_missing_call(0x80036E44u, local);
+    value = level_sub_80072704(simple_effect); w_u32(state + 4, value);
+    value = level_sub_800730D4(owner, effect); w_u32(state, value);
+    sub_800563E8();
 }
 
-uint32 level_sub_8005BF94(uint32 object, uint32 data)
+uint32 sub_8005BF94(uint32 owner, uint32 command)
 {
-    FUNCTION_MARKER(0x8005BF94u, "LEVEL.BIN");
-    w_u16(object + 0x192u, 0xFFFFu);
-    w_u16(object + 0x190u, 0xFFFFu);
-    w_u32(object + 0x188u, 0u);
-    return data + 4u;
+    FUNCTION_MARKER(0x8005BF94, "LEVEL.BIN");
+    w_u16(owner + 0x192, 0xFFFF);
+    w_u16(owner + 0x190, 0xFFFF);
+    w_u32(owner + 0x188, 0);
+    return command + 4;
 }
 
-uint32 level_sub_8005BD70(uint32 object, uint32 data)
+uint32 sub_8005BD70(uint32 command)
 {
-    uint32 context, depth;
-    FUNCTION_MARKER(0x8005BD70u, "LEVEL.BIN");
-    context = r_u32(0x80099EC4u);
-    depth = r_u16(context + 0x1Eu) - 1u;
-    w_u16(context + 0x1Eu, depth);
+    uint32 context, depth, target;
+    FUNCTION_MARKER(0x8005BD70, "LEVEL.BIN");
+    context = r_u32(0x80099EC4);
+    depth = r_u16(context + 0x1E) - 1;
+    w_u16(context + 0x1E, depth);
     if ((sint16)depth < 0) {
-        w_u16(context + 0x1Eu, 0u);
-        return data + 4u;
+        w_u16(context + 0x1E, 0);
+        return command + 4;
     }
-    data = r_u32(context + ((uint32)(sint32)(sint16)depth << 4) + 0x24u);
-    w_u32(context + 0x14u, data);
-    return data;
+    depth = (sint16)depth;
+    target = r_u32(context + (depth << 4) + 0x24);
+    w_u32(context + 0x14, target);
+    return target;
 }
 
-uint32 level_sub_8005BC74(uint32 object, uint32 data, uint32 frame)
+uint32 sub_8005BC74(uint32 owner, uint32 command, uint32 flags)
 {
-    uint32 context, depth, index, saved, animation, row, return_frame;
-    FUNCTION_MARKER(0x8005BC74u, "LEVEL.BIN");
-    context = r_u32(0x80099EC4u);
-    depth = r_u16(context + 0x1Eu) + 1u;
-    w_u16(context + 0x1Eu, depth);
+    uint32 context, depth, operand, index, model, saved, frame, table, value;
+    FUNCTION_MARKER(0x8005BC74, "LEVEL.BIN");
+    context = r_u32(0x80099EC4);
+    depth = r_u16(context + 0x1E) + 1;
+    w_u16(context + 0x1E, depth);
     if ((sint16)depth < 6) {
-        index = moh_draft_missing_call(0x8005D148u, 1u, frame, r_u16(data), object) << 4;
-        context = r_u32(0x80099EC4u);
-        animation = r_u32(object + 0x100u);
-        return_frame = r_u32(0x80099EBCu);
-        depth = (uint32)(sint32)(sint16)r_u16(context + 0x1Eu);
-        animation = r_u32(animation + 8u);
-        saved = context + (depth << 4) + 0x14u;
-        row = r_u32(animation + 0xB8u);
-        w_u32(saved, data + 4u);
-        row += index;
-        w_u32(saved + 4u, r_u32(return_frame + 12u));
-        w_u32(saved + 8u, r_u32(row + 12u));
-        w_u16(saved + 12u, r_u16(row + 10u));
-        data = r_u32(row + 12u);
-        w_u32(context + 0x14u, data);
-    } else {
-        moh_draft_missing_call(0x80089B04u, 5u, 0x140u);
-        data += 4u;
-        w_u16(r_u32(0x80099EC4u) + 0x1Eu, 5u);
+        operand = r_u16(command);
+        index = sub_8005D148(1, flags, operand, owner);
+        context = r_u32(0x80099EC4);
+        model = r_u32(owner + 0x100);
+        saved = r_u32(0x80099EBC);
+        depth = r_s16(context + 0x1E);
+        model = r_u32(model + 8);
+        frame = context + (depth << 4) + 0x14;
+        table = r_u32(model + 0xB8);
+        w_u32(frame, command + 4);
+        value = r_u32(saved + 12);
+        table += index << 4;
+        w_u32(frame + 4, value);
+        value = r_u32(table + 12);
+        w_u32(frame + 8, value);
+        value = r_u16(table + 10);
+        w_u16(frame + 12, value);
+        value = r_u32(table + 12);
+        w_u32(context + 0x14, value);
+        return value;
     }
-    return data;
+    sub_80089B04(5, 0x140);
+    context = r_u32(0x80099EC4);
+    w_u16(context + 0x1E, 5);
+    return command + 4;
 }
 
 uint32 level_sub_8006D600(uint32 kind, uint32 id)
 {
     uint32 object;
-    FUNCTION_MARKER(0x8006D600u, "LEVEL.BIN");
-    for (object = r_u32(0x8009D64Cu); object; object = r_u32(object + 4u))
-        if (r_u32(object + 8u) == kind && (sint8)r_u8(object + 0x35u) == (sint8)id &&
-            !(r_u32(object + 12u) & 0x20080000u)) return object;
-    return 0u;
+    sint8 byte_id;
+    FUNCTION_MARKER(0x8006D600, "LEVEL.BIN");
+    byte_id = (sint8)id;
+    for (object = r_u32(0x8009D64C); object; object = r_u32(object + 4))
+        if (r_u32(object + 8) == kind && r_s8(object + 0x35) == byte_id &&
+            !(r_u32(object + 12) & 0x20080000)) return object;
+    return 0;
 }
 
-uint32 level_sub_8005A574(uint32 object, uint32 data, uint32 frame)
+uint32 sub_8005A574(uint32 owner, uint32 command, uint32 flags)
 {
-    uint32 property, identity, selector, target, operation, value, local, index, record, handle;
-    uint32 position[3], axis, accepted, flag, offset;
-    sint32 distance, range;
-    FUNCTION_MARKER(0x8005A574u, "LEVEL.BIN");
-    property = moh_draft_missing_call(0x8005D148u, 1u, frame, r_u32(data + 4u), object);
-    identity = moh_draft_missing_call(0x8005D148u, 2u, frame, r_u32(data + 8u), object);
-    selector = moh_draft_missing_call(0x8005D148u, 3u, frame, r_u8(data + 1u), object);
-    target = moh_draft_missing_call(0x8005D148u, 4u, frame, r_u32(data + 12u), object);
-    if (!target) {
-        if (identity == 0xFFFFFFFFu) {
-            if ((sint8)selector == -1) target = object;
-        } else if ((sint8)selector == -1)
-            target = moh_draft_missing_call(0x80057768u, object, identity);
-        else target = moh_draft_missing_call(0x8006D600u, identity, (uint32)(sint32)(sint8)selector);
-    }
-    operation = r_u8(data);
-    switch (operation) {
-    case 1u:
-        moh_draft_missing_call(0x8005C97Cu, object, property, r_u32(target + 0xF4u));
-        (void)r_u32(target + 0xF4u);
-        break;
-    case 3u: value = r_u32(target + 0x2D4u); goto write_value;
-    case 4u: value = r_u32(target + 0x290u); goto write_value;
-    case 5u: value = r_u32(target + 0x44u); goto write_value;
-    case 6u: value = r_u32(target + 0x48u); goto write_value;
-    case 8u: value = target; goto write_value;
-    case 9u:
-    case 10u:
-        if (operation == 10u) { if (!identity) break; target = identity; }
-        local = moh_draft_missing_call(0x80016718u, 8u);
-        for (axis = 0u; axis < 3u; ++axis)
-            w_u16(local + axis * 2u, (r_u32(object + 0x20Cu + axis * 4u) - r_u32(target + 0x20Cu + axis * 4u)) >> 16);
-        /* TODO: Original vector padding is unspecified */
-        value = moh_draft_missing_call(0x80056EB4u, local);
-        moh_draft_missing_call(0x8005C97Cu, object, property, value);
-        moh_draft_missing_call(0x80036E44u, local);
-        break;
-    case 11u:
-    case 16u:
-        offset = operation == 11u ? 0xB0u : 0xB2u;
-        flag = r_u32(r_u32(r_u32(0x8009D654u) + 0x388u)) & 2u;
-        value = r_u16(r_u32(object + 0x38Cu) + offset);
-        range = flag ? (sint16)(value - ((sint32)(sint16)value >> 2)) : (sint16)value;
-        moh_draft_missing_call(0x8005A0C8u, object, target, property, (uint32)range, 1u, 1u);
-        break;
-    case 12u:
-        distance = (sint16)moh_draft_missing_call(0x8003F858u, object, target);
-        value = (uint32)(sint32)(sint16)moh_draft_missing_call(0x8003F858u, object, target);
-        if (distance < 0) value = 0u - value;
-        goto write_value;
-    case 13u: value = object; goto write_value;
-    case 14u: value = (uint32)(sint32)(sint16)r_u16(r_u32(0x80099EB4u)); goto write_value;
-    case 15u: value = moh_draft_missing_call(0x80056F38u, object); goto write_value;
-    case 17u:
-        range = 3000;
-        value = r_u32(object + 0x38Cu);
-        if (value) range = (sint16)r_u16(value + 0xB0u);
-        moh_draft_missing_call(0x8005C97Cu, object, property, 0u);
-        for (axis = 0u; axis < 3u; ++axis) position[axis] = r_u16(object + 0x20Eu + axis * 4u);
-        local = moh_draft_missing_call(0x80016718u, 16u);
-        w_u32(local, object);
-        /* TODO: Original distance-vector padding is unspecified */
-        record = 0x80091190u;
-        handle = 0x80091194u;
-        for (index = 1u; index < 24u; ++index, record += 0x34u, handle += 0x34u) {
-            if (r_u8(record + 14u) || !(r_u8(0x800910D0u + index) & 1u) ||
-                r_u16(record + 0x28u) >= 0x3Cu || (r_u32(record) & 3u)) continue;
-            accepted = moh_draft_missing_call(0x8006D8ACu, handle);
-            if (!accepted && moh_draft_missing_call(0x8006D7D0u, handle, local)) continue;
-            for (axis = 0u; axis < 3u; ++axis)
-                w_u16(local + 8u + axis * 2u, position[axis] - r_u16(record + 0x2Cu + axis * 2u));
-            value = moh_draft_missing_call(0x80056EB4u, local + 8u);
-            if ((sint32)(value & 0xFFFFu) < range)
-                moh_draft_missing_call(0x8005C97Cu, r_u32(local), property, 1u);
+    uint16 delta_first[3], delta_second[3], position[3], *delta;
+    uint32 field, kind, identifier, target, operand, mode, value, first, second, sign, limit, check_actors;
+    uint32 data, handle, index, invalid;
+    FUNCTION_MARKER(0x8005A574, "LEVEL.BIN");
+    operand = r_u32(command + 4); field = sub_8005D148(1, flags, operand, owner);
+    operand = r_u32(command + 8); kind = sub_8005D148(2, flags, operand, owner);
+    operand = r_u8(command + 1); identifier = sub_8005D148(3, flags, operand, owner);
+    operand = r_u32(command + 12); target = sub_8005D148(4, flags, operand, owner);
+    if (!target)
+    {
+        if (kind == 0xFFFFFFFF)
+        {
+            if ((sint8)identifier == -1) target = owner;
         }
-        moh_draft_missing_call(0x80036E44u, local);
+        else if ((sint8)identifier == -1) target = sub_80057768(owner, kind);
+        else target = level_sub_8006D600(kind, (uint32)(sint32)(sint8)identifier);
+    }
+    mode = r_u8(command);
+    switch (mode)
+    {
+    case 1:
+        value = r_u32(target + 0xF4); sub_8005C97C(owner, field, value);
+        (void)r_u32(target + 0xF4);
         break;
-    case 18u:
-        range = (sint16)r_u16(r_u32(object + 0x38Cu) + 0xB2u);
-        moh_draft_missing_call(0x8005A0C8u, object, target, property, (uint32)range, 0u, 1u);
+    case 3: value = r_u32(target + 0x2D4); goto store_value;
+    case 4: value = r_u32(target + 0x290); goto store_value;
+    case 5: value = r_u32(target + 0x44); goto store_value;
+    case 6: value = r_u32(target + 0x48); goto store_value;
+    case 8: value = target; goto store_value;
+    case 9:
+    case 10:
+        if (mode == 10 && !kind) break;
+        delta = mode == 9 ? delta_first : delta_second;
+        data = mode == 9 ? target : kind;
+        first = r_u32(data + 0x20C); second = r_u32(owner + 0x20C);
+        delta[0] = (uint16)((second - first) >> 16);
+        first = r_u32(owner + 0x210); second = r_u32(data + 0x210);
+        delta[1] = (uint16)((first - second) >> 16);
+        first = r_u32(owner + 0x214); second = r_u32(data + 0x214);
+        delta[2] = (uint16)((first - second) >> 16);
+        value = vector_magnitude_native(xport_host_ref(delta)); goto store_value;
+    case 11:
+    case 16:
+        first = r_u32(0x8009D654); first = r_u32(first + 0x388); first = r_u32(first);
+        data = r_u32(owner + 0x38C);
+        if (first & 2)
+        {
+            value = r_u16(data + (mode == 11 ? 0xB0 : 0xB2));
+            second = (uint32)((sint32)(value << 16) >> 18);
+            limit = (uint32)(sint32)(sint16)(value - second);
+        }
+        else limit = (uint32)(sint32)r_s16(data + (mode == 11 ? 0xB0 : 0xB2));
+        check_actors = 1; goto check_visibility;
+    case 12:
+        sign = sub_8003F858(owner, target); first = sub_8003F858(owner, target);
+        value = (uint32)(sint32)(sint16)first;
+        if ((sint16)sign < 0) value = 0 - value;
+        goto store_value;
+    case 13: value = owner; goto store_value;
+    case 14: first = r_u32(0x80099EB4); value = (uint32)(sint32)r_s16(first); goto store_value;
+    case 15: value = sub_80056F38(owner); goto store_value;
+    case 17:
+        data = r_u32(owner + 0x38C); limit = 3000;
+        if (data) limit = r_u16(data + 0xB0);
+        sub_8005C97C(owner, field, 0);
+        position[0] = (uint16)r_s16(owner + 0x20E);
+        position[1] = (uint16)r_s16(owner + 0x212);
+        position[2] = (uint16)r_s16(owner + 0x216);
+        data = 0x80091190; handle = 0x80091194;
+        for (index = 1; index < 24; ++index, data += 0x34, handle += 0x34)
+        {
+            first = r_u8(data + 0xE);
+            if (first) continue;
+            first = r_u8(0x800910D0 + index);
+            if (!(first & 1)) continue;
+            first = r_u16(data + 0x28);
+            if (first >= 60) continue;
+            first = r_u32(data);
+            if (first & 3) continue;
+            invalid = sub_8006D8AC(handle);
+            if (!invalid && object_handle_equals_refs_native(handle, xport_host_ref(&owner), 0)) continue;
+            first = position[0]; second = r_u16(data + 0x2C); delta_second[0] = (uint16)(first - second);
+            first = position[1]; second = r_u16(data + 0x2E); delta_second[1] = (uint16)(first - second);
+            first = position[2]; second = r_u16(data + 0x30); delta_second[2] = (uint16)(first - second);
+            value = vector_magnitude_native(xport_host_ref(delta_second));
+            if ((sint32)(value & 0xFFFF) < (sint32)(sint16)limit) sub_8005C97C(owner, field, 1);
+        }
+        break;
+    case 18:
+        data = r_u32(owner + 0x38C); limit = (uint32)(sint32)r_s16(data + 0xB2); check_actors = 0;
+check_visibility:
+        level_sub_8005A0C8(owner, target, field, limit, check_actors, 1);
         break;
     default: break;
+store_value:
+        sub_8005C97C(owner, field, value);
+        break;
     }
-    return data + 16u;
-write_value:
-    moh_draft_missing_call(0x8005C97Cu, object, property, value);
-    return data + 16u;
+    return command + 16;
 }
 
-uint32 level_sub_8008ED30(void)
+uint32 sub_8008ED30(void)
 {
     uint32 index, object, active, count;
-    FUNCTION_MARKER(0x8008ED30u, "LEVEL.BIN");
-    object = 0x800C4378u;
-    for (index = 0u; index < 5u; ++index, object += 0x1308u) {
-        if (!r_u32(object + 0x1304u)) continue;
-        w_u32(object + 0x1300u, 0xFFFFFFBDu);
-        w_u32(object + 0x1304u, 0u);
-        moh_draft_missing_call(0x800158ACu, object, 0u, 0x1300u);
-        count = r_u32(0x800AB8D0u);
-        active = r_u32(0x800AB8CCu);
-        count += 1u;
-        w_u32(0x800AB8D0u, count);
-        w_u32(0x800AB8C8u, (sint32)active < (sint32)count ? count : active);
+    FUNCTION_MARKER(0x8008ED30, "LEVEL.BIN");
+    object = 0x800C4378;
+    for (index = 0; index < 5; ++index, object += 0x1308) {
+        if (!r_u32(object + 0x1304)) continue;
+        w_u32(object + 0x1300, 0xFFFFFFBD);
+        w_u32(object + 0x1304, 0);
+        sub_800158AC(object, 0, 0x1300);
+        count = r_u32(0x800AB8D0);
+        active = r_u32(0x800AB8CC);
+        ++count;
+        w_u32(0x800AB8D0, count);
+        w_u32(0x800AB8C8, (sint32)active < (sint32)count ? count : active);
         return object;
     }
-    return 0u;
+    return 0;
 }
 
 uint32 level_sub_8008EEF0(void)
 {
     uint32 index, object, active, maximum, previous;
-    FUNCTION_MARKER(0x8008EEF0u, "LEVEL.BIN");
-    object = 0x800B7B08u;
-    for (index = 0u; index < 5u; ++index, object += 0x2814u) {
-        if (!r_u32(object + 0x2810u)) continue;
-        w_u32(object + 0x280Cu, 0xFFFFFFBDu);
-        w_u32(object + 0x2810u, 0u);
-        moh_draft_missing_call(0x800158ACu, object, 0u, 0x280Cu);
-        maximum = r_u32(0x800AB8D0u);
-        previous = r_u32(0x800AB8C8u);
-        active = r_u32(0x800AB8CCu);
-        w_u32(0x800AB8C8u, previous + 1u);
-        w_u32(0x800AB8C8u, (sint32)active < (sint32)maximum ? maximum : active);
+    FUNCTION_MARKER(0x8008EEF0, "LEVEL.BIN");
+    object = 0x800B7B08;
+    for (index = 0; index < 5; ++index, object += 0x2814) {
+        if (!r_u32(object + 0x2810)) continue;
+        w_u32(object + 0x280C, 0xFFFFFFBD);
+        w_u32(object + 0x2810, 0);
+        memset(psx_addr(object, 0x280C), 0, 0x280C);
+        maximum = r_u32(0x800AB8D0);
+        previous = r_u32(0x800AB8C8);
+        active = r_u32(0x800AB8CC);
+        w_u32(0x800AB8C8, previous + 1);
+        w_u32(0x800AB8C8, (sint32)active < (sint32)maximum ? maximum : active);
         return object;
     }
-    return 0u;
+    return 0;
 }
 
 uint32 level_sub_80045A78(uint32 owner, uint32 yaw, uint32 pitch, uint32 roll, uint32 offset, uint32 first, uint32 second, uint32 flags, uint32 spread, uint32 damage, uint32 resource, uint32 mode, uint32 extra, uint32 final)
 {
-    uint32 object, state, random, speed, mask, midpoint, dx, dy, dz;
     FUNCTION_MARKER(0x80045A78u, "LEVEL.BIN");
-    random = moh_draft_missing_call(0x8001552Cu);
-    speed = (uint32)((sint32)random % 0x46 + 600) << 16;
-    object = moh_draft_missing_call(0x8004532Cu, owner, resource, 0xFFFFFFFFu, speed,
-        yaw, pitch, roll, 0x20u, flags, 0xFu, 0u, offset, first, second, damage, mode, extra, final);
+    return bullet_create_point_refs_native(owner, yaw, pitch, xport_guest_ref(roll), offset, first, second,
+        flags, spread, damage, resource, mode, extra, final);
+}
+
+uint32 bullet_create_point_refs_native(uint32 owner, uint32 yaw, uint32 pitch, XportMemoryRef point, uint32 offset, uint32 first, uint32 second, uint32 flags, uint32 spread, uint32 damage, uint32 resource, uint32 mode, uint32 extra, uint32 final)
+{
+    uint32 object, state, random, speed, object_flags, mask, midpoint, dx, dy, dz;
+    random = sub_8001552C();
+    speed = (random % 70u + 600u) << 16;
+    object = projectile_create_point_refs_native(owner, resource, 0xFFFFFFFFu, speed,
+        yaw, pitch, point, 0x20u, flags, 0xFu, 0u, offset, first, second, damage, mode, extra, final);
     if (!object) return 0u;
     state = r_u32(object + 0x388u);
     w_u32(object + 0x37Cu, 0x80043AD4u);
     w_u16(state + 0x38u, 0u);
-    if ((r_u32(owner + 12u) & 1u) && (r_u32(0x800386A4u) & 0x20u))
+    if ((r_u32(owner + 0xCu) & 1u) && (r_u32(0x800386A4u) & 0x20u))
         w_u16(state + 0x38u, 0xA40u);
-    moh_draft_missing_call(0x8004572Cu, object, 0xE6u, 0xB4u, 0x46u, 0x28u, 0x14u, 10u);
-    w_u32(object + 16u, r_u32(object + 16u) | 0x90004u);
+    level_sub_8004572C(object, 0xE6u, 0xB4u, 0x46u, 0x28u, 0x14u, 10u);
+    object_flags = r_u32(object + 0x10u);
+    w_u32(object + 0x10u, object_flags | 0x90004u);
     if (spread) {
-        random = moh_draft_missing_call(0x8001552Cu);
+        random = sub_8001552C();
         mask = (2u << (spread & 31u)) - 1u;
         midpoint = 1u << (spread & 31u);
         dx = (random & mask) - midpoint;
-        dy = (moh_draft_missing_call(0x8001552Cu) & mask) - midpoint;
-        dz = (moh_draft_missing_call(0x8001552Cu) & mask) - midpoint;
+        random = sub_8001552C();
+        dy = (random & mask) - midpoint;
+        random = sub_8001552C();
+        dz = (random & mask) - midpoint;
         w_u32(object + 0x228u, r_u32(object + 0x228u) + (dx << 9));
         w_u32(object + 0x22Cu, r_u32(object + 0x22Cu) + (dy << 9));
         w_u32(object + 0x230u, r_u32(object + 0x230u) + (dz << 9));
@@ -930,127 +1057,124 @@ uint32 level_sub_80045A78(uint32 owner, uint32 yaw, uint32 pitch, uint32 roll, u
     return object;
 }
 
-uint32 level_sub_80078350(uint32 point, uint32 radius, uint32 height, uint32 plane)
+uint32 sub_80078350(uint32 point, uint32 radius, uint32 height, uint32 plane)
 {
-    uint32 distance, other, step, x, y, z;
-    FUNCTION_MARKER(0x80078350u, "LEVEL.BIN");
-    xport_gte_write_control(0u, r_u32(point));
-    xport_gte_write_control(1u, r_u32(point + 4u));
-    xport_gte_write_data(9u, r_u16(plane));
-    xport_gte_write_data(10u, r_u16(plane + 2u));
-    xport_gte_write_data(11u, r_u16(plane + 4u));
-    xport_gte_execute(0x41E012u);
-    distance = xport_gte_read_data(25u);
-    step = height * (uint32)(sint32)(sint16)r_u16(plane + 2u);
-    distance = (uint32)((sint32)distance >> 15) + (uint32)(sint32)(sint16)r_u16(plane + 6u);
-    step = (uint32)((sint32)step >> 15);
-    if ((sint32)(distance ^ (distance + step)) < 0) return 1u;
-    if ((sint32)distance < 0) return 0u;
-    x = (uint32)(sint32)(sint16)r_u16(point);
-    x = (sint16)r_u16(plane) > 0 ? x - radius : x + radius;
-    y = r_u16(point + 2u);
-    z = (uint32)(sint32)(sint16)r_u16(point + 4u);
-    z = (sint16)r_u16(plane + 4u) > 0 ? z - radius : z + radius;
-    xport_gte_write_control(0u, (y << 16) | (x & 0xFFFFu));
-    /* TODO: Original upper padding halfword is unspecified and unused by this dot product */
-    xport_gte_write_control(1u, z & 0xFFFFu);
-    xport_gte_write_data(9u, r_u16(plane));
-    xport_gte_write_data(10u, r_u16(plane + 2u));
-    xport_gte_write_data(11u, r_u16(plane + 4u));
-    xport_gte_execute(0x41E012u);
-    other = xport_gte_read_data(25u);
-    step = height * (uint32)(sint32)(sint16)r_u16(plane + 2u);
-    other = (uint32)((sint32)other >> 15) + (uint32)(sint32)(sint16)r_u16(plane + 6u);
-    step = (uint32)((sint32)step >> 15);
-    return (sint32)(other ^ (other + step)) < 0 || (sint32)(other ^ distance) < 0;
+    FUNCTION_MARKER(0x80078350, "LEVEL.BIN");
+    return collision_plane_query_refs_native(0, xport_guest_ref(point), radius, height, plane);
 }
 
-uint32 level_sub_8006A3BC(uint32 object, uint32 reference)
+uint32 sub_8006A3BC(uint32 object, uint32 reference)
 {
-    uint32 state, handle, actor;
-    sint32 dx, dy, dz, x, y, z, swap, distance;
-    FUNCTION_MARKER(0x8006A3BCu, "LEVEL.BIN");
-    dx = (sint16)((sint32)(sint16)r_u16(object + 0x20Eu) - (sint32)(sint16)r_u16(reference + 0x20Eu));
-    state = r_u32(reference + 0x388u);
-    dy = (sint16)((sint32)(sint16)r_u16(object + 0x212u) - (sint32)(sint16)r_u16(reference + 0x212u));
-    dz = (sint16)((sint32)(sint16)r_u16(object + 0x216u) - (sint32)(sint16)r_u16(reference + 0x216u));
+    uint32 state, handle, actor, limit, current, axis_x, axis_y, axis_z;
+    sint32 first, second, dx, dy, dz, x, y, z, swap, distance;
+    FUNCTION_MARKER(0x8006A3BC, "LEVEL.BIN");
+    first = r_s16(object + 0x20E);
+    second = r_s16(reference + 0x20E);
+    state = r_u32(reference + 0x388);
+    dx = (sint16)(first - second);
+    first = r_s16(object + 0x212);
+    second = r_s16(reference + 0x212);
+    dy = (sint16)(first - second);
+    first = r_s16(object + 0x216);
+    second = r_s16(reference + 0x216);
+    dz = (sint16)(first - second);
     x = dx < 0 ? -dx : dx;
     y = dy < 0 ? -dy : dy;
     z = dz < 0 ? -dz : dz;
     if (x < y) { swap = x; x = y; y = swap; }
     if (x < z) { swap = x; x = z; z = swap; }
     distance = x + ((y + z) >> 2);
-    if ((r_u32(object + 16u) & 0x40000u) &&
-        (sint32)r_u32(0x80097FE8u) >= (sint32)(r_u32(0x80097FECu) - 1u) &&
-        r_u32(0x8009E288u) && distance > 0xDAC) {
-        handle = r_u32(state + 12u);
-        actor = handle ? r_u32(0x8009D678u + (handle & 0xFFFFu) * 4u) : 0u;
-        x = r_u16(actor + 0x344u);
-        y = r_u16(actor + 0x34Au);
-        z = r_u16(actor + 0x350u);
-        xport_gte_write_control(0u, ((uint32)dy << 16) | ((uint32)dx & 0xFFFFu));
-        /* TODO: Original upper padding halfword is unspecified and unused by this dot product */
-        xport_gte_write_control(1u, (uint32)dz & 0xFFFFu);
-        xport_gte_write_data(9u, (uint32)x);
-        xport_gte_write_data(10u, (uint32)y);
-        xport_gte_write_data(11u, (uint32)z);
-        xport_gte_execute(0x41E012u);
-        if ((sint32)xport_gte_read_data(25u) < 0) {
-            w_u32(object + 0x298u, 1u);
-            w_u32(object + 0x290u, 1u);
-            return 0u;
+    if (r_u32(object + 0x10) & 0x40000) {
+        limit = r_u32(0x80097FEC);
+        current = r_u32(0x80097FE8);
+        if ((sint32)current >= (sint32)(limit - 1)) {
+            if (r_u32(0x8009E288) && distance >= 0xDAD) {
+                handle = r_u32(state + 0xC);
+                actor = handle ? r_u32(0x8009D678 + (handle & 0xFFFF) * 4) : 0;
+                axis_x = r_u16(actor + 0x344);
+                axis_y = r_u16(actor + 0x34A);
+                axis_z = r_u16(actor + 0x350);
+                xport_gte_write_control(0, ((uint32)(uint16)dy << 16) | (uint16)dx);
+                /* approved legacy repair: unproduced R21 is zero; later GTE observers remain unverified */
+                xport_gte_write_control(1, (uint16)dz);
+                xport_gte_write_data(9, axis_x);
+                xport_gte_write_data(10, axis_y);
+                xport_gte_write_data(11, axis_z);
+                xport_gte_execute(0x41E012);
+                if ((sint32)xport_gte_read_data(25) < 0) {
+                    w_u32(object + 0x298, 1);
+                    w_u32(object + 0x290, 1);
+                    return 0;
+                }
+            }
         }
     }
-    return distance <= (sint32)r_u32(state + 0xC4u);
+    return distance <= r_s32(state + 0xC4);
 }
 
-void level_sub_8006A570(uint32 object)
+void sub_8006A570(uint32 object)
 {
-    uint32 life;
-    FUNCTION_MARKER(0x8006A570u, "LEVEL.BIN");
-    if (!moh_draft_missing_call(0x8006A3BCu, object, r_u32(0x8009D638u))) {
-        life = r_u32(object + 0x290u);
-        w_u32(object + 0x29Cu, 0u);
-        w_u32(object + 0x290u, life - 1u);
+    uint32 reference, life;
+    FUNCTION_MARKER(0x8006A570, "LEVEL.BIN");
+    reference = r_u32(0x8009D638);
+    if (!level_sub_8006A3BC(object, reference)) {
+        life = r_u32(object + 0x290);
+        w_u32(object + 0x29C, 0);
+        w_u32(object + 0x290, life - 1);
     }
 }
 
-uint32 level_sub_80050720(uint32 object, uint32 resources)
+uint32 actor_attachment_resources_refs_native(uint32 object, XportMemoryRef resources)
 {
     uint32 state, count, first, second, value;
-    FUNCTION_MARKER(0x80050720u, "LEVEL.BIN");
-    state = r_u32(object + 0x388u);
-    first = state + 0x1Cu;
-    second = state + 0x24u;
-    w_u32(state + 0x18u, 0u);
-    for (count = 0u; ; ++count) {
-        if (!r_u32(resources)) return 1u;
-        if (count == 3u) return 0u;
-        w_u32(state + 0x18u, r_u32(state + 0x18u) + 1u);
-        value = r_u32(resources);
-        if (value != 0xFFFFFFFFu)
-            moh_draft_missing_call(0x8006B1C4u, first + 0x94u, value, 0x157u, 0u);
-        moh_draft_missing_call(0x8006D84Cu, first + 0xE8u, object);
-        w_u32(second + 0xE4u, r_u32(object + 0x100u));
-        w_u32(second + 0x1Cu, r_u32(object + 0x270u));
-        value = r_u32(object + 0x274u);
-        resources += 4u;
-        w_u32(second + 0x20u, value);
-        value = r_u32(object + 0x278u);
-        w_u32(second, 0u);
-        w_u32(second + 0x24u, value);
-        second += 0x144u;
-        w_u32(first, 0u);
-        first += 0x144u;
+    if (resources.kind != XPORT_MEMORY_REF_GUEST &&
+        (resources.kind != XPORT_MEMORY_REF_HOST ||
+            !xport_memory_readable(resources.host_pointer, 16)))
+        draft_fail_fast("Invalid native attachment resource table", 0x80050720);
+    state = r_u32(object + 0x388);
+    first = state + 0x1C;
+    second = state + 0x24;
+    w_u32(state + 0x18, 0);
+    for (count = 0; ; ++count) {
+        if (resources.kind == XPORT_MEMORY_REF_GUEST)
+            value = r_u32(resources.guest_address + count * 4);
+        else
+            memcpy(&value, (const uint8 *)resources.host_pointer + count * 4, sizeof(value));
+        if (!value) return 1;
+        if (count == 3) return 0;
+        w_u32(state + 0x18, r_u32(state + 0x18) + 1);
+        if (resources.kind == XPORT_MEMORY_REF_GUEST)
+            value = r_u32(resources.guest_address + count * 4);
+        else
+            memcpy(&value, (const uint8 *)resources.host_pointer + count * 4, sizeof(value));
+        if (value != 0xFFFFFFFF)
+            level_sub_8006B1C4(first + 0x94, value, 0x157, 0);
+        level_sub_8006D84C(first + 0xE8, object);
+        w_u32(second + 0xE4, r_u32(object + 0x100));
+        w_u32(second + 0x1C, r_u32(object + 0x270));
+        value = r_u32(object + 0x274);
+        w_u32(second + 0x20, value);
+        value = r_u32(object + 0x278);
+        w_u32(second, 0);
+        w_u32(second + 0x24, value);
+        second += 0x144;
+        w_u32(first, 0);
+        first += 0x144;
     }
+}
+
+uint32 sub_80050720(uint32 object, uint32 resources)
+{
+    FUNCTION_MARKER(0x80050720, "LEVEL.BIN");
+    return actor_attachment_resources_refs_native(object, xport_guest_ref(resources));
 }
 
 uint32 level_sub_8006D670(void)
 {
     uint32 result;
-    FUNCTION_MARKER(0x8006D670u, "LEVEL.BIN");
-    result = moh_draft_missing_call(0x80036DA0u, 0x124u, 1u);
-    if (result) w_u32(result + 4u, 0u);
+    FUNCTION_MARKER(0x8006D670, "LEVEL.BIN");
+    result = sub_80036DA0(0x124, 1);
+    if (result) w_u32(result + 4, 0);
     return result;
 }
 
@@ -1066,7 +1190,7 @@ void level_sub_80083F64(uint32 object, uint32 packet)
         value = r_u32(list);
         list += 4u;
         --count;
-        moh_draft_missing_call(0x800662CCu, value, 0u, packet, object);
+        sub_800662CC(value, 0u, packet, object);
     }
 }
 
@@ -1082,7 +1206,7 @@ void level_sub_80083FE8(uint32 object, uint32 packet)
         value = r_u32(list);
         list += 4u;
         --count;
-        moh_draft_missing_call(0x800662CCu, value, 0u, packet, object);
+        sub_800662CC(value, 0u, packet, object);
     }
 }
 
@@ -1090,7 +1214,7 @@ void level_sub_80074DC4(uint32 packet)
 {
     FUNCTION_MARKER(0x80074DC4u, "LEVEL.BIN");
     if (r_u32(r_u32(packet + 4u)) == 0x3011B913u)
-        moh_draft_missing_call(0x80061518u, packet);
+        sub_80061518(packet);
 }
 
 void level_sub_8008406C(uint32 object, uint32 packet)
@@ -1106,274 +1230,269 @@ void level_sub_8008406C(uint32 object, uint32 packet)
     else if (flags & 0x50u) level_sub_80083FE8(object, packet);
 }
 
-uint32 level_sub_800563F0(uint32 trigger, uint32 material)
+uint32 sub_800563F0(uint32 trigger, uint32 definition)
 {
-    uint32 record, limit, defaults[4], object, pointer, state, extra, kind, mode;
-    uint32 value, health, id, numerator, denominator, local;
-    sint32 quotient;
-    FUNCTION_MARKER(0x800563F0u, "LEVEL.BIN");
-    record = r_u32(trigger + 4u);
-    limit = r_u32(0x80097FECu);
-    defaults[0] = r_u32(0x8003C19Cu);
-    defaults[1] = r_u32(0x8003C1A0u);
-    defaults[2] = r_u32(0x8003C1A4u);
-    defaults[3] = r_u32(0x8003C1A8u);
-    if ((sint32)limit > 0 && (!record || (sint32)r_u32(0x80097FE8u) >= (sint32)limit)) return 0u;
-    if ((sint32)r_u32(0x800AB8C8u) >= 4 || !r_u32(0x80097FECu)) return 0u;
-    value = r_u8(0x80093A06u) ? 0x285u : 0x85u;
-    object = moh_draft_missing_call(0x8006B5B8u, 3u, 0xBF0u, r_u32(material), value, 0u, 0x28u, 0u, material);
-    if (!object) return 0u;
-    moh_draft_missing_call(0x8005C97Cu, object, 0x101u, 0u);
-    pointer = r_u32(record + 0x74u);
-    if (r_u32(pointer) >= 2u) {
-        defaults[0] = r_u32(pointer + 8u);
-        pointer = r_u32(record + 0x74u);
-        if (r_u32(pointer) >= 3u) {
-            value = r_u32(pointer + 12u);
-            if (value != 0x4CBF0BA5u) defaults[1] = value;
+    uint32 record, limit, defaults[4], owner, pointer, state, extra, kind, mode;
+    uint32 value, health, id, counter;
+    sint32 signed_value, numerator, divisor;
+    FUNCTION_MARKER(0x800563F0, "LEVEL.BIN");
+    record = r_u32(trigger + 4); limit = r_u32(0x80097FEC);
+    defaults[0] = r_u32(0x8003C19C); defaults[1] = r_u32(0x8003C1A0);
+    defaults[2] = r_u32(0x8003C1A4); defaults[3] = r_u32(0x8003C1A8);
+    if ((sint32)limit > 0)
+    {
+        if (!record) return 0;
+        if (r_s32(0x80097FE8) >= (sint32)limit) return 0;
+    }
+    if (r_s32(0x800AB8C8) >= 4) return 0;
+    if (!r_u32(0x80097FEC)) return 0;
+    /* reserve auxiliary state before publishing an actor or handle */
+    extra = level_sub_8006D670();
+    if (!extra) return 0;
+    value = r_u8(0x80093A06) ? 0x285 : 0x85;
+    health = r_u32(definition);
+    owner = level_sub_8006B5B8(3, 0xBF0, health, value, 0, 0x28, 0, definition);
+    if (!owner) {
+        sub_80036E44(extra);
+        return 0;
+    }
+    sub_8005C97C(owner, 0x101, 0);
+    pointer = r_u32(record + 0x74);
+    if (r_u32(pointer) >= 2)
+    {
+        defaults[0] = r_u32(pointer + 8);
+        pointer = r_u32(record + 0x74);
+        if (r_u32(pointer) >= 3)
+        {
+            value = r_u32(pointer + 12);
+            if (value != 0x4CBF0BA5) defaults[1] = value;
         }
-        pointer = r_u32(record + 0x74u);
-        if (r_u32(pointer) >= 4u) {
-            defaults[2] = 0x61282777u;
-            moh_draft_missing_call(0x8005C97Cu, object, 0x101u, 1u);
+        pointer = r_u32(record + 0x74);
+        if (r_u32(pointer) >= 4)
+        {
+            defaults[2] = 0x61282777;
+            sub_8005C97C(owner, 0x101, 1);
         }
     }
-    mode = defaults[1] == 0xFFFFFFFFu ? 0x20u : 1u;
-    for (kind = 0u; kind < 4u; ++kind)
-        if (r_u32(0x80097FF0u + kind * 0x30u) == defaults[0]) break;
-    state = r_u32(object + 0x388u);
-    extra = moh_draft_missing_call(0x8006D670u);
-    w_u32(object + 0x38Cu, extra);
-    if (!extra && !object) return 0u;
-    w_u32(object + 12u, 0x1300903Cu);
-    w_u32(object + 20u, 0x88204401u);
-    w_u32(object + 8u, 0x1402u);
-    w_u32(object + 16u, 0x68000u);
-    value = (uint32)(sint32)(sint16)r_u16(record + 0x68u);
-    w_u32(object + 0x294u, value);
-    w_u32(object + 0x290u, value);
-    health = r_u8(record + 0x61u);
-    id = r_u8(0x80099B30u);
-    w_u16(object + 0x2DAu, 0xFF88u);
-    w_u16(object + 0x2E8u, 0x96u);
-    w_u16(object + 0x2ECu, 0x3Cu);
-    w_u16(object + 0x3C8u, 0x3Cu);
-    w_u8(0x80099B30u, id + 1u);
-    w_u8(object + 0x35u, id);
-    w_u32(object + 0xF4u, health << 16);
-    w_u32(object + 0xF0u, health << 16);
-    w_u32(state + 0x18u, 0u);
-    moh_draft_missing_call(0x8006D84Cu, object + 0x30u, 0u);
-    w_u16(object + 0x2EAu, 0u);
-    moh_draft_missing_call(0x8005C97Cu, object, 0xFu, kind);
-    numerator = r_u32(object + 0xF4u) * 100u;
-    denominator = r_u32(object + 0xF0u);
-    if (!denominator || (numerator == 0x80000000u && denominator == 0xFFFFFFFFu)) {
-        fprintf(stderr, "LEVEL563F0 invalid signed health division\n"); abort();
+    mode = defaults[1] == 0xFFFFFFFF ? 0x20 : 1;
+    for (kind = 0; kind < 4; ++kind)
+        if (r_u32(0x80097FF0 + kind * 0x30) == defaults[0]) break;
+    state = r_u32(owner + 0x388);
+    w_u32(owner + 0x38C, extra);
+    w_u32(owner + 0xC, 0x1300903C); w_u32(owner + 0x14, 0x88204401);
+    w_u32(owner + 8, 0x1402); w_u32(owner + 0x10, 0x68000);
+    signed_value = r_s16(record + 0x68); id = r_u8(0x80099B30);
+    w_u32(owner + 0x294, signed_value); w_u32(owner + 0x290, signed_value);
+    health = r_u8(record + 0x61);
+    w_u16(owner + 0x2DA, 0xFF88); w_u16(owner + 0x2E8, 0x96);
+    w_u16(owner + 0x2EC, 0x3C); w_u16(owner + 0x3C8, 0x3C);
+    w_u8(0x80099B30, id + 1); w_u8(owner + 0x35, id);
+    health <<= 16; w_u32(owner + 0xF4, health); w_u32(owner + 0xF0, health);
+    w_u32(state + 0x18, 0); level_sub_8006D84C(owner + 0x30, 0);
+    w_u16(owner + 0x2EA, 0); sub_8005C97C(owner, 0xF, kind);
+    health = r_u32(owner + 0xF4); divisor = r_s32(owner + 0xF0);
+    numerator = (sint32)(health * 100);
+    if (!divisor)
+    {
+        /* TODO: permitted native boundary for the original guest BREAK */
+        draft_fail_fast("Original enemy constructor division BREAK 0x1C00", 0x800566C0);
+        return 0;
     }
-    quotient = (sint32)numerator / (sint32)denominator;
-    moh_draft_missing_call(0x8005C97Cu, object, 0xDu, (uint32)quotient);
-    moh_draft_missing_call(0x8005C97Cu, object, 0x22u, (uint32)(sint32)(sint16)r_u16(record + 0x6Eu));
-    moh_draft_missing_call(0x8005C97Cu, object, 0x23u, 0u);
-    moh_draft_missing_call(0x8005C97Cu, object, 0x10u, r_u8(record + 0x5Eu));
-    value = r_u8(record + 0x5Cu);
-    value = value == 0u ? 10u : value == 1u ? 20u : value == 2u ? 1000u : 100u;
-    moh_draft_missing_call(0x8005C97Cu, object, 0x24u, value);
-    value = r_u8(record + 0x5Bu);
-    value = value == 0u ? 33u : value == 2u ? 100u : 67u;
-    moh_draft_missing_call(0x8005C97Cu, object, 8u, value);
-    w_u32(object + 0x36Cu, 0x80055628u);
-    w_u32(object + 0x370u, 0x8005608Cu);
-    w_u32(object + 0x374u, 0x80055864u);
-    w_u32(object + 0x378u, 0x80056250u);
-    w_u32(object + 0x384u, 0x80056288u);
-    w_u32(object + 0x37Cu, 0x8005291Cu);
-    w_u16(extra + 0xAAu, 0xDu);
-    w_u16(extra + 0xB0u, r_u16(record + 0x6Cu));
-    w_u16(extra + 0xB2u, r_u16(record + 0x70u));
-    if ((sint16)r_u16(extra + 0xB2u) < 10) w_u16(extra + 0xB2u, 0xAF0u);
-    moh_draft_missing_call(0x8005C97Cu, object, 5u, (uint32)(sint32)(sint16)r_u16(extra + 0xB2u));
-    moh_draft_missing_call(0x8005C97Cu, object, 6u, (uint32)((sint32)(sint16)r_u16(extra + 0xB2u) >> 1));
-    moh_draft_missing_call(0x8005C97Cu, object, 7u, (uint32)(sint32)(sint16)((sint32)(sint16)r_u16(extra + 0xB2u) / 3));
-    moh_draft_missing_call(0x8005C97Cu, object, 0x26u, r_u8(record + 0x65u));
-    value = r_u8(record + 0x66u);
-    value = value == 30u ? 1u : r_u8(record + 0x66u);
-    moh_draft_missing_call(0x8005C97Cu, object, 0xBu, value);
-    w_u16(extra + 0xC8u, r_u8(record + 0x63u));
-    value = (uint32)(sint32)(sint16)r_u16(record + 0x6Au);
-    w_u16(extra + 0xB6u, 0xFFFFu);
-    w_u16(extra + 0xBEu, 1u);
-    w_u16(extra + 0xBAu, 2u);
-    w_u16(extra + 0xC0u, 0u);
-    w_u16(extra + 0xC2u, 0u);
-    w_u32(extra + 0xD8u, 0u);
-    w_u16(extra + 0xB4u, value * 11u);
-    w_u16(extra + 0xC4u, r_u16(object + 0x2ECu));
-    w_u16(extra + 0xC6u, r_u16(object + 0x2E8u));
-    value = r_u16(object + 0x3C8u);
-    w_u32(extra + 0xDCu, 0x10000u);
-    w_u16(extra + 0xD0u, 100u);
-    w_u16(extra + 0xCCu, 100u);
-    w_u16(extra + 0xD2u, 100u);
-    w_u16(extra + 0xCEu, 100u);
-    w_u16(extra + 0xCAu, value);
-    local = moh_draft_missing_call(0x80016718u, 16u);
-    for (value = 0u; value < 4u; ++value) w_u32(local + value * 4u, defaults[value]);
-    moh_draft_missing_call(0x80050720u, object, local);
-    w_u8(state + 0x11u, 0u);
-    w_u8(state + 0x10u, 0u);
-    w_u8(state + 0x14u, 0u);
-    w_u8(state + 0x12u, 0u);
-    w_u32(state + 0x1Cu, 0x41u);
-    w_u32(state + 0x24u, 0x15u);
-    if (kind < 4u) {
-        w_u16(state + 0x30u, kind == 0u ? 15u : kind == 2u ? 0u : 5u);
-        w_u16(state + 0x32u, 0u);
-        w_u16(state + 0x34u, kind == 0u ? 15u : kind == 2u ? 50u : 25u);
+    if (divisor == -1 && numerator == (-2147483647 - 1))
+    {
+        draft_fail_fast("Original enemy constructor division BREAK 0x1800", 0x800566D8);
+        return 0;
     }
-    w_u32(state + 0x168u, 0xDu);
-    w_u16(state + 0x174u, 0xFFF9u);
-    w_u16(state + 0x176u, 1u);
-    w_u32(state + 0x160u, mode);
-    w_u16(state + 0x178u, 0x24u);
-    w_u32(0x8009810Cu, defaults[1] == 0x8A522920u ? 0xAA1714FEu : 0u);
-    w_u32(state + 0x2ACu, 0x11u);
-    moh_draft_missing_call(0x8006DCACu, state + 0xB68u, object, state + 0x1Cu, r_u16(0x80097FFCu + kind * 0x30u), 0u);
-    w_u32(0x80097FE8u, r_u32(0x80097FE8u) + 1u);
-    moh_draft_missing_call(0x80036E44u, local);
-    return object;
+    sub_8005C97C(owner, 0xD, numerator / divisor);
+    signed_value = r_s16(record + 0x6E); sub_8005C97C(owner, 0x22, signed_value);
+    sub_8005C97C(owner, 0x23, 0);
+    value = r_u8(record + 0x5E); sub_8005C97C(owner, 0x10, value);
+    value = r_u8(record + 0x5C);
+    value = value == 0 ? 10 : value == 1 ? 20 : value == 2 ? 1000 : 100;
+    sub_8005C97C(owner, 0x24, value);
+    value = r_u8(record + 0x5B); value = value == 0 ? 33 : value == 2 ? 100 : 67;
+    sub_8005C97C(owner, 8, value);
+    w_u32(owner + 0x36C, 0x80055628); w_u32(owner + 0x370, 0x8005608C);
+    w_u32(owner + 0x374, 0x80055864); w_u32(owner + 0x378, 0x80056250);
+    w_u32(owner + 0x384, 0x80056288); w_u32(owner + 0x37C, 0x8005291C);
+    w_u16(extra + 0xAA, 0xD);
+    value = r_u16(record + 0x6C); w_u16(extra + 0xB0, value);
+    value = r_u16(record + 0x70); w_u16(extra + 0xB2, value);
+    if ((sint16)value < 10) w_u16(extra + 0xB2, 0xAF0);
+    signed_value = r_s16(extra + 0xB2); sub_8005C97C(owner, 5, signed_value);
+    signed_value = r_s16(extra + 0xB2); sub_8005C97C(owner, 6, signed_value >> 1);
+    signed_value = r_s16(extra + 0xB2); sub_8005C97C(owner, 7, signed_value / 3);
+    value = r_u8(record + 0x65); sub_8005C97C(owner, 0x26, value);
+    value = r_u8(record + 0x66); value = value == 30 ? 1 : r_u8(record + 0x66);
+    sub_8005C97C(owner, 0xB, value);
+    value = r_u8(record + 0x63); w_u16(extra + 0xC8, value);
+    signed_value = r_s16(record + 0x6A);
+    w_u16(extra + 0xB6, 0xFFFF); w_u16(extra + 0xBE, 1); w_u16(extra + 0xBA, 2);
+    w_u16(extra + 0xC0, 0); w_u16(extra + 0xC2, 0); w_u32(extra + 0xD8, 0);
+    w_u16(extra + 0xB4, signed_value * 11);
+    value = r_u16(owner + 0x2EC); w_u16(extra + 0xC4, value);
+    value = r_u16(owner + 0x2E8); w_u16(extra + 0xC6, value);
+    value = r_u16(owner + 0x3C8); w_u32(extra + 0xDC, 0x10000);
+    w_u16(extra + 0xD0, 100); w_u16(extra + 0xCC, 100);
+    w_u16(extra + 0xD2, 100); w_u16(extra + 0xCE, 100); w_u16(extra + 0xCA, value);
+    actor_attachment_resources_refs_native(owner, xport_host_ref(defaults));
+    w_u8(state + 0x11, 0); w_u8(state + 0x10, 0); w_u8(state + 0x14, 0); w_u8(state + 0x12, 0);
+    w_u32(state + 0x1C, 0x41); w_u32(state + 0x24, 0x15);
+    if (kind < 4)
+    {
+        w_u16(state + 0x30, kind == 0 ? 15 : kind == 2 ? 0 : 5);
+        w_u16(state + 0x32, 0); w_u16(state + 0x34, kind == 0 ? 15 : kind == 2 ? 50 : 25);
+    }
+    w_u32(state + 0x168, 0xD); w_u16(state + 0x174, 0xFFF9); w_u16(state + 0x176, 1);
+    w_u32(state + 0x160, mode); w_u16(state + 0x178, 0x24);
+    w_u32(0x8009810C, defaults[1] == 0x8A522920 ? 0xAA1714FE : 0);
+    w_u32(state + 0x2AC, 0x11);
+    value = r_u16(0x80097FFC + kind * 0x30);
+    level_sub_8006DCAC(state + 0xB68, owner, state + 0x1C, value, 0);
+    counter = r_u32(0x80097FE8); w_u32(0x80097FE8, counter + 1);
+    return owner;
 }
 
-uint32 level_sub_800540C8(uint32 texture)
+uint32 sub_800540C8(uint32 texture)
 {
     uint32 index;
-    FUNCTION_MARKER(0x800540C8u, "LEVEL.BIN");
-    for (index = 0u; index < 4u; ++index)
-        if (r_u32(0x80098970u + index * 4u) == texture) return 1u;
-    return 0u;
+    FUNCTION_MARKER(0x800540C8, "LEVEL.BIN");
+    for (index = 0; index < 4; ++index)
+        if (r_u32(0x80098970 + (index << 2)) == texture) return 1;
+    return 0;
 }
 
-uint32 level_sub_80054238(uint32 texture)
+uint32 sub_80054238(uint32 texture)
 {
     uint32 current, index;
-    FUNCTION_MARKER(0x80054238u, "LEVEL.BIN");
-    current = r_u32(0x80099070u);
-    for (index = 0u; index < 4u; ++index)
-        if ((uint32)(sint32)(sint16)r_u16(current + 0x30u + index * 2u) == texture) return 0u;
-    return 1u;
+    FUNCTION_MARKER(0x80054238, "LEVEL.BIN");
+    current = r_u32(0x80099070);
+    for (index = 0; index < 4; ++index)
+        if ((uint32)r_s16(current + 0x30 + (index << 1)) == texture) return 0;
+    return 1;
 }
 
-void level_sub_80054100(void)
+void sub_80054100(void)
 {
-    uint32 index, count = 0u, texture;
-    FUNCTION_MARKER(0x80054100u, "LEVEL.BIN");
-    for (index = 4u; index; --index) w_u32(0x80099074u + (index - 1u) * 4u, 0xFFFFFFFFu);
-    if (!r_u32(0x80099070u)) return;
-    for (index = 0u; index < 4u; ++index) {
-        texture = (uint32)(sint32)(sint16)r_u16(r_u32(0x80099070u) + 0x30u + index * 2u);
-        if (!level_sub_800540C8(texture)) {
-            texture = (uint32)(sint32)(sint16)r_u16(r_u32(0x80099070u) + 0x30u + index * 2u);
-            w_u32(0x80099074u + count * 4u, texture); ++count;
+    uint32 index, count = 0, resource, texture;
+    FUNCTION_MARKER(0x80054100, "LEVEL.BIN");
+    for (index = 4; index; --index) w_u32(0x80099074 + ((index - 1) << 2), 0xFFFFFFFF);
+    resource = r_u32(0x80099070);
+    if (!resource) return;
+    for (index = 0; index < 4; ++index)
+    {
+        if (index) resource = r_u32(0x80099070);
+        texture = (uint32)r_s16(resource + 0x30 + (index << 1));
+        if (!sub_800540C8(texture))
+        {
+            resource = r_u32(0x80099070);
+            texture = (uint32)r_s16(resource + 0x30 + (index << 1));
+            w_u32(0x80099074 + (count << 2), texture); ++count;
         }
     }
-    w_u32(0x80098964u, count);
+    w_u32(0x80098964, count);
 }
 
-void level_sub_80054298(void)
+void sub_80054298(void)
 {
     uint32 index, texture, count;
-    FUNCTION_MARKER(0x80054298u, "LEVEL.BIN");
-    w_u32(0x80098968u, 0u);
-    for (index = 4u; index; --index) w_u32(0x80099084u + (index - 1u) * 4u, 0xFFFFFFFFu);
-    if (!r_u32(0x80099070u)) return;
-    for (index = 0u; index < 4u; ++index) {
-        texture = r_u32(0x80098970u + index * 4u);
-        if (texture != 0xFFFFFFFFu && level_sub_80054238(texture)) {
-            count = r_u32(0x80098968u);
-            w_u32(0x80099084u + count * 4u, index); w_u32(0x80098968u, count + 1u);
+    FUNCTION_MARKER(0x80054298, "LEVEL.BIN");
+    w_u32(0x80098968, 0);
+    for (index = 4; index; --index) w_u32(0x80099084 + ((index - 1) << 2), 0xFFFFFFFF);
+    if (!r_u32(0x80099070)) return;
+    for (index = 0; index < 4; ++index)
+    {
+        texture = r_u32(0x80098970 + (index << 2));
+        if (texture != 0xFFFFFFFF && sub_80054238(texture))
+        {
+            count = r_u32(0x80098968);
+            w_u32(0x80099084 + (count << 2), index);
+            w_u32(0x80098968, count + 1);
         }
     }
 }
 
 static void level_asset_copy_pair(uint32 destination, uint32 source)
 {
-    uint32 first = r_u32(source), second = r_u32(source + 4u);
-    w_u32(destination, first);
-    w_u32(destination + 4u, second);
+    uint32 first = resource_lwl_lwr(source);
+    uint32 second = resource_lwl_lwr(source + 4);
+    resource_swl_swr(destination, first);
+    resource_swl_swr(destination + 4, second);
 }
 
 static void level_asset_inherit(uint32 material, uint32 parent)
 {
     static const uint32 inherited_words[12] = {
-        8u, 24u, 32u, 36u, 40u, 44u, 48u, 52u, 56u, 132u, 156u, 196u
+        8, 24, 32, 36, 40, 44, 48, 52, 56, 132, 156, 196
     };
-    uint32 index, field;
-    if (!r_u32(material + 176u)) {
-        w_u32(material + 176u, r_u32(parent + 176u));
-        w_u32(material + 180u, r_u32(parent + 180u));
+    uint32 index, field, value;
+    if (!r_u32(material + 176)) {
+        w_u32(material + 176, r_u32(parent + 176));
+        w_u32(material + 180, r_u32(parent + 180));
     }
-    if (!r_u32(material + 160u)) {
-        w_u32(material + 160u, r_u32(parent + 160u));
-        if (!r_u32(material + 160u)) w_u32(material + 160u, r_u32(parent + 160u));
+    if (!r_u32(material + 160)) {
+        value = r_u32(parent + 160);
+        w_u32(material + 160, value);
+        if (!value) w_u32(material + 160, r_u32(parent + 160));
     }
-    if (!r_u32(material + 164u) && !r_u32(material + 168u) && !r_u32(material + 172u)) {
-        w_u32(material + 164u, r_u32(parent + 164u));
-        w_u32(material + 168u, r_u32(parent + 168u));
-        w_u32(material + 172u, r_u32(parent + 172u));
+    if (!r_u32(material + 164) && !r_u32(material + 168) && !r_u32(material + 172)) {
+        w_u32(material + 164, r_u32(parent + 164));
+        w_u32(material + 168, r_u32(parent + 168));
+        w_u32(material + 172, r_u32(parent + 172));
     }
-    if (!r_u16(material + 200u)) w_u16(material + 200u, r_u16(parent + 200u));
-    if (!r_u32(material + 4u)) {
-        w_u32(material + 4u, r_u32(parent + 4u));
-        level_asset_copy_pair(material + 60u, parent + 60u);
-        for (index = 0u; index < 8u; ++index) {
-            w_u16(material + 68u + index * 8u, r_u16(parent + 68u + index * 8u));
-            w_u16(material + 70u + index * 8u, r_u16(parent + 70u + index * 8u));
-            w_u16(material + 72u + index * 8u, r_u16(parent + 72u + index * 8u));
+    if (!r_u16(material + 200)) w_u16(material + 200, r_u16(parent + 200));
+    if (!r_u32(material + 4)) {
+        w_u32(material + 4, r_u32(parent + 4));
+        level_asset_copy_pair(material + 60, parent + 60);
+        for (index = 0; index < 8; ++index) {
+            w_u16(material + 68 + index * 8, r_u16(parent + 68 + index * 8));
+            w_u16(material + 70 + index * 8, r_u16(parent + 70 + index * 8));
+            w_u16(material + 72 + index * 8, r_u16(parent + 72 + index * 8));
         }
-        w_u32(material + 136u, r_u32(parent + 136u));
-        w_u16(material + 140u, r_u16(parent + 140u));
-        w_u16(material + 142u, r_u16(parent + 142u));
-        w_u32(material + 144u, r_u32(parent + 144u));
-        w_u16(material + 150u, r_u16(parent + 150u));
-        w_u32(material + 152u, r_u32(parent + 152u));
-        w_u16(material + 204u, r_u16(parent + 204u));
-        w_u16(material + 206u, r_u16(parent + 206u));
-        w_u16(material + 208u, r_u16(parent + 208u));
+        w_u32(material + 136, r_u32(parent + 136));
+        w_u16(material + 140, r_u16(parent + 140));
+        w_u16(material + 142, r_u16(parent + 142));
+        w_u32(material + 144, r_u32(parent + 144));
+        w_u16(material + 150, r_u16(parent + 150));
+        w_u32(material + 152, r_u32(parent + 152));
+        w_u16(material + 204, r_u16(parent + 204));
+        w_u16(material + 206, r_u16(parent + 206));
+        w_u16(material + 208, r_u16(parent + 208));
     }
-    if (!r_u32(material + 12u)) {
-        w_u32(material + 12u, r_u32(parent + 12u));
-        w_u16(material + 148u, r_u16(parent + 148u));
+    if (!r_u32(material + 12)) {
+        w_u32(material + 12, r_u32(parent + 12));
+        w_u16(material + 148, r_u16(parent + 148));
     }
-    if ((sint16)r_u16(material + 212u) < 0) {
-        w_u16(material + 212u, r_u16(parent + 212u));
-        level_asset_copy_pair(material + 216u, parent + 216u);
-        if ((sint16)r_u16(material + 212u) < 0) {
-            w_u16(material + 214u, r_u16(parent + 214u));
-            level_asset_copy_pair(material + 224u, parent + 224u);
+    if (r_s16(material + 212) < 0) {
+        w_u16(material + 212, r_u16(parent + 212));
+        level_asset_copy_pair(material + 216, parent + 216);
+        if (r_s16(material + 212) < 0) {
+            w_u16(material + 214, r_u16(parent + 214));
+            level_asset_copy_pair(material + 224, parent + 224);
         }
     }
-    if (!r_u32(material + 192u)) {
-        w_u32(material + 192u, r_u32(parent + 192u));
-        w_u16(material + 190u, r_u16(parent + 190u));
+    if (!r_u32(material + 192)) {
+        w_u32(material + 192, r_u32(parent + 192));
+        w_u16(material + 190, r_u16(parent + 190));
     }
-    if (!r_u32(material + 184u)) {
-        w_u32(material + 184u, r_u32(parent + 184u));
-        w_u16(material + 188u, r_u16(parent + 188u));
+    if (!r_u32(material + 184)) {
+        w_u32(material + 184, r_u32(parent + 184));
+        w_u16(material + 188, r_u16(parent + 188));
     }
-    if (!r_u32(material + 16u)) {
-        w_u32(material + 16u, r_u32(parent + 16u));
-        w_u32(material + 20u, r_u32(parent + 20u));
+    if (!r_u32(material + 16)) {
+        w_u32(material + 16, r_u32(parent + 16));
+        w_u32(material + 20, r_u32(parent + 20));
     }
-    for (index = 0u; index < 12u; ++index) {
+    for (index = 0; index < 12; ++index) {
         field = inherited_words[index];
         if (!r_u32(material + field)) w_u32(material + field, r_u32(parent + field));
     }
-    if (r_u32(material + 252u) == 0xFFFFFFFFu)
-        w_u32(material + 252u, r_u32(parent + 252u));
-    for (index = 0u; index < 4u; ++index) {
-        if (r_u32(material + 236u + index * 4u) == 0xFFFFFFFFu) {
-            for (index = 0u; index < 4u; ++index)
-                w_u32(material + 236u + index * 4u, r_u32(parent + 236u + index * 4u));
+    if (r_u32(material + 252) == 0xFFFFFFFF)
+        w_u32(material + 252, r_u32(parent + 252));
+    for (index = 0; index < 4; ++index) {
+        if (r_u32(material + 236 + index * 4) == 0xFFFFFFFF) {
+            for (index = 0; index < 4; ++index)
+                w_u32(material + 236 + index * 4, r_u32(parent + 236 + index * 4));
             break;
         }
     }
@@ -1382,185 +1501,197 @@ static void level_asset_inherit(uint32 material, uint32 parent)
 static void level_asset_progress(sint16 width)
 {
     PSX_RECT rectangle = {142, 207, width, 6};
-    ClearImage(&rectangle, r_u8(0x80039D27u), r_u8(0x80039D28u), r_u8(0x80039D29u));
+    uint32 red, green, blue;
+    red = r_u8(0x80039D27); green = r_u8(0x80039D28); blue = r_u8(0x80039D29);
+    ClearImage(&rectangle, red, green, blue);
     DrawSync(0);
 }
 
 uint32 level_sub_80087308(uint32 mission, uint32 level)
 {
+    char filename[128];
+    const char *prefix_view;
+    uint32 selected;
     static const uint32 relocation_fields[9] = {
-        0x544u, 0x54Cu, 0x554u, 0x55Cu, 0x564u, 0x56Cu, 0x574u, 0x57Cu, 0x584u
+        0x544, 0x54C, 0x554, 0x55C, 0x564, 0x56C, 0x574, 0x57C, 0x584
     };
-    uint32 temporary, file, asset, base, node, end, field, value, index;
-    uint32 material, parent, parent_index, selected_count = 0u, scene, scene_data, object;
-    uint32 prefix, mode, color[3], axis;
-    sint32 fog;
+    uint32 file, asset, base, node, end, field, value, index;
+    uint32 material, parent, parent_index, selected_count = 0, scene, scene_data, object;
+    uint32 prefix, color[3], axis, parent_identity, material_identity;
+    sint32 fog, mode;
     int length;
-    FUNCTION_MARKER(0x80087308u, "LEVEL.BIN");
-    moh_draft_missing_call(0x80086B20u, 0u);
-    temporary = sub_80036BF0(136u);
-    if (!temporary) abort();
-    prefix = 0x800939E0u;
+    FUNCTION_MARKER(0x80087308, "LEVEL.BIN");
+    level_sub_80086B20(0);
+    prefix = 0x800939E0;
     if (!r_u8(prefix)) {
-        mode = r_u32(0x8009A618u);
-        length = snprintf((char *)moh_draft_guest_pointer(temporary, 128u), 128u,
-            (const char *)moh_draft_guest_pointer(0x8003D3BCu, 1u),
+        mode = r_s32(0x8009A618);
+        length = snprintf(filename, sizeof(filename),
+            (const char *)psx_addr(0x8003D3BC, 33),
             (long)(sint32)mission, (long)(sint32)level, (long)(sint32)mission,
-            (long)(sint32)level, (int)mode);
+            (long)(sint32)level, mode);
     } else {
-        length = snprintf((char *)moh_draft_guest_pointer(temporary, 128u), 128u,
-            (const char *)moh_draft_guest_pointer(0x8003D3E0u, 1u),
-            (const char *)moh_draft_guest_pointer(prefix, 1u), (long)(sint32)mission, (long)(sint32)level);
+        prefix_view = level_resource_prefix_native(0, prefix);
+        length = snprintf(filename, sizeof(filename),
+            (const char *)psx_addr(0x8003D3E0, 15),
+            prefix_view, (long)(sint32)mission, (long)(sint32)level);
     }
-    /* TODO: Confirm the 128-byte original path capacity for custom resource prefixes */
     if (length < 0 || length >= 128) abort();
-    file = moh_draft_missing_call(0x800363FCu, temporary, 0u, 0u);
+    file = resource_load_path_native(0, filename, length + 1);
     if (file) {
-        value = moh_draft_missing_call(0x800869E0u, file);
-        moh_draft_missing_call(0x80086A94u, value, 0u);
+        value = level_sub_800869E0(file);
+        level_sub_80086A94(value, 0);
         sub_80036E44(file);
     }
     level_asset_progress(90);
     if (!r_u8(prefix)) {
-        length = snprintf((char *)moh_draft_guest_pointer(temporary, 128u), 128u,
-            (const char *)moh_draft_guest_pointer(0x8003D3F0u, 1u),
+        length = snprintf(filename, sizeof(filename),
+            (const char *)psx_addr(0x8003D3F0, 31),
             (long)(sint32)mission, (long)(sint32)level, (long)(sint32)mission, (long)(sint32)level);
     } else {
-        length = snprintf((char *)moh_draft_guest_pointer(temporary, 128u), 128u,
-            (const char *)moh_draft_guest_pointer(0x8003D410u, 1u),
-            (const char *)moh_draft_guest_pointer(prefix, 1u), (long)(sint32)mission, (long)(sint32)level);
+        prefix_view = level_resource_prefix_native(0, prefix);
+        length = snprintf(filename, sizeof(filename),
+            (const char *)psx_addr(0x8003D410, 15),
+            prefix_view, (long)(sint32)mission, (long)(sint32)level);
     }
     if (length < 0 || length >= 128) abort();
-    asset = moh_draft_missing_call(0x8004A374u, temporary, temporary + 128u);
+    asset = bsd_load_path_native(0, filename, length + 1, &selected);
     level_asset_progress(120);
-    w_u32(0x8009CC64u, asset);
-    moh_draft_missing_call(0x80087078u);
-    base = r_u32(0x8009CC64u);
-    if (r_u32(base + 160u)) {
-        for (index = 0u; index < 4u; ++index) w_u16(base + 176u + index * 2u, 0u);
+    w_u32(0x8009CC64, asset);
+    level_sub_80087078();
+    base = r_u32(0x8009CC64);
+    if (r_u32(base + 160)) {
+        for (index = 0; index < 4; ++index) w_u16(base + 176 + index * 2, 0);
     }
-    w_u32(0x8009EC58u, asset + 1448u);
-    base = r_u32(0x8009CC64u);
-    end = base + 800u;
-    w_u32(0x8009EC54u, r_u32(temporary + 128u) + 1u);
+    w_u32(0x8009EC58, asset + 1448);
+    base = r_u32(0x8009CC64);
+    end = base + 800;
+    w_u32(0x8009EC54, selected + 1);
     node = base;
     do {
-        if (r_u32(node + 220u)) w_u32(node + 224u, asset + r_u32(node + 224u));
-        else w_u32(node + 224u, 0u);
-        w_u32(node + 236u, 0u);
-        node += 20u;
+        if (r_u32(node + 220)) w_u32(node + 224, asset + r_u32(node + 224));
+        else w_u32(node + 224, 0);
+        w_u32(node + 236, 0);
+        node += 20;
     } while (node < end);
-    base = r_u32(0x8009CC64u);
-    for (index = 0u; index < 20u; ++index) {
-        w_u16(base + 1034u + index * 16u, 0u);
-        w_u16(base + 1032u + index * 16u, 0u);
+    base = r_u32(0x8009CC64);
+    for (index = 0; index < 20; ++index) {
+        w_u16(base + 1034 + index * 16, 0);
+        w_u16(base + 1032 + index * 16, 0);
     }
-    for (index = 0u; index < 9u; ++index) {
-        base = r_u32(0x8009CC64u);
+    base = r_u32(0x8009CC64);
+    for (index = 0; index < 9; ++index) {
         field = relocation_fields[index];
         value = r_u32(base + field);
         if (value) w_u32(base + field, asset + value);
+        /* odd fields always refresh, even fields refresh after a store */
+        if (index < 8 && ((index & 1) || value)) base = r_u32(0x8009CC64);
     }
     level_asset_progress(150);
-    moh_draft_missing_call(0x80086C9Cu, r_u32(0x8009CC64u));
-    moh_draft_missing_call(0x80086D18u, r_u32(0x8009CC64u));
-    moh_draft_missing_call(0x80086D8Cu, r_u32(0x8009CC64u));
-    moh_draft_missing_call(0x80086E34u, r_u32(0x8009CC64u));
-    moh_draft_missing_call(0x80086EB0u, r_u32(0x8009CC64u));
-    moh_draft_missing_call(0x80086F24u, r_u32(0x8009CC64u));
-    for (index = 0u; index < r_u32(0x8009EC54u); ++index) {
-        material = moh_draft_missing_call(0x8006A8FCu, index);
-        moh_draft_missing_call(0x80087080u, material, r_u32(0x8009CC64u), asset);
+    level_sub_80086C9C(r_u32(0x8009CC64));
+    level_sub_80086D18(r_u32(0x8009CC64));
+    level_sub_80086D8C(r_u32(0x8009CC64));
+    level_sub_80086E34(r_u32(0x8009CC64));
+    level_sub_80086EB0(r_u32(0x8009CC64));
+    level_sub_80086F24(r_u32(0x8009CC64));
+    for (index = 0; index < r_u32(0x8009EC54); ++index) {
+        material = level_sub_8006A8FC(index);
+        level_sub_80087080(material, r_u32(0x8009CC64), asset);
     }
-    for (index = 0u; index < r_u32(0x8009EC54u); ++index) {
-        material = moh_draft_missing_call(0x8006A8FCu, index);
-        if (r_u32(material + 232u) != 0xFFFFFFFFu) {
-            parent = 0u;
-            for (parent_index = 0u; parent_index < r_u32(0x8009EC54u); ++parent_index) {
-                parent = moh_draft_missing_call(0x8006A8FCu, parent_index);
-                if (r_u32(parent) == r_u32(material + 232u)) break;
+    for (index = 0; index < r_u32(0x8009EC54); ++index) {
+        material = level_sub_8006A8FC(index);
+        if (r_u32(material + 232) != 0xFFFFFFFF) {
+            parent = 0;
+            for (parent_index = 0; parent_index < r_u32(0x8009EC54); ++parent_index) {
+                parent = level_sub_8006A8FC(parent_index);
+                parent_identity = r_u32(parent);
+                value = r_u32(material + 232);
+                if (parent_identity == value) break;
             }
             level_asset_inherit(material, parent);
         }
-        if (r_u32(material + 252u) == 1u) {
-            object = 0x80093640u;
-            for (parent_index = 0u; parent_index < 13u; ++parent_index, object += 68u) {
-                if (r_u32(object) == r_u32(material)) {
-                    w_u8(0x8009E878u + selected_count, (uint8)parent_index);
+        if (r_u32(material + 252) == 1) {
+            material_identity = r_u32(material);
+            object = 0x80093640;
+            for (parent_index = 0; parent_index < 13; ++parent_index, object += 68) {
+                if (r_u32(object) == material_identity) {
+                    w_u8(0x8009E878 + selected_count, parent_index);
                     ++selected_count;
-                    w_u32(object + 64u, material);
+                    w_u32(object + 64, material);
                     break;
                 }
             }
         }
     }
     level_asset_progress(180);
-    w_u32(0x8009E874u, selected_count);
-    scene = moh_draft_missing_call(0x80053E68u);
-    scene_data = r_u32(scene + 904u);
-    w_u32(0x8009D648u, scene);
-    base = r_u32(0x8009CC64u);
-    value = r_u32(base + 1436u);
-    if (value) w_u32(base + 1436u, asset + value);
-    base = r_u32(0x8009CC64u);
-    value = r_u32(base + 1340u);
+    w_u32(0x8009E874, selected_count);
+    scene = sub_80053E68();
+    base = r_u32(0x8009CC64);
+    scene_data = r_u32(scene + 904);
+    value = r_u32(base + 1436);
+    w_u32(0x8009D648, scene);
+    if (value) w_u32(base + 1436, asset + value);
+    base = r_u32(0x8009CC64);
+    value = r_u32(base + 1340);
     if (value) {
         value += asset;
-        w_u32(base + 1340u, value);
+        object = r_u32(0x8009D648);
+        w_u32(base + 1340, value);
         w_u32(scene_data, value);
-        moh_draft_missing_call(0x8007529Cu, r_u32(0x8009D648u));
+        level_sub_8007529C(object);
+        base = r_u32(0x8009CC64);
     }
-    base = r_u32(0x8009CC64u);
-    value = r_u32(base + 1432u);
+    value = r_u32(base + 1432);
     if (value) {
         value += asset;
-        w_u32(base + 1432u, value);
-        moh_draft_missing_call(0x80086F98u, value);
+        w_u32(base + 1432, value);
+        level_sub_80086F98(value);
     }
-    base = r_u32(0x8009CC64u);
-    value = r_u32(base + 1344u);
+    base = r_u32(0x8009CC64);
+    value = r_u32(base + 1344);
     if (value) {
         value += asset;
-        w_u32(base + 1344u, value);
-        w_u32(scene_data + 4u, value);
-        w_u32(scene_data + 8u, value + 8u);
-        w_u32(scene_data + 12u, r_u32(value));
+        w_u32(base + 1344, value);
+        w_u32(scene_data + 4, value);
+        w_u32(scene_data + 8, value + 8);
+        w_u32(scene_data + 12, r_u32(value));
+        base = r_u32(0x8009CC64);
     }
-    base = r_u32(0x8009CC64u);
-    value = r_u32(base + 1440u);
+    value = r_u32(base + 1440);
     if (value) {
         value += asset;
-        w_u32(base + 1440u, value);
-        moh_draft_missing_call(0x8007540Cu, value);
+        w_u32(base + 1440, value);
+        level_sub_8007540C(value);
     } else {
-        w_u32(0x8009E290u, 0u);
-        w_u32(0x8009E28Cu, 0u);
+        w_u32(0x8009E290, 0);
+        w_u32(0x8009E28C, 0);
     }
-    base = r_u32(0x8009CC64u);
-    fog = (sint16)r_u16(base + 204u);
-    for (axis = 0u; axis < 3u; ++axis) color[axis] = r_u8(base + 206u + axis);
+    base = r_u32(0x8009CC64);
+    fog = r_s16(base + 204);
     if (fog) {
-        SetBackColor((sint32)color[0], (sint32)color[1], (sint32)color[2]);
-        if ((sint16)r_u16(base + 212u)) {
-            SetFarColor(128, 128, 128);
+        for (axis = 0; axis < 3; ++axis) color[axis] = r_u8(base + 206 + axis);
+        for (axis = 0; axis < 3; ++axis) xport_gte_write_control(13 + axis, color[axis] << 4);
+        if (r_s16(base + 212)) {
+            for (axis = 0; axis < 3; ++axis) xport_gte_write_control(21 + axis, 0x800);
         } else {
-            SetFarColor((sint32)color[0], (sint32)color[1], (sint32)color[2]);
+            for (axis = 0; axis < 3; ++axis) color[axis] = r_u8(base + 206 + axis);
+            for (axis = 0; axis < 3; ++axis) xport_gte_write_control(21 + axis, color[axis] << 4);
         }
+        base = r_u32(0x8009CC64);
+        fog = r_s16(base + 204);
     } else {
-        SetBackColor(0, 0, 0);
-        SetFarColor((sint32)color[0], (sint32)color[1], (sint32)color[2]);
+        for (axis = 0; axis < 3; ++axis) xport_gte_write_control(13 + axis, 0);
+        for (axis = 0; axis < 3; ++axis) color[axis] = r_u8(base + 206 + axis);
+        for (axis = 0; axis < 3; ++axis) xport_gte_write_control(21 + axis, color[axis] << 4);
     }
     SetFogNear(fog, 400);
-    moh_draft_missing_call(0x80066108u);
-    moh_draft_missing_call(0x80087294u);
-    moh_draft_missing_call(0x8006B834u, r_u32(0x8009D648u));
-    moh_draft_missing_call(0x80061130u);
+    sub_80066108();
+    level_sub_80087294();
+    level_sub_8006B834(r_u32(0x8009D648));
+    sub_80061130();
     level_asset_progress(210);
-    moh_draft_missing_call(0x800412E0u);
-    w_u32(0x8009EC50u, 1u);
-    /* TODO: Confirm loaders do not retain pointers to temporary filename/count storage */
-    sub_80036E44(temporary);
-    return 0u;
+    level_sub_800412E0();
+    w_u32(0x8009EC50, 1);
+    return 0;
 }
 
 
@@ -1568,215 +1699,265 @@ uint32 level_sub_80087308(uint32 mission, uint32 level)
 void level_sub_80086B20(uint32 mode)
 {
     uint32 object, next, callback;
-    FUNCTION_MARKER(0x80086B20u, "LEVEL.BIN");
-    if (!r_u32(0x8009EC50u)) return;
-    if ((sint32)r_u32(0x800939F8u) > 0) {
-        moh_draft_missing_call(0x80015B28u, 0x8003D2ACu, r_u32(0x80039D88u) << 4);
-        moh_draft_missing_call(0x80016B60u, 1u);
-        moh_draft_missing_call(0x80061160u);
-        moh_draft_missing_call(0x80086B18u);
-        moh_draft_missing_call(0x80015B28u, 0x8003D2C4u);
-        moh_draft_missing_call(0x8005F260u);
-        for (object = r_u32(0x8009D64Cu); object; object = next) {
-            callback = r_u32(object + 900u);
-            next = r_u32(object + 4u);
+    FUNCTION_MARKER(0x80086B20, "LEVEL.BIN");
+    if (!r_u32(0x8009EC50)) return;
+    if (r_s32(0x800939F8) > 0) {
+        /* missing printf adapters: TODO */
+        printf_integer_guest(0x8003D2AC, 22, r_u32(0x80039D88) << 4);
+        sub_80016B60(1);
+        sub_80061160();
+        level_sub_80086B18();
+        printf_no_arguments_guest(0x8003D2C4, 26);
+        sub_8005F260();
+        for (object = r_u32(0x8009D64C); object; object = next) {
+            callback = r_u32(object + 900);
+            next = r_u32(object + 4);
             if (callback) {
-                moh_draft_missing_call(0x80015B28u, 0x8003D2E0u, r_u32(object + 8u));
-                callback = r_u32(object + 900u);
-                moh_draft_indirect_call(callback, object);
+                printf_integer_guest(0x8003D2E0, 26, r_u32(object + 8));
+                callback = r_u32(object + 900);
+                level_object_destroy_native(callback, object);
             }
         }
-        moh_draft_missing_call(0x80015B28u, 0x8003D2ACu, r_u32(0x80039D88u) << 4);
-        moh_draft_missing_call(0x80066290u);
-        w_u32(0x8009D64Cu, 0u);
-        w_u32(0x8009EC54u, 0u);
-        moh_draft_missing_call(0x80015B28u, 0x8003D2FCu);
-        moh_draft_missing_call(0x8008A634u);
-        moh_draft_missing_call(0x8008EA70u);
-        moh_draft_missing_call(0x80015B28u, 0x8003D318u);
-        moh_draft_missing_call(0x80036AF8u);
-        moh_draft_missing_call(0x80015B28u, 0x8003D2ACu, r_u32(0x80039D88u) << 4);
-        moh_draft_missing_call(0x8006463Cu, mode & 255u);
-        moh_draft_missing_call(0x80015B28u, 0x8003D328u);
-        moh_draft_missing_call(0x800427CCu);
+        printf_integer_guest(0x8003D2AC, 22, r_u32(0x80039D88) << 4);
+        sub_80066290();
+        w_u32(0x8009D64C, 0);
+        w_u32(0x8009EC54, 0);
+        printf_no_arguments_guest(0x8003D2FC, 25);
+        level_sub_8008A634();
+        level_sub_8008EA70();
+        printf_no_arguments_guest(0x8003D318, 13);
+        sub_80036AF8();
+        printf_integer_guest(0x8003D2AC, 22, r_u32(0x80039D88) << 4);
+        sub_8006463C(mode & 255);
+        printf_no_arguments_guest(0x8003D328, 24);
+        sub_800427CC();
     }
-    w_u32(0x8009EC50u, 0u);
+    w_u32(0x8009EC50, 0);
 }
 
-uint32 level_sub_8004A300(uint32 header, uint32 count_out)
+uint32 bsd_choose_variant_refs_native(XportMemoryRef header, XportMemoryRef count_out)
 {
-    sint32 count;
-    uint32 cursor, allocation;
-    FUNCTION_MARKER(0x8004A300u, "LEVEL.BIN");
-    w_u32(count_out, 0u);
-    count = (sint32)r_u32(header);
-    if (count <= 0) return 0u;
-    cursor = header + ((uint32)count << 2);
-    do {
-        allocation = sub_80036BF0(r_u32(cursor));
-        if (allocation) {
-            w_u32(count_out, (uint32)count);
+    uint32 count, offset, request, allocation;
+    count = 0;
+    if (count_out.kind == XPORT_MEMORY_REF_GUEST) w_u32(count_out.guest_address, count);
+    else memcpy(count_out.host_pointer, &count, sizeof(count));
+    count = header.kind == XPORT_MEMORY_REF_GUEST ?
+        r_u32(header.guest_address) : ((const uint32 *)header.host_pointer)[0];
+    if ((sint32)count <= 0) return 0;
+    offset = count << 2;
+    do
+    {
+        request = header.kind == XPORT_MEMORY_REF_GUEST ?
+            r_u32(header.guest_address + offset) :
+            ((const uint32 *)header.host_pointer)[offset >> 2];
+        allocation = sub_80036BF0(request);
+        if (allocation)
+        {
+            if (count_out.kind == XPORT_MEMORY_REF_GUEST) w_u32(count_out.guest_address, count);
+            else memcpy(count_out.host_pointer, &count, sizeof(count));
             return allocation;
         }
         --count;
-        cursor -= 4u;
-    } while (count > 0);
-    return 0u;
+        offset -= 4;
+    } while ((sint32)count > 0);
+    return 0;
+}
+
+uint32 level_sub_8004A300(XportMemoryRef header, uint32 count_out)
+{
+    FUNCTION_MARKER(0x8004A300, "LEVEL.BIN");
+    return bsd_choose_variant_refs_native(header, xport_guest_ref(count_out));
 }
 
 sint32 level_sub_800418E4(uint32 vab, uint32 bank)
 {
-    sint32 signed_bank = (sint32)(sint16)(bank & 0xFFFFu);
-    uint32 table_offset = (uint32)signed_bank * 4u;
-    uint32 header_bytes, sample_bytes, sample_data, index, result;
+    uint32 slot_index, field, header_bytes, total_bytes, sample_bytes, loaded;
+    uint32 transfer_address, sample_data, destination, index, output, count, result, allocation;
     FUNCTION_MARKER(0x800418E4u, "LEVEL.BIN");
-    header_bytes = (uint32)r_u16(vab + 18u) * 512u + 0xA20u;
-    sample_bytes = r_u32(vab + 12u) - header_bytes;
-    if (!r_u32(0x80091128u + table_offset)) {
+    slot_index = (uint32)(sint32)(sint16)bank;
+    header_bytes = (uint32)r_u16(vab + 0x12u) * 0x200u + 0xA20u;
+    field = 0x800910E8u + (slot_index << 2);
+    total_bytes = r_u32(vab + 12u);
+    loaded = r_u32(field + 0x40u);
+    sample_bytes = total_bytes - header_bytes;
+    if (!loaded) {
         if ((bank & 0xFFFFu) >= 8u) return -1;
         if (r_u32(vab) != 0x56414270u) return -1;
-        if ((sint32)(r_u32(0x800A0130u) + sample_bytes) > 0x7FFFF) {
-            moh_draft_missing_call(0x80089B04u, 5u, 16u);
+        transfer_address = r_u32(0x800A0130u);
+        if ((sint32)(transfer_address + sample_bytes) > 0x7FFFF) {
+            sub_80089B04(5u, 0x10u);
             return -1;
         }
         sample_data = vab + header_bytes;
-        moh_draft_missing_call(0x800156DCu, r_u32(0x800A0130u));
-        moh_draft_missing_call(0x8001575Cu, sample_data, sample_bytes);
-        moh_draft_missing_call(0x80015C88u, 1u);
-        result = 0x8009263Cu + (uint32)signed_bank * 512u;
-        w_u32(0x80091108u + table_offset, result);
-        moh_draft_missing_call(0x800154ECu, result, sample_data - 512u, 512u);
-        w_u32(0x800910E8u + table_offset, r_u32(0x800A0130u));
+        SpuSetTransferStartAddr(transfer_address);
+        draft_missing_call(0x8001575Cu, sample_data, sample_bytes);
+        SpuIsTransferCompleted(1);
+        destination = 0x8009263Cu + (slot_index << 9);
+        w_u32(field + 0x20u, destination);
+        draft_missing_call(0x800154ECu, destination, sample_data - 0x200u, 0x200u);
+        allocation = r_u32(0x800A0130u);
+        w_u32(field, allocation);
+        output = 0x8009163Cu + (slot_index << 1);
         for (index = 0u; index < 256u; ++index) {
-            result = moh_draft_missing_call(0x8004270Cu, index, (uint32)r_u16(vab + 18u), vab);
-            w_u16(0x8009163Cu + (uint32)signed_bank * 2u + index * 16u, (uint16)result);
+            count = r_u16(vab + 0x12u);
+            result = level_sub_8004270C(index, count, vab);
+            w_u16(output, result);
+            output += 0x10u;
         }
-        w_u32(0x80091128u + table_offset, 1u);
-        w_u32(0x800A0130u, r_u32(0x800A0130u) + sample_bytes);
+        allocation = r_u32(0x800A0130u);
+        w_u32(0x800910E8u + (slot_index << 2) + 0x40u, 1u);
+        w_u32(0x800A0130u, allocation + sample_bytes);
     }
-    return (sint32)(sint16)r_u16(0x80091148u + (uint32)signed_bank * 2u);
+    return r_s16(0x800910E8u + (slot_index << 1) + 0x60u);
 }
 
-static void level_asset_fixup_word(uint32 field, uint32 base, uint32 limit, uint32 function)
+static void level_asset_fixup_word(uint32 field, uint32 base, uint32 limit)
 {
     uint32 offset = r_u32(field);
-    w_u32(field, offset == 0xFFFFFFFFu ? 0u : base + offset);
-    if (r_u32(field) >= limit) {
-        fprintf(stderr, "LEVEL 0x%08X: BSD relocation break 0x3FF at 0x%08X\n", function, field);
-        abort();
-    }
+    w_u32(field, offset == 0xFFFFFFFF ? 0 : base + offset);
+    if (r_u32(field) >= limit) xport_mips_break(0x3FF);
 }
 
 void level_sub_80086C9C(uint32 bsd)
 {
-    uint32 size = r_u32(bsd + 0x550u), base = r_u32(bsd + 0x54Cu);
-    uint32 count = r_u32(bsd + 0x548u), record = r_u32(bsd + 0x544u), index;
-    uint32 limit = base + size * 20u;
-    FUNCTION_MARKER(0x80086C9Cu, "LEVEL.BIN");
-    for (index = 0u; index < count; ++index, record += 8u)
-        level_asset_fixup_word(record + 4u, base, limit, 0x80086C9Cu);
+    uint32 size, base, count, record, limit, index;
+    FUNCTION_MARKER(0x80086C9C, "LEVEL.BIN");
+    size = r_u32(bsd + 0x550);
+    base = r_u32(bsd + 0x54C);
+    count = r_u32(bsd + 0x548);
+    record = r_u32(bsd + 0x544);
+    limit = base + size * 20;
+    for (index = 0; index < count; ++index, record += 8)
+        level_asset_fixup_word(record + 4, base, limit);
 }
 
 void level_sub_80086D18(uint32 bsd)
 {
-    uint32 size = r_u32(bsd + 0x558u), base = r_u32(bsd + 0x554u);
-    uint32 count = r_u32(bsd + 0x550u), record = r_u32(bsd + 0x54Cu), index;
-    uint32 limit = base + size * 8u;
-    FUNCTION_MARKER(0x80086D18u, "LEVEL.BIN");
-    for (index = 0u; index < count; ++index, record += 20u)
-        level_asset_fixup_word(record + 16u, base, limit, 0x80086D18u);
+    uint32 size, base, count, record, limit, index;
+    FUNCTION_MARKER(0x80086D18, "LEVEL.BIN");
+    size = r_u32(bsd + 0x558);
+    base = r_u32(bsd + 0x554);
+    count = r_u32(bsd + 0x550);
+    record = r_u32(bsd + 0x54C);
+    limit = base + size * 8;
+    for (index = 0; index < count; ++index, record += 20)
+        level_asset_fixup_word(record + 16, base, limit);
 }
 
 void level_sub_80086D8C(uint32 bsd)
 {
-    uint32 count = r_u32(bsd + 0x560u), base = r_u32(bsd + 0x55Cu);
-    uint32 limit = base + count * 20u, record = base, index;
-    FUNCTION_MARKER(0x80086D8Cu, "LEVEL.BIN");
-    for (index = 0u; index < count; ++index, record += 20u) {
-        level_asset_fixup_word(record + 12u, base, limit, 0x80086D8Cu);
-        level_asset_fixup_word(record + 16u, base, limit, 0x80086D8Cu);
+    uint32 count, base, limit, record, index;
+    FUNCTION_MARKER(0x80086D8C, "LEVEL.BIN");
+    count = r_u32(bsd + 0x560);
+    base = r_u32(bsd + 0x55C);
+    limit = base + count * 20;
+    record = base;
+    for (index = 0; index < count; ++index, record += 20) {
+        level_asset_fixup_word(record + 12, base, limit);
+        level_asset_fixup_word(record + 16, base, limit);
     }
 }
 
 void level_sub_80086E34(uint32 bsd)
 {
-    uint32 size = r_u32(bsd + 0x570u), base = r_u32(bsd + 0x56Cu);
-    uint32 count = r_u32(bsd + 0x568u), record = r_u32(bsd + 0x564u), index;
-    uint32 limit = base + size * 28u;
-    FUNCTION_MARKER(0x80086E34u, "LEVEL.BIN");
-    for (index = 0u; index < count; ++index, record += 8u)
-        level_asset_fixup_word(record, base, limit, 0x80086E34u);
+    uint32 size, base, count, record, limit, index;
+    FUNCTION_MARKER(0x80086E34, "LEVEL.BIN");
+    size = r_u32(bsd + 0x570);
+    base = r_u32(bsd + 0x56C);
+    count = r_u32(bsd + 0x568);
+    record = r_u32(bsd + 0x564);
+    limit = base + size * 28;
+    for (index = 0; index < count; ++index, record += 8)
+        level_asset_fixup_word(record, base, limit);
 }
 
 void level_sub_80086EB0(uint32 bsd)
 {
-    uint32 size = r_u32(bsd + 0x580u), base = r_u32(bsd + 0x57Cu);
-    uint32 count = r_u32(bsd + 0x578u), record = r_u32(bsd + 0x574u), index;
-    uint32 limit = base + size * 8u;
-    FUNCTION_MARKER(0x80086EB0u, "LEVEL.BIN");
-    for (index = 0u; index < count; ++index, record += 8u)
-        level_asset_fixup_word(record, base, limit, 0x80086EB0u);
+    uint32 size, base, count, record, limit, index;
+    FUNCTION_MARKER(0x80086EB0, "LEVEL.BIN");
+    size = r_u32(bsd + 0x580);
+    base = r_u32(bsd + 0x57C);
+    count = r_u32(bsd + 0x578);
+    record = r_u32(bsd + 0x574);
+    limit = base + size * 8;
+    for (index = 0; index < count; ++index, record += 8)
+        level_asset_fixup_word(record, base, limit);
 }
 
 void level_sub_80086F24(uint32 bsd)
 {
-    uint32 size = r_u32(bsd + 0x588u), base = r_u32(bsd + 0x584u);
-    uint32 count = r_u32(bsd + 0x580u), record = r_u32(bsd + 0x57Cu), index;
-    uint32 limit = base + size * 8u;
-    FUNCTION_MARKER(0x80086F24u, "LEVEL.BIN");
-    for (index = 0u; index < count; ++index, record += 8u)
-        level_asset_fixup_word(record, base, limit, 0x80086F24u);
+    uint32 size, base, count, record, limit, index;
+    FUNCTION_MARKER(0x80086F24, "LEVEL.BIN");
+    size = r_u32(bsd + 0x588);
+    base = r_u32(bsd + 0x584);
+    count = r_u32(bsd + 0x580);
+    record = r_u32(bsd + 0x57C);
+    limit = base + size * 8;
+    for (index = 0; index < count; ++index, record += 8)
+        level_asset_fixup_word(record, base, limit);
 }
 
 sint32 level_sub_8003F788(uint32 material)
 {
-    uint32 source, index, record;
-    FUNCTION_MARKER(0x8003F788u, "LEVEL.BIN");
-    source = r_u32(material + 12u);
-    if (!source) {
-        w_u32(material + 12u, 0u);
-        return -1;
+    uint32 source, index, offset, base, entry, value;
+    uint16 count, header_value;
+    sint32 clear_count;
+    FUNCTION_MARKER(0x8003F788, "LEVEL.BIN");
+    source = r_u32(material + 12);
+    if (!source) { w_u32(material + 12, 0); return -1; }
+    clear_count = r_s32(material + 0xB0);
+    if (clear_count > 0) {
+        index = 0; offset = 0;
+        do {
+            base = r_u32(material + 0xB4); ++index;
+            w_u32(base + offset, 0);
+            clear_count = r_s32(material + 0xB0); offset += 60;
+        } while ((sint32)index < clear_count);
     }
-    for (index = 0u; (sint32)index < (sint32)r_u32(material + 176u); ++index)
-        w_u32(r_u32(material + 180u) + index * 60u, 0u);
-    w_u16(material + 188u, r_u16(source));
-    w_u32(material + 184u, source + 8u);
-    w_u16(material + 148u, r_u16(source + 4u));
-    for (index = 0u; index < (uint32)r_u16(material + 188u); ++index) {
-        record = r_u32(material + 184u) + index * 16u;
-        w_u32(record + 12u, source + r_u32(record + 12u));
+    count = r_u16(source); w_u16(material + 0xBC, count);
+    header_value = r_u16(source + 4);
+    w_u32(material + 0xB8, source + 8); w_u16(material + 0x94, header_value);
+    if (count) {
+        index = 0;
+        do {
+            base = r_u32(material + 0xB8); entry = base + index * 16;
+            value = r_u32(entry + 12); w_u32(entry + 12, source + value);
+            count = r_u16(material + 0xBC); ++index;
+        } while (index < count);
     }
     return 0;
 }
 
 uint32 level_sub_8006D888(uint32 slot, uint32 generation)
 {
-    FUNCTION_MARKER(0x8006D888u, "LEVEL.BIN");
-    return (generation << 16) | (slot & 0xFFFFu);
+    FUNCTION_MARKER(0x8006D888, "LEVEL.BIN");
+    return (generation << 16) | (slot & 0xFFFF);
 }
 
 void level_sub_8006D930(uint32 handle_out, uint32 object)
 {
-    uint32 slot = r_u32(0x8009D674u), generation, index;
-    FUNCTION_MARKER(0x8006D930u, "LEVEL.BIN");
-    if (slot < 256u) {
-        w_u32(0x8009D678u + slot * 4u, object);
-        generation = r_u32(0x8009D670u) + 1u;
-        w_u32(0x8009D670u, generation);
-        w_u32(0x8009DA78u + slot * 4u, generation);
-        w_u32(object, level_sub_8006D888(slot, generation));
-        slot = r_u32(0x8009D674u);
-        w_u32(0x8009DE78u + slot * 4u, 0u);
-        w_u32(0x8009D674u, slot + 1u);
+    uint32 slot, generation, index, handle;
+    FUNCTION_MARKER(0x8006D930, "LEVEL.BIN");
+    slot = r_u32(0x8009D674);
+    if (slot < 256) {
+        w_u32(0x8009D678 + slot * 4, object);
+        generation = r_u32(0x8009D670) + 1;
+        w_u32(0x8009D670, generation);
+        w_u32(0x8009DA78 + slot * 4, generation);
+        handle = level_sub_8006D888(slot, generation);
+        slot = r_u32(0x8009D674);
+        w_u32(object, handle);
+        w_u32(0x8009DE78 + slot * 4, 0);
+        w_u32(0x8009D674, slot + 1);
     } else {
-        for (index = 0u; index < 256u; ++index) {
-            if (!r_u32(0x8009D678u + index * 4u)) {
-                generation = r_u32(0x8009D670u) + 1u;
-                w_u32(0x8009D678u + index * 4u, object);
-                w_u32(0x8009D670u, generation);
-                w_u32(0x8009DA78u + index * 4u, generation);
+        for (index = 0; index < 256; ++index) {
+            if (!r_u32(0x8009D678 + index * 4)) {
+                generation = r_u32(0x8009D670) + 1;
+                w_u32(0x8009D678 + index * 4, object);
+                w_u32(0x8009D670, generation);
+                w_u32(0x8009DA78 + index * 4, generation);
                 w_u32(object, level_sub_8006D888(index, generation));
-                w_u32(0x8009DE78u + index * 4u, 0u);
+                w_u32(0x8009DE78 + index * 4, 0);
                 break;
             }
         }
@@ -1818,14 +1999,14 @@ void level_sub_800751EC(uint32 geometry)
     if (offset) w_u32(geometry + 0x74u, geometry + offset);
 }
 
-uint32 level_sub_80066108(void)
+uint32 sub_80066108(void)
 {
     FUNCTION_MARKER(0x80066108u, "LEVEL.BIN");
     w_u32(0x8009D5ACu, r_u32(r_u32(0x8009CC64u) + 0x59Cu));
-    if (!moh_draft_missing_call(0x80066790u)) return 0u;
+    if (!sub_80066790()) return 0u;
     w_u32(0x8009D5BCu, 0u);
     w_u32(0x8009D5B8u, 0u);
-    moh_draft_missing_call(0x800158ACu, 0x8009D5C0u, 0u, 0x58u);
+    memset(psx_addr(0x8009D5C0u, 0x58u), 0, 0x58u);
     w_u32(0x8009D5C0u, 0x80069514u);
     w_u32(0x8009D5C4u, 0x80069714u);
     w_u32(0x8009D5C8u, 0x800698F0u);
@@ -1852,17 +2033,17 @@ uint32 level_sub_80066108(void)
     return 1u;
 }
 
-uint32 level_sub_80066790(void)
+uint32 sub_80066790(void)
 {
     uint32 source, count = 0u, handlers, index;
     FUNCTION_MARKER(0x80066790u, "LEVEL.BIN");
     source = r_u32(0x8009D5ACu);
     if (source) count = r_u32(source);
-    moh_draft_missing_call(0x8006685Cu);
+    sub_8006685C();
     handlers = sub_80036BF0(count << 2);
     w_u32(0x8009D5B0u, handlers);
     if (!handlers) {
-        moh_draft_missing_call(0x80015B28u, 0x8003C9C8u);
+        printf("CreateHandlerRegData: Can't malloc memory for g_pHandlerRegTable\n");
         return 0u;
     }
     for (index = 0u; index < count; ++index)
@@ -1874,7 +2055,7 @@ uint32 level_sub_80066790(void)
     return 1u;
 }
 
-void level_sub_8006685C(void)
+void sub_8006685C(void)
 {
     uint32 handlers;
     FUNCTION_MARKER(0x8006685Cu, "LEVEL.BIN");
@@ -1888,38 +2069,45 @@ void level_sub_8006685C(void)
 uint32 level_sub_8004787C(void)
 {
     sint32 resource, animation;
-    uint32 object, material, data, allocation;
-    FUNCTION_MARKER(0x8004787Cu, "LEVEL.BIN");
-    resource = (sint32)moh_draft_missing_call(0x8006A910u, 0xCBE42983u);
-    if (resource <= 0) {
-        object = moh_draft_missing_call(0x8006B5B8u, 0u, 0x120u, 0xFFFFFFFFu, 0u, 0u, 0u, 0u, 0u);
-        if (!object) return 0u;
-        w_u32(object + 0x370u, 0u);
-        w_u32(object + 16u, r_u32(object + 16u) | 0x200u);
-    } else {
-        material = moh_draft_missing_call(0x8006A8FCu, (uint32)resource);
-        object = moh_draft_missing_call(0x8006B5B8u, 1u, 0x120u, 0xCBE42983u, 0x157u, 0u, 5u, 0u, material);
-        if (!object) return 0u;
-        w_u32(object + 16u, r_u32(object + 16u) | 0x200u);
-        material = r_u32(object + 0x100u);
-        if (!material || !r_u32(material + 8u)) {
-            w_u32(object + 0x370u, 0u);
-        } else {
-            moh_draft_missing_call(0x8006A76Cu, object);
-            material = r_u32(r_u32(object + 0x100u) + 8u);
-            animation = (sint32)(sint16)r_u16(material + 0x94u);
-            if (animation >= 0) {
-                moh_draft_missing_call(0x8003F454u, object, (uint32)animation, 1u, 0u);
-                moh_draft_missing_call(0x8003F8F0u, object);
+    uint32 object, material, data, allocation, flags;
+    FUNCTION_MARKER(0x8004787C, "LEVEL.BIN");
+    resource = (sint32)level_sub_8006A910(0xCBE42983u);
+    if (resource <= 0)
+    {
+        object = level_sub_8006B5B8(0, 0x120, 0xFFFFFFFF, 0, 0, 0, 0, 0);
+        if (!object) return 0;
+        flags = r_u32(object + 0x10);
+        w_u32(object + 0x370, 0);
+        w_u32(object + 0x10, flags | 0x200);
+    }
+    else
+    {
+        material = level_sub_8006A8FC(resource);
+        object = level_sub_8006B5B8(1, 0x120, 0xCBE42983u, 0x157, 0, 5, 0, material);
+        if (!object) return 0;
+        flags = r_u32(object + 0x10);
+        material = r_u32(object + 0x100);
+        w_u32(object + 0x10, flags | 0x200);
+        if (!material || !r_u32(material + 8))
+            w_u32(object + 0x370, 0);
+        else
+        {
+            sub_8006A76C(object);
+            material = r_u32(r_u32(object + 0x100) + 8);
+            animation = r_s16(material + 0x94);
+            if (animation >= 0)
+            {
+                level_sub_8003F454(object, animation, 1, 0);
+                level_sub_8003F8F0(object);
             }
-            w_u32(object + 0x370u, 0x80046DD4u);
+            w_u32(object + 0x370, 0x80046DD4);
         }
     }
-    data = r_u32(object + 0x388u);
-    allocation = moh_draft_missing_call(0x80016718u, 240u);
-    allocation = moh_draft_missing_call(0x8008CFE8u, allocation);
-    w_u32(data + 200u, allocation);
-    moh_draft_missing_call(0x8004770Cu, object);
+    data = r_u32(object + 0x388);
+    allocation = sub_80016718(0xF0);
+    allocation = level_sub_8008CFE8(allocation);
+    w_u32(data + 0xC8, allocation);
+    level_sub_8004770C(object);
     return object;
 }
 
@@ -1933,9 +2121,9 @@ uint32 level_sub_800754CC(sint32 id)
     record = r_u32(data + 20u);
     for (index = 0; index < count; ++index, record += 8u) {
         geometry = r_u32(record + 4u);
-        if (r_u32(geometry) == 0x8877B646u && (sint32)(sint16)r_u16(geometry + 52u) == id)
+        if (r_u32(geometry) == 0x8877B646u && r_s16(geometry + 52u) == id)
             return record;
     }
-    moh_draft_missing_call(0x80089B04u, 4u, 56u);
+    sub_80089B04(4u, 56u);
     return 0u;
 }

@@ -1,91 +1,34 @@
 #include "game_shell_signatures.h"
+#include "batch.h"
+#include <string.h>
 #include "game_level2p_signatures.h"
 #include "xport_trace.h"
 
-void shell_sub_8003D078(uint32 name, uint32 unused, uint32 size_out, uint32 reuse_buffer)
+uint32 shell_sub_8003D078(uint32 name, uint32 unused, uint32 size_out, uint32 reuse_buffer)
 {
     uint32 buffer = 0;
     FUNCTION_MARKER(0x8003D078, "SHELL.BIN");
     if ((uint8)reuse_buffer) buffer = r_u32(0x8007A228);
-    shell_sub_8003D0B4(name, size_out, buffer);
+    return shell_sub_8003D0B4(name, size_out, buffer);
 }
 
 uint32 shell_sub_8003D0B4(uint32 name, uint32 size_out, uint32 buffer)
 {
-    uint32 record[2], path_storage[64], status_storage[64], location_storage[2];
-    uint32 record_view, path, status_view, location, attempt = 0, length, rounded, sectors;
-    uint32 requested, result, read_status = 1;
+    uint32 result;
     FUNCTION_MARKER(0x8003D0B4, "SHELL.BIN");
-    /* TODO Local guest views require the existing fail-fast buffer adapter */
-    record_view = moh_draft_local_address(record, sizeof(record));
-    path = moh_draft_local_address(path_storage, sizeof(path_storage));
-    status_view = moh_draft_local_address(status_storage, sizeof(status_storage));
-    location = moh_draft_local_address(location_storage, sizeof(location_storage));
-    shell_sub_8003D2CC(path, name, 0);
-    for (;;)
-    {
-        result = sub_800374EC(record_view, path);
-        ++attempt;
-        if (result + 1u >= 2) break;
-        moh_draft_missing_call(0x80015B28, 0x80039D98u, path, attempt);
-        moh_draft_missing_call(0x80015B28, 0x80039DBCu, result);
-        sub_8001AD98();
-        sub_80016E38(0);
-        moh_draft_missing_call(0x80015DB8, 2u);
-        sub_800374EC(record_view, 0x80039DC8);
-    }
-    length = r_u32(record_view + 4);
-    rounded = length + 0x7FFu;
-    if ((sint32)rounded < 0) rounded = length + 0xFFEu;
-    sectors = (uint32)((sint32)rounded >> 11);
-    if (buffer)
-    {
-        requested = (sectors << 11) + 1u;
-        if (r_s32(0x8007A22C) < (sint32)requested || (sint32)requested < 2)
-        {
-            moh_draft_missing_call(0x80015B28, 0x80039DD8u);
-            buffer = 0;
-        }
-    }
-    else buffer = sub_80036BF0((sectors << 11) | 1u);
-    if (!buffer) shell_sub_80045328(0);
-    else
-    {
-        sub_8001ADD8(r_u32(record_view), location);
-        for (;;)
-        {
-            result = moh_draft_missing_call(0x80019220, location, sectors, buffer, 0x80u);
-            if ((sint32)result <= 0)
-            {
-                sub_8001AD98();
-                sub_80016E38(0);
-                moh_draft_missing_call(0x80015DB8, 0u);
-                moh_draft_missing_call(0x80015DB8, 0u);
-                moh_draft_missing_call(0x80015DB8, 0u);
-                moh_draft_missing_call(0x80015B28, 0x80039D98u, path, 0u);
-                moh_draft_missing_call(0x80015B28, 0x80039DBCu, read_status);
-                continue;
-            }
-            do
-            {
-                read_status = moh_draft_missing_call(0x800195D0, status_view);
-            } while ((sint32)read_status > 0);
-            if (!read_status) break;
-        }
-    }
-    /* TODO Original clears byte zero and reports zero size even after a successful read */
-    if (buffer) w_u8(buffer, 0);
+    result = native_load_shell_resource(name, buffer);
+    if (!result) shell_sub_80045328(0);
     if (size_out) w_u32(size_out, 0);
-    return buffer;
+    return result;
 }
 
 uint32 shell_sub_8003D2CC(uint32 output, uint32 name, uint32 device_prefix)
 {
     uint32 cursor, character;
     FUNCTION_MARKER(0x8003D2CC, "SHELL.BIN");
-    moh_draft_missing_call(0x8001AD48, output, 0x80039E00u);
-    if (device_prefix) moh_draft_missing_call(0x8001ABC8, output, 0x80039E04u);
-    if (r_u8(name) != 0x5C) moh_draft_missing_call(0x8001ABC8, output, 0x80039E0Cu);
+    draft_missing_call(0x8001AD48, output, 0x80039E00u);
+    if (device_prefix) draft_missing_call(0x8001ABC8, output, 0x80039E04u);
+    if (r_u8(name) != 0x5C) draft_missing_call(0x8001ABC8, output, 0x80039E0Cu);
     cursor = output + sub_8001AC88(output);
     character = r_u8(name);
     while (character)
@@ -96,7 +39,7 @@ uint32 shell_sub_8003D2CC(uint32 output, uint32 name, uint32 device_prefix)
         ++cursor;
     }
     w_u8(cursor, 0);
-    moh_draft_missing_call(0x8001ABC8, output, 0x80039E10u);
+    draft_missing_call(0x8001ABC8, output, 0x80039E10u);
     return output;
 }
 
@@ -221,42 +164,11 @@ void shell_sub_800448BC(uint32 screen)
     shell_sub_8004E1B8(r_u32(screen + 0x50), 0);
 }
 
-uint32 shell_sub_8004558C(void)
-{
-    uint32 command, result, status;
-    FUNCTION_MARKER(0x8004558C, "SHELL.BIN");
-    /* TODO The existing local buffer adapter must expose writable output words */
-    status = shell_sub_80077C30(1, moh_draft_local_address(&command, sizeof(command)),
-        moh_draft_local_address(&result, sizeof(result)));
-    if (status) w_u8(0x8007B658, 1);
-    return status;
-}
 
-uint32 shell_sub_80077C30(uint32 poll, uint32 command_out, uint32 result_out)
-{
-    uint32 command, result;
-    FUNCTION_MARKER(0x80077C30, "SHELL.BIN");
-    command = r_u32(0x8008F868);
-    if (!command && !r_u32(0x8008F870)) return (uint32)-1;
-    command = r_u32(0x8008F868);
-    result = r_u32(0x8008F86C);
-    if (!poll)
-    {
-        while (!r_u32(0x8008F870)) { }
-    }
-    else if (!r_u32(0x8008F870))
-    {
-        if (result_out) w_u32(result_out, result);
-        if (command_out) w_u32(command_out, command);
-        return 0;
-    }
-    if (result_out) w_u32(result_out, r_u32(0x8008F85C));
-    if (command_out) w_u32(command_out, r_u32(0x8008F858));
-    w_u32(0x8008F870, 0);
-    return 1;
-}
 
-void shell_sub_80040DB0(uint32 screen, uint32 selection)
+
+
+void shell_sub_80040DB0(uint32 screen, sint32 selection)
 {
     uint32 list, element = 0;
     FUNCTION_MARKER(0x80040DB0, "SHELL.BIN");
@@ -267,10 +179,9 @@ void shell_sub_80040DB0(uint32 screen, uint32 selection)
             if (r_s16(element + 0x32) == 0x309) w_u8(element + 0x39, 1);
         return;
     }
-    if (list && (sint32)selection >= 0 && (sint32)selection <= (sint32)(r_u32(list + 0x80) - 1u))
+    if (list && selection >= 0 && selection <= (sint32)(r_u32(list + 0x80) - 1u))
         for (element = r_u32(list + 0x78); element; element = r_u32(element + 0xD0))
-            if (r_u32(element + 0xD8) == selection) break;
-    /* TODO The original writes guest address 0x39 when no matching element exists */
+            if (r_s32(element + 0xD8) == selection) break;
     w_u8(element + 0x39, 0);
 }
 
@@ -300,140 +211,19 @@ void shell_sub_800437A4(uint32 screen)
     w_u32(0x8007A258, r_u32(r_u32(element + 0x74) + 0xD8) != 0);
 }
 
-void shell_sub_800454D0(void)
-{
-    uint32 index = 0, entry = 0x8007A608;
-    FUNCTION_MARKER(0x800454D0, "SHELL.BIN");
-    if (r_s32(0x8007A5FC) > 0)
-    {
-        do
-        {
-            shell_sub_80045328(r_u32(entry));
-            ++index;
-            w_u32(entry, 0);
-            entry += 4;
-        } while ((sint32)index < r_s32(0x8007A5FC));
-    }
-    shell_sub_80045328(r_u32(0x8007B654));
-    w_u32(0x8007B654, 0);
-    moh_draft_missing_call(0x800158AC, 0x8007A3A0u, 0u, 0x12B8u);
-    moh_draft_missing_call(0x800158AC, 0x8007B668u, 0u, 7u);
-    w_u8(0x8007B658, 0);
-    w_u8(0x8007B664, 0);
-}
 
-uint32 shell_sub_80045F10(uint32 status)
-{
-    FUNCTION_MARKER(0x80045F10, "SHELL.BIN");
-    switch (status)
-    {
-    case 0: return 0;
-    case 1: return (uint32)-6;
-    case 2: return (uint32)-5;
-    case 3: return 2;
-    case 4: return (uint32)-14;
-    case 5: return (uint32)-8;
-    case 6: return (uint32)-13;
-    case 7: return (uint32)-16;
-    default: return (uint32)-2;
-    }
-}
 
-void shell_sub_800462CC(uint32 text, uint32 encoded)
-{
-    uint32 index = 0, character;
-    FUNCTION_MARKER(0x800462CC, "SHELL.BIN");
-    moh_draft_missing_call(0x8001E3FC, encoded, 0x40u);
-    if (!r_u8(text)) return;
-    do
-    {
-        character = r_u8(text + (index & 0xFFFF));
-        ++index;
-        character = shell_sub_800464A0(character);
-        w_u8(encoded, (uint8)(character >> 8));
-        w_u8(encoded + 1, (uint8)character);
-        encoded += 2;
-    } while (r_u8(text + (index & 0xFFFF)));
-}
 
-void shell_sub_80046358(uint32 encoded, uint32 text)
-{
-    uint32 offset, character;
-    FUNCTION_MARKER(0x80046358, "SHELL.BIN");
-    if (shell_sub_800465A8(encoded))
-    {
-        uint32 size = sub_8001AC88(encoded) + 1u;
-        moh_draft_missing_call(0x800154EC, text, encoded, size);
-        return;
-    }
-    for (offset = 0; offset < 0x40; offset += 2)
-    {
-        character = r_u8(encoded + offset);
-        if (character)
-        {
-            character = (character << 8) | r_u8(encoded + offset + 1);
-            w_u8(text, (uint8)shell_sub_800463F8(character));
-        }
-        else w_u8(text, 0);
-        ++text;
-    }
-}
 
-uint32 shell_sub_800463F8(uint32 character)
-{
-    uint32 index, low = character & 255;
-    FUNCTION_MARKER(0x800463F8, "SHELL.BIN");
-    character &= 0xFFFF;
-    if ((character >> 8) != 0x81) return low - (low >= 0x81 ? 0x20u : 0x1Fu);
-    for (index = 0; index < 32; ++index)
-    {
-        if (r_u16(0x8007A2A4 + index * 2) != character) continue;
-        if (index < 16) return index + 0x20;
-        if (index < 23) return index + 0x2A;
-        if (index < 29) return index + 0x44;
-        return index + 0x5E;
-    }
-    return 0;
-}
 
-uint32 shell_sub_800464A0(uint32 character)
-{
-    uint32 table = 0, group = 0, first, origin;
-    FUNCTION_MARKER(0x800464A0, "SHELL.BIN");
-    if ((uint8)(character - 0x20) < 16) group = 1;
-    else if ((uint8)(character - 0x30) < 10) { }
-    else if ((uint8)(character - 0x3A) < 7) group = 11;
-    else if ((uint8)(character - 0x41) < 26) table = 1;
-    else if ((uint8)(character - 0x5B) < 6) group = 37;
-    else if ((uint8)(character - 0x61) < 26) table = 2;
-    else if ((uint8)(character - 0x7B) < 4) group = 63;
-    else return 0;
-    character &= 255;
-    if (group) return r_u16(0x8007A2A4 + (character - (group + 31)) * 2);
-    first = r_u16(0x8007A298 + table * 4);
-    origin = r_u16(0x8007A29A + table * 4);
-    return first + character - origin;
-}
 
-uint32 shell_sub_800465A8(uint32 text)
-{
-    uint32 length, end, character, count = 0;
-    FUNCTION_MARKER(0x800465A8, "SHELL.BIN");
-    length = sub_8001AC88(text);
-    if ((sint32)length > 64) length = 64;
-    end = text + length;
-    while (text < end)
-    {
-        character = r_u8(text);
-        if (!(r_u8(0x8002F29D + character) & 0x97)) return 0;
-        if (character - 0x41u < 26 || character - 0x61u < 26 || character - 0x30u < 10)
-            ++count;
-        character = r_u8(text);
-        if (character == 0x82 || character == 0x60) --count;
-        ++text;
-    }
-    return (sint32)count >= 4;
-}
+
+
+
+
+
+
+
 
 void shell_sub_80048830(uint32 unused, uint32 bit)
 {
@@ -529,10 +319,10 @@ uint32 level2p_sub_80049E24(void)
     return 0;
 }
 
-uint32 level2p_sub_8005A974(uint32 index, uint32 object)
+uint32 sub_8005A974(uint32 index, uint32 owner)
 {
     FUNCTION_MARKER(0x8005A974, "LEVEL2P.BIN");
-    return object + (index << 2) + 0x4C;
+    return owner + (index << 2) + 0x4C;
 }
 
 void level2p_sub_8005C828(void)
@@ -551,12 +341,12 @@ void level2p_sub_8005CBA8(void)
     w_u32(0x800968D4, 120);
 }
 
-void level2p_sub_8005D788(void)
+void sub_8005D788(void)
 {
     FUNCTION_MARKER(0x8005D788, "LEVEL2P.BIN");
 }
 
-static void moh_level2p_property_result(uint32 object, uint32 property, uint32 extended)
+static void level2p_property_result(uint32 object, uint32 property, uint32 extended)
 {
     uint32 offset, width = 2, shift = 0, mask = ~0u, type = 10, result;
     if (!extended && property > 0x12) return;
@@ -592,16 +382,74 @@ static void moh_level2p_property_result(uint32 object, uint32 property, uint32 e
     else w_u32(result + 4, (r_u32(object + offset) >> shift) & mask);
 }
 
-void level2p_sub_8005F9D4(uint32 object, uint32 property)
+void sub_8005F9D4(uint32 object, uint32 property)
 {
+    uint32 offset, slot, value;
     FUNCTION_MARKER(0x8005F9D4, "LEVEL2P.BIN");
-    moh_level2p_property_result(object, property, 0);
+    switch (property) {
+    case 0: offset = 0x28; break;
+    case 1: offset = 0x2A; break;
+    case 2: offset = 0x2C; break;
+    case 3: offset = 0x2E; break;
+    case 4: offset = 0x32; break;
+    case 5: offset = 0x34; break;
+    case 13: case 14: case 15: case 16: case 17:
+        offset = 0;
+        break;
+    case 18: offset = 0x36; break;
+    default: return;
+    }
+    slot = 0x800ABAF8 + r_u32(0x80099388) * 8;
+    w_u32(slot, property == 13 ? 11 : 10);
+    if (property == 13)
+        value = r_u32(object + 0x54);
+    else if (property == 14)
+        value = r_u8(object + 0x30) & 1;
+    else if (property >= 15 && property <= 17)
+        value = (r_u32(object + 0x30) >> (property - 14)) & 1;
+    else
+        value = (uint32)(sint32)r_s16(object + offset);
+    w_u32(slot + 4, value);
 }
 
-void level2p_sub_8005FC2C(uint32 object, uint32 property)
+void sub_8005FC2C(uint32 object, uint32 property)
 {
+    uint32 offset, width = 2, shift = 0, mask = 0xFFFFFFFF, type = 10;
+    uint32 slot, value;
     FUNCTION_MARKER(0x8005FC2C, "LEVEL2P.BIN");
-    moh_level2p_property_result(object, property, 1);
+    switch (property) {
+    case 0: offset = 0x28; break;
+    case 1: offset = 0x2A; break;
+    case 2: offset = 0x2C; break;
+    case 3: offset = 0x2E; break;
+    case 4: offset = 0x32; break;
+    case 5: offset = 0x34; break;
+    case 0xD: offset = 0x54; width = 4; type = 11; break;
+    case 0xE: offset = 0x30; width = 1; mask = 1; break;
+    case 0xF: offset = 0x30; width = 4; shift = 1; mask = 1; break;
+    case 0x10: offset = 0x30; width = 4; shift = 2; mask = 1; break;
+    case 0x11: offset = 0x30; width = 4; shift = 3; mask = 1; break;
+    case 0x12: offset = 0x36; break;
+    case 0x13: offset = 0x58; width = 1; mask = 1; break;
+    case 0x14: offset = 0x5E; break;
+    case 0x15: offset = 0x59; width = 1; break;
+    case 0x17: offset = 0x64; width = 4; type = 11; break;
+    case 0x18: offset = 0x5A; width = 1; break;
+    case 0x19: offset = 0x5B; width = 1; break;
+    case 0x1A: offset = 0x5C; width = 1; break;
+    case 0x1B: offset = 0x68; width = 4; type = 11; break;
+    case 0x1C: offset = 0x5D; width = 1; break;
+    default: return;
+    }
+    slot = 0x800ABAF8 + r_u32(0x80099388) * 8;
+    w_u32(slot, type);
+    if (width == 1)
+        value = (r_u8(object + offset) >> shift) & mask;
+    else if (width == 2)
+        value = (uint32)(sint32)r_s16(object + offset);
+    else
+        value = (r_u32(object + offset) >> shift) & mask;
+    w_u32(slot + 4, value);
 }
 
 void level2p_sub_80066C08(void)
@@ -629,10 +477,11 @@ uint32 level2p_sub_80068974(uint32 value)
 uint32 level2p_sub_80068A40(uint32 unused, uint32 low, uint32 high)
 {
     FUNCTION_MARKER(0x80068A40, "LEVEL2P.BIN");
+
     return (high << 16) | (low & 0xFFFF);
 }
 
-uint32 level2p_sub_80068A50(uint32 object)
+uint32 sub_80068A50(uint32 object)
 {
     FUNCTION_MARKER(0x80068A50, "LEVEL2P.BIN");
     return r_u16(object);
@@ -708,12 +557,12 @@ uint32 level2p_sub_8008AFF4(uint32 object)
     return object;
 }
 
-void level2p_sub_8008BCC4(void)
+void sub_8008BCC4(void)
 {
     FUNCTION_MARKER(0x8008BCC4, "LEVEL2P.BIN");
 }
 
-void level2p_sub_8008BCCC(void)
+void sub_8008BCCC(void)
 {
     FUNCTION_MARKER(0x8008BCCC, "LEVEL2P.BIN");
 }
@@ -723,12 +572,12 @@ void level2p_sub_8008BCD4(void)
     FUNCTION_MARKER(0x8008BCD4, "LEVEL2P.BIN");
 }
 
-static void moh_level2p_property_variant(uint32 object, uint32 property, uint32 layout)
+static void level2p_property_variant(uint32 object, uint32 property, uint32 layout)
 {
     uint32 offset, width = 1, type = 10, mask = ~0u, result;
     if (property <= 0x12 || (layout == 6 && property <= 0x1C))
     {
-        moh_level2p_property_result(object, property, layout == 6);
+        level2p_property_result(object, property, layout == 6);
         return;
     }
     if (layout == 3)
@@ -791,31 +640,172 @@ static void moh_level2p_property_variant(uint32 object, uint32 property, uint32 
     else w_u32(result + 4, r_u32(object + offset));
 }
 
-void level2p_sub_80060010(uint32 object, uint32 property)
+void sub_80060010(uint32 object, uint32 property)
 {
+    uint32 offset, width = 2, shift = 0, mask = 0xFFFFFFFF, type = 10;
+    uint32 slot, value;
     FUNCTION_MARKER(0x80060010, "LEVEL2P.BIN");
-    moh_level2p_property_variant(object, property, 3);
+    switch (property) {
+    case 0: offset = 0x28; break;
+    case 1: offset = 0x2A; break;
+    case 2: offset = 0x2C; break;
+    case 3: offset = 0x2E; break;
+    case 4: offset = 0x32; break;
+    case 5: offset = 0x34; break;
+    case 0xD: offset = 0x54; width = 4; type = 11; break;
+    case 0xE: offset = 0x30; width = 1; mask = 1; break;
+    case 0xF: offset = 0x30; width = 4; shift = 1; mask = 1; break;
+    case 0x10: offset = 0x30; width = 4; shift = 2; mask = 1; break;
+    case 0x11: offset = 0x30; width = 4; shift = 3; mask = 1; break;
+    case 0x12: offset = 0x36; break;
+    case 0x13: offset = 0x58; width = 1; mask = 1; break;
+    case 0x14: offset = 0x68; break;
+    case 0x15: offset = 0x59; width = 1; break;
+    case 0x17: offset = 0x78; width = 4; type = 11; break;
+    case 0x18: offset = 0x5F; width = 1; break;
+    case 0x19: offset = 0x60; width = 1; break;
+    case 0x1A: offset = 0x61; width = 1; break;
+    case 0x1B: offset = 0x7C; width = 4; type = 11; break;
+    case 0x1C: offset = 0x62; width = 1; break;
+    case 0x1D: offset = 0x5A; width = 1; break;
+    case 0x1E: offset = 0x63; width = 1; break;
+    case 0x1F: offset = 0x5B; width = 1; break;
+    case 0x20: offset = 0x64; width = 1; break;
+    case 0x21: offset = 0x5C; width = 1; break;
+    case 0x22: offset = 0x6A; break;
+    case 0x23: offset = 0x65; width = 1; break;
+    case 0x24: offset = 0x66; width = 1; break;
+    case 0x25: offset = 0x5D; width = 1; break;
+    case 0x26: offset = 0x6C; break;
+    case 0x27: offset = 0x6E; break;
+    case 0x28: offset = 0x5E; width = 1; break;
+    case 0x29: offset = 0x70; break;
+    default: return;
+    }
+    slot = 0x800ABAF8 + r_u32(0x80099388) * 8;
+    w_u32(slot, type);
+    if (width == 1)
+        value = (r_u8(object + offset) >> shift) & mask;
+    else if (width == 2)
+        value = (uint32)(sint32)r_s16(object + offset);
+    else
+        value = (r_u32(object + offset) >> shift) & mask;
+    w_u32(slot + 4, value);
 }
 
-void level2p_sub_80060630(uint32 object, uint32 property)
+void sub_80060630(uint32 object, uint32 property)
 {
+    uint32 offset, width = 2, shift = 0, mask = 0xFFFFFFFF, type = 10;
+    uint32 slot, value;
     FUNCTION_MARKER(0x80060630, "LEVEL2P.BIN");
-    moh_level2p_property_variant(object, property, 4);
+    switch (property) {
+    case 0: offset = 0x28; break;
+    case 1: offset = 0x2A; break;
+    case 2: offset = 0x2C; break;
+    case 3: offset = 0x2E; break;
+    case 4: offset = 0x32; break;
+    case 5: offset = 0x34; break;
+    case 0xD: offset = 0x54; width = 4; type = 11; break;
+    case 0xE: offset = 0x30; width = 1; mask = 1; break;
+    case 0xF: offset = 0x30; width = 4; shift = 1; mask = 1; break;
+    case 0x10: offset = 0x30; width = 4; shift = 2; mask = 1; break;
+    case 0x11: offset = 0x30; width = 4; shift = 3; mask = 1; break;
+    case 0x12: offset = 0x36; break;
+    case 0x13: offset = 0x58; width = 1; mask = 1; break;
+    case 0x14: offset = 0x5E; break;
+    case 0x15: offset = 0x59; width = 1; break;
+    case 0x16: offset = 0x60; width = 4; type = 11; break;
+    case 0x17: offset = 0x64; width = 4; type = 11; break;
+    case 0x18: offset = 0x5A; width = 1; break;
+    case 0x19: offset = 0x5B; width = 1; break;
+    case 0x1A: offset = 0x5C; width = 1; break;
+    default: return;
+    }
+    slot = 0x800ABAF8 + r_u32(0x80099388) * 8;
+    w_u32(slot, type);
+    if (width == 1)
+        value = (r_u8(object + offset) >> shift) & mask;
+    else if (width == 2)
+        value = (uint32)(sint32)r_s16(object + offset);
+    else
+        value = (r_u32(object + offset) >> shift) & mask;
+    w_u32(slot + 4, value);
 }
 
-void level2p_sub_800609E8(uint32 object, uint32 property)
+void sub_800609E8(uint32 object, uint32 property)
 {
+    uint32 offset, width = 2, shift = 0, mask = 0xFFFFFFFF, type = 10;
+    uint32 slot, value;
     FUNCTION_MARKER(0x800609E8, "LEVEL2P.BIN");
-    moh_level2p_property_variant(object, property, 5);
+    switch (property) {
+    case 0: offset = 0x28; break;
+    case 1: offset = 0x2A; break;
+    case 2: offset = 0x2C; break;
+    case 3: offset = 0x2E; break;
+    case 4: offset = 0x32; break;
+    case 5: offset = 0x34; break;
+    case 0xD: offset = 0x54; width = 4; type = 11; break;
+    case 0xE: offset = 0x30; width = 1; mask = 1; break;
+    case 0xF: offset = 0x30; width = 4; shift = 1; mask = 1; break;
+    case 0x10: offset = 0x30; width = 4; shift = 2; mask = 1; break;
+    case 0x11: offset = 0x30; width = 4; shift = 3; mask = 1; break;
+    case 0x12: offset = 0x36; break;
+    case 0x13: offset = 0x58; width = 4; type = 11; break;
+    default: return;
+    }
+    slot = 0x800ABAF8 + r_u32(0x80099388) * 8;
+    w_u32(slot, type);
+    if (width == 1)
+        value = (r_u8(object + offset) >> shift) & mask;
+    else if (width == 2)
+        value = (uint32)(sint32)r_s16(object + offset);
+    else
+        value = (r_u32(object + offset) >> shift) & mask;
+    w_u32(slot + 4, value);
 }
 
-void level2p_sub_80060C6C(uint32 object, uint32 property)
+void sub_80060C6C(uint32 object, uint32 property)
 {
+    uint32 offset, width = 2, shift = 0, mask = 0xFFFFFFFF, type = 10;
+    uint32 slot, value;
     FUNCTION_MARKER(0x80060C6C, "LEVEL2P.BIN");
-    moh_level2p_property_variant(object, property, 6);
+    switch (property) {
+    case 0: offset = 0x28; break;
+    case 1: offset = 0x2A; break;
+    case 2: offset = 0x2C; break;
+    case 3: offset = 0x2E; break;
+    case 4: offset = 0x32; break;
+    case 5: offset = 0x34; break;
+    case 0xD: offset = 0x54; width = 4; type = 11; break;
+    case 0xE: offset = 0x30; width = 1; mask = 1; break;
+    case 0xF: offset = 0x30; width = 4; shift = 1; mask = 1; break;
+    case 0x10: offset = 0x30; width = 4; shift = 2; mask = 1; break;
+    case 0x11: offset = 0x30; width = 4; shift = 3; mask = 1; break;
+    case 0x12: offset = 0x36; break;
+    case 0x13: offset = 0x58; width = 1; mask = 1; break;
+    case 0x14: offset = 0x5E; break;
+    case 0x15: offset = 0x59; width = 1; break;
+    case 0x17: offset = 0x64; width = 4; type = 11; break;
+    case 0x18: offset = 0x5A; width = 1; break;
+    case 0x19: offset = 0x5B; width = 1; break;
+    case 0x1A: offset = 0x5C; width = 1; break;
+    case 0x1B: offset = 0x68; width = 4; type = 11; break;
+    case 0x1C: offset = 0x5D; width = 1; break;
+    case 0x1D: offset = 0x6C; width = 4; type = 11; break;
+    default: return;
+    }
+    slot = 0x800ABAF8 + r_u32(0x80099388) * 8;
+    w_u32(slot, type);
+    if (width == 1)
+        value = (r_u8(object + offset) >> shift) & mask;
+    else if (width == 2)
+        value = (uint32)(sint32)r_s16(object + offset);
+    else
+        value = (r_u32(object + offset) >> shift) & mask;
+    w_u32(slot + 4, value);
 }
 
-void level2p_sub_8006107C(uint32 owner, uint32 instance, uint32 property)
+void sub_8006107C(uint32 owner, uint32 instance, uint32 property)
 {
     uint32 object;
     FUNCTION_MARKER(0x8006107C, "LEVEL2P.BIN");
@@ -827,16 +817,16 @@ void level2p_sub_8006107C(uint32 owner, uint32 instance, uint32 property)
     }
     switch (r_u32(object + 0xC))
     {
-    case 1: level2p_sub_8005F9D4(object, property); break;
-    case 2: level2p_sub_8005FC2C(object, property); break;
-    case 3: level2p_sub_80060010(object, property); break;
-    case 4: level2p_sub_80060630(object, property); break;
-    case 5: level2p_sub_800609E8(object, property); break;
-    case 6: level2p_sub_80060C6C(object, property); break;
+    case 1: sub_8005F9D4(object, property); break;
+    case 2: sub_8005FC2C(object, property); break;
+    case 3: sub_80060010(object, property); break;
+    case 4: sub_80060630(object, property); break;
+    case 5: sub_800609E8(object, property); break;
+    case 6: sub_80060C6C(object, property); break;
     }
 }
 
-uint32 level2p_sub_8005309C(uint32 owner, uint32 instance, uint32 category)
+uint32 sub_8005309C(uint32 owner, uint32 instance, uint32 category)
 {
     uint32 list, end, value;
     FUNCTION_MARKER(0x8005309C, "LEVEL2P.BIN");
@@ -855,7 +845,7 @@ uint32 level2p_sub_8005309C(uint32 owner, uint32 instance, uint32 category)
     return 0;
 }
 
-uint32 level2p_sub_8005311C(uint32 left_owner, uint32 left_instance, uint32 right_owner, uint32 right_instance, uint32 category)
+uint32 sub_8005311C(uint32 left_owner, uint32 left_instance, uint32 right_owner, uint32 right_instance, uint32 category)
 {
     uint32 left_object = 0, right_object = 0, left, right, left_count, right_count;
     uint32 left_end, right_end, left_value, right_value;
@@ -899,19 +889,20 @@ void level2p_sub_8005F984(void)
     w_u32(0x80098B8C, r_u32(0x80098B8C) | 0x40);
 }
 
-void level2p_sub_8005F9A0(uint32 format, ...)
+void sub_8005F9A0(uint32 format, ...)
 {
     FUNCTION_MARKER(0x8005F9A0, "LEVEL2P.BIN");
-    /* Original body only stores unused argument home words */
+    /* original only spills unused argument homes, omitted under native ABI */
+
 }
 
-uint32 level2p_sub_8005F9B8(uint32 object)
+uint32 sub_8005F9B8(uint32 object)
 {
     FUNCTION_MARKER(0x8005F9B8, "LEVEL2P.BIN");
     return object ? r_u32(object + 0xC) & 0x80000u : 1u;
 }
 
-uint32 level2p_sub_80061148(uint32 owner, uint32 instance, uint32 offset)
+uint32 sub_80061148(uint32 owner, uint32 instance, uint32 offset)
 {
     FUNCTION_MARKER(0x80061148, "LEVEL2P.BIN");
     if (instance) owner = r_u32(instance + 4);
@@ -919,12 +910,12 @@ uint32 level2p_sub_80061148(uint32 owner, uint32 instance, uint32 offset)
     return owner + 0x20 + offset;
 }
 
-uint32 level2p_sub_80061174(uint32 owner, uint32 instance)
+uint32 sub_80061174(uint32 owner, uint32 instance)
 {
     uint32 object, type;
     FUNCTION_MARKER(0x80061174, "LEVEL2P.BIN");
     if (instance) return r_u32(r_u32(instance + 4) + 0x54);
-    if (!owner || level2p_sub_80068A64(owner)) return ~0u;
+    if (!owner || sub_80068A64(owner)) return ~0u;
     object = r_u32(r_u32(owner + 0x1C) + 4);
     type = r_u32(object + 0xC);
     if (type == 3) return r_u32(object + 0x78);
@@ -932,20 +923,20 @@ uint32 level2p_sub_80061174(uint32 owner, uint32 instance)
     return ~0u;
 }
 
-void level2p_sub_8006123C(uint32 flags, uint32 object)
+void sub_8006123C(uint32 flags, uint32 object)
 {
     FUNCTION_MARKER(0x8006123C, "LEVEL2P.BIN");
     w_u32(object + 0x40, r_u32(object + 0x40) | flags);
 }
 
-uint32 level2p_sub_80061250(void)
+uint32 sub_80061250(void)
 {
     FUNCTION_MARKER(0x80061250, "LEVEL2P.BIN");
     w_u32(0x8009938C, r_u32(r_u32(0x80098FB0) + 0x59C));
-    if (!level2p_sub_800618D4()) return 0;
+    if (!sub_800618D4()) return 0;
     w_u32(0x8009939C, 0);
     w_u32(0x80099398, 0);
-    moh_draft_missing_call(0x800158AC, 0x800993A0u, 0u, 0x58u);
+    memset(psx_addr(0x800993A0u, 0x58u), 0, 0x58u);
     w_u32(0x800993A0, 0x80064658);
     w_u32(0x800993A4, 0x80064858);
     w_u32(0x800993A8, 0x80064A34);
@@ -972,22 +963,22 @@ uint32 level2p_sub_80061250(void)
     return 1;
 }
 
-void level2p_sub_800613D4(void)
+void sub_800613D4(void)
 {
     FUNCTION_MARKER(0x800613D4, "LEVEL2P.BIN");
     if (r_u32(0x8009938C)) w_u32(0x8009938C, 0);
-    level2p_sub_800619A0();
+    sub_800619A0();
     w_u32(0x8009939C, 0);
     w_u32(0x80099398, 0);
 }
 
-uint32 level2p_sub_80061410(uint32 event, uint32 owner, uint32 instance, uint32 payload)
+uint32 sub_80061410(uint32 event, uint32 owner, uint32 instance, uint32 payload)
 {
     FUNCTION_MARKER(0x80061410, "LEVEL2P.BIN");
-    return level2p_sub_80061FE4(event, owner, instance, payload, 0);
+    return sub_80061FE4(event, owner, instance, payload, 0);
 }
 
-uint32 level2p_sub_80061430(void)
+uint32 sub_80061430(void)
 {
     uint32 tail, head, count;
     FUNCTION_MARKER(0x80061430, "LEVEL2P.BIN");
@@ -998,7 +989,7 @@ uint32 level2p_sub_80061430(void)
     return count;
 }
 
-uint32 level2p_sub_8006145C(void)
+uint32 sub_8006145C(void)
 {
     uint32 head, tail, next;
     FUNCTION_MARKER(0x8006145C, "LEVEL2P.BIN");
@@ -1006,7 +997,7 @@ uint32 level2p_sub_8006145C(void)
     tail = r_u32(0x8009939C);
     if (head != tail)
     {
-        if (level2p_sub_800652C8(0x800B4CF8 + (head << 5)))
+        if (sub_800652C8(0x800B4CF8 + (head << 5)))
             level2p_sub_80062424(0x800B4CF8 + (r_u32(0x80099398) << 5));
         next = r_u32(0x80099398) + 1u;
         w_u32(0x80099398, (sint32)next < 128 ? next : 0);
@@ -1016,18 +1007,18 @@ uint32 level2p_sub_8006145C(void)
     return head == tail;
 }
 
-uint32 level2p_sub_800614FC(void)
+uint32 sub_800614FC(void)
 {
     uint32 count, processed = 0, next, head, tail;
     FUNCTION_MARKER(0x800614FC, "LEVEL2P.BIN");
-    count = level2p_sub_80061430();
+    count = sub_80061430();
     if ((sint32)count > 0)
     {
         do
         {
             ++processed;
-            level2p_sub_8005F9A0(0x8003C780, processed, count);
-            if (level2p_sub_800652C8(0x800B4CF8 + (r_u32(0x80099398) << 5)))
+            sub_8005F9A0(0x8003C780, processed, count);
+            if (sub_800652C8(0x800B4CF8 + (r_u32(0x80099398) << 5)))
                 level2p_sub_80062424(0x800B4CF8 + (r_u32(0x80099398) << 5));
             next = r_u32(0x80099398) + 1u;
             w_u32(0x80099398, (sint32)next < 128 ? next : 0);
@@ -1038,105 +1029,82 @@ uint32 level2p_sub_800614FC(void)
     return head == tail;
 }
 
-void level2p_sub_800615E4(uint32 owner, uint32 instance, uint32 event)
+void sub_800615E4(uint32 owner, uint32 instance, uint32 event)
 {
-    uint32 handler_id, data, handlers, index = 0, record, message, storage[8];
-    FUNCTION_MARKER(0x800615E4, "LEVEL2P.BIN");
-    if (!owner && !instance)
-    {
-        moh_draft_missing_call(0x80015B28, 0x8003C7ACu);
-        return;
-    }
-    handler_id = level2p_sub_80061174(owner, instance);
-    if (handler_id == ~0u) return;
-    data = r_u32(0x8009938C);
-    handlers = data + r_u32(data + (handler_id << 2) + 8);
-    while (index < r_u32(handlers))
-    {
-        record = level2p_sub_8006460C(index, handlers);
-        ++index;
-        if (r_u16(record) != event) continue;
-        /* TODO Original leaves the last two message words uninitialized */
-        message = moh_draft_local_address(storage, sizeof(storage));
-        w_u32(message, handlers + r_u16(record + 2));
-        level2p_sub_80068A04(message + 4, owner);
-        w_u32(message + 0x10, instance);
-        level2p_sub_80068A04(message + 8, 0);
-        w_u32(message + 0x14, 0);
-        level2p_sub_80068A04(message + 0xC, 0);
-        level2p_sub_80062424(message);
-        return;
-    }
+    FUNCTION_MARKER(0x800615E4u, "LEVEL2P.BIN");
+    message_send_direct_native(owner, instance, event, 1);
 }
 
-void level2p_sub_80061700(uint32 owner, uint32 instance)
+void sub_80061700(uint32 owner, uint32 instance)
 {
     FUNCTION_MARKER(0x80061700, "LEVEL2P.BIN");
-    if (!owner && !instance) moh_draft_missing_call(0x80015B28, 0x8003C7E8u);
+    if (!owner && !instance) printf("Msg_Initialize: pObj and pTrig al NULL - Initialize failed!\n");
     else level2p_sub_800615E4(owner, instance, 0);
 }
 
-void level2p_sub_80061740(uint32 owner, uint32 instance)
+uint32 level2p_message_owner_matches(uint32 handle, uint32 owner)
 {
-    uint32 data, count = 0, index, offset = 0, current, previous, removed, matches, next;
+    uint32 reference, object = 0;
+    if (sub_80068A64(handle)) return owner == 0;
+    reference = r_u32(handle);
+    if (reference) object = r_u32(0x80099460 + (reference & 0xFFFF) * 4);
+    return owner == object;
+}
+
+void sub_80061740(uint32 owner, uint32 instance)
+{
+    uint32 data, count = 0, index, offset = 0, node, previous, next, heads, matched;
     FUNCTION_MARKER(0x80061740, "LEVEL2P.BIN");
     data = r_u32(owner + 0x1C);
     if (data && r_u32(r_u32(data + 4) + 0xC)) level2p_sub_800615E4(owner, 0, 0x1A);
     data = r_u32(0x8009938C);
     if (data) count = r_u32(data);
-    for (index = 0; index < count; ++index, offset += 4)
-    {
+    for (index = 0; index < count; ++index, offset += 4) {
         previous = 0;
-        current = r_u32(r_u32(0x80099390) + offset);
-        while (current)
-        {
-            matches = 0;
-            if (owner)
-            {
-                /* TODO Owner addressability uses the permitted missing local adapter */
-                matches = level2p_sub_80068988(current, moh_draft_local_address(&owner, sizeof(owner)));
-                if (!matches)
-                    matches = level2p_sub_80068988(current + 0xC, moh_draft_local_address(&owner, sizeof(owner)));
+        heads = r_u32(0x80099390);
+        node = r_u32(heads + offset);
+        while (node) {
+            matched = 0;
+            if (owner) {
+                matched = level2p_message_owner_matches(node, owner);
+                if (!matched) matched = level2p_message_owner_matches(node + 0xC, owner);
             }
-            if (!matches && instance)
-            {
-                matches = instance == r_u32(current + 4);
-                if (!matches) matches = instance == r_u32(current + 0x10);
+            if (!matched && instance) {
+                matched = instance == r_u32(node + 4);
+                if (!matched) matched = instance == r_u32(node + 0x10);
             }
-            if (matches)
-            {
-                if (!previous)
-                {
-                    data = r_u32(0x80099390);
-                    next = r_u32(current + 0x20);
-                    w_u32(data + offset, next);
+            if (matched) {
+                if (!previous) {
+                    heads = r_u32(0x80099390);
+                    next = r_u32(node + 0x20);
+                    w_u32(heads + offset, next);
+                } else {
+                    next = r_u32(node + 0x20);
+                    w_u32(previous + 0x20, next);
                 }
-                else w_u32(previous + 0x20, r_u32(current + 0x20));
-                removed = current;
-                current = r_u32(current + 0x20);
-                level2p_sub_80061A5C(removed);
-            }
-            else
-            {
-                previous = current;
-                current = r_u32(current + 0x20);
+                next = r_u32(node + 0x20);
+                sub_80061A5C(node);
+                node = next;
+            } else {
+                previous = node;
+                node = r_u32(node + 0x20);
             }
         }
     }
 }
 
-uint32 level2p_sub_800618D4(void)
+uint32 sub_800618D4(void)
 {
     uint32 data, count = 0, table, index, entry;
     FUNCTION_MARKER(0x800618D4, "LEVEL2P.BIN");
     data = r_u32(0x8009938C);
     if (data) count = r_u32(data);
-    level2p_sub_800619A0();
+    sub_800619A0();
     table = sub_80036BF0(count << 2);
     w_u32(0x80099390, table);
     if (!table)
     {
-        moh_draft_missing_call(0x80015B28, 0x8003C828u);
+        printf("CreateHandlerRegData: Can't malloc memory for g_pHandlerRegTable\n");
         return 0;
     }
     for (index = 0; index < count; ++index) w_u32(table + (index << 2), 0);
@@ -1151,7 +1119,7 @@ uint32 level2p_sub_800618D4(void)
     return 1;
 }
 
-void level2p_sub_800619A0(void)
+void sub_800619A0(void)
 {
     uint32 table;
     FUNCTION_MARKER(0x800619A0, "LEVEL2P.BIN");
@@ -1163,14 +1131,14 @@ void level2p_sub_800619A0(void)
     }
 }
 
-uint32 level2p_sub_800619D8(void)
+uint32 sub_800619D8(void)
 {
     uint32 entry;
     FUNCTION_MARKER(0x800619D8, "LEVEL2P.BIN");
     entry = r_u32(0x80099394);
     if (!entry)
     {
-        moh_draft_missing_call(0x80015B28, 0x8003C86Cu);
+        printf("AllocateHandlerRegistration: The g_pHandlerRegFreeList is empty\n");
         return 0;
     }
     w_u32(0x80099394, r_u32(entry + 0x20));
@@ -1186,7 +1154,7 @@ uint32 level2p_sub_800619D8(void)
     return entry;
 }
 
-void level2p_sub_80061A5C(uint32 entry)
+void sub_80061A5C(uint32 entry)
 {
     uint32 previous;
     FUNCTION_MARKER(0x80061A5C, "LEVEL2P.BIN");
@@ -1195,40 +1163,38 @@ void level2p_sub_80061A5C(uint32 entry)
     w_u32(entry + 0x20, previous);
 }
 
-uint32 level2p_sub_80061FE4(uint32 event, uint32 owner, uint32 instance, uint32 payload, uint32 receiver)
+uint32 sub_80061FE4(uint32 event, uint32 owner, uint32 instance, uint32 payload, uint32 receiver)
 {
     uint32 data, registration, filter, match, target, handle, other_owner, other_instance, category;
+    sint32 target_category;
     FUNCTION_MARKER(0x80061FE4, "LEVEL2P.BIN");
     data = r_u32(0x8009938C);
-    if (data ? (sint32)event >= r_s32(data) : (sint32)event >= 0)
-    {
-        moh_draft_missing_call(0x80015B28, 0x8003C9F0u, event);
+    if (data ? (sint32)event >= r_s32(data) : (sint32)event >= 0) {
+        printf("SendMesssage: Invalid messageID! (%d)\n", (sint32)event);
         return 0;
     }
     registration = r_u32(r_u32(0x80099390) + (event << 2));
-    while (registration)
-    {
+    while (registration) {
         filter = r_u32(registration + 8);
         match = 0;
-        switch (filter)
-        {
+        switch (filter) {
         case 0: match = 1; break;
         case 1:
         case 4:
             target = instance ? instance : r_u32(owner + 0x1C);
-            if (target)
-            {
-                target = (uint32)(sint32)r_s16(r_u32(target + 4) + 0x34);
-                match = r_u32(registration + 0x14) == target;
+            if (target) {
+                target = r_u32(target + 4);
+                target_category = r_s16(target + 0x34);
+                category = r_u32(registration + 0x14);
+                match = category == (uint32)target_category;
             }
             break;
         case 2:
-            match = level2p_sub_8005309C(owner, instance, r_u32(registration + 0x14)) != 0;
+            category = r_u32(registration + 0x14);
+            match = sub_8005309C(owner, instance, category) != 0;
             break;
         case 3:
-            if (owner)
-                match = level2p_sub_80068988(registration + 0xC,
-                    moh_draft_local_address(&owner, sizeof(owner))) != 0;
+            if (owner) match = level2p_message_owner_matches(registration + 0xC, owner);
             if (!match && instance) match = instance == r_u32(registration + 0x10);
             break;
         case 5:
@@ -1236,108 +1202,105 @@ uint32 level2p_sub_80061FE4(uint32 event, uint32 owner, uint32 instance, uint32 
             other_owner = handle ? r_u32(0x80099460 + ((handle & 0xFFFF) << 2)) : 0;
             category = r_u32(registration + 0x14);
             other_instance = r_u32(registration + 0x10);
-            match = level2p_sub_8005311C(owner, instance, other_owner, other_instance, category) != 0;
+            match = sub_8005311C(owner, instance, other_owner, other_instance, category) != 0;
             break;
         default:
-            moh_draft_missing_call(0x80015B28, 0x8003CA18u, filter);
+            printf("Fatal Error: Unhandled FilterType(%d) for SendMesssage.\n", (sint32)filter);
             return 0;
         }
-        if (match && (!receiver || receiver == r_u32(registration + 4)))
-        {
-            level2p_sub_8005F9A0(0x8003CA54, 0u);
-            level2p_sub_8006222C(registration, owner, instance, payload, event);
+        if (match && (!receiver || receiver == r_u32(registration + 4))) {
+            sub_8005F9A0(0x8003CA54, 0);
+            sub_8006222C(registration, owner, instance, payload, event);
         }
         registration = r_u32(registration + 0x20);
     }
     return 1;
 }
 
-uint32 level2p_sub_8006222C(uint32 registration, uint32 owner, uint32 instance, uint32 sender, uint32 event)
+uint32 sub_8006222C(uint32 registration, uint32 owner, uint32 instance, uint32 sender, uint32 event)
 {
-    uint32 next, head, handle, object = 0, index, message, value;
+    uint32 next, consumer, handle, object = 0, index, message, value;
     FUNCTION_MARKER(0x8006222C, "LEVEL2P.BIN");
-    next = r_u32(0x8009939C) + 1u;
-    head = r_u32(0x80099398);
-    if (head == ((sint32)next < 128 ? next : 0))
-    {
-        moh_draft_missing_call(0x80015B28, 0x8003CA90u);
+    next = r_u32(0x8009939C) + 1;
+    consumer = r_u32(0x80099398);
+    if (consumer == ((sint32)next < 128 ? next : 0)) {
+        printf("QueueMessage: Event queue is full!\n");
         return 0;
     }
     handle = r_u32(registration);
     if (handle) object = r_u32(0x80099460 + ((handle & 0xFFFF) << 2));
-    if (object)
-    {
+    if (object) {
         handle = r_u32(registration);
         object = handle ? r_u32(0x80099460 + ((handle & 0xFFFF) << 2)) : 0;
-        if (level2p_sub_8005F9B8(object)) return 1;
+        if (sub_8005F9B8(object)) return 1;
     }
-    if (owner && level2p_sub_8005F9B8(owner)) owner = 0;
-    if (sender && level2p_sub_8005F9B8(sender)) sender = 0;
+    if (owner && sub_8005F9B8(owner)) owner = 0;
+    if (sender && sub_8005F9B8(sender)) sender = 0;
     index = r_u32(0x8009939C);
     value = r_u32(registration + 0x18);
     message = 0x800B4CF8 + (index << 5);
     w_u32(message, value);
-    w_u32(message + 4, r_u32(registration));
-    w_u32(message + 0x10, r_u32(registration + 4));
+    value = r_u32(registration);
+    w_u32(message + 4, value);
+    value = r_u32(registration + 4);
+    w_u32(message + 0x10, value);
     level2p_sub_80068A04(message + 8, owner);
-    message = 0x800B4CF8 + (r_u32(0x8009939C) << 5);
+    index = r_u32(0x8009939C);
+    message = 0x800B4CF8 + (index << 5);
     w_u32(message + 0x14, instance);
     level2p_sub_80068A04(message + 0xC, sender);
     index = r_u32(0x8009939C);
     value = r_u32(registration + 0x1C);
     message = 0x800B4CF8 + (index << 5);
     w_u32(message + 0x1C, value);
-    next = index + 1u;
+    next = index + 1;
     w_u32(message + 0x18, event);
     w_u32(0x8009939C, (sint32)next < 128 ? next : 0);
     return 1;
 }
 
-uint32 level2p_sub_8006460C(uint32 index, uint32 handlers)
+uint32 sub_8006460C(uint32 index, uint32 handlers)
 {
     FUNCTION_MARKER(0x8006460C, "LEVEL2P.BIN");
     if (index < r_u32(handlers)) return handlers + 4 + (index << 2);
-    moh_draft_missing_call(0x80015B28, 0x8003CC30u, index);
+    printf("GetHandlerRec: Can't find record for localMessageIndex! (%d)\n", (sint32)index);
     return 0;
 }
 
-uint32 level2p_sub_800652C8(uint32 message)
+uint32 sub_800652C8(uint32 message)
 {
-    uint32 object = 0, handle, instance = 0, event, registration;
+    uint32 object = 0, handle, instance = 0, event, heads, registration;
     FUNCTION_MARKER(0x800652C8, "LEVEL2P.BIN");
-    if (!level2p_sub_80068A64(message + 4))
-    {
+    if (!sub_80068A64(message + 4)) {
         handle = r_u32(message + 4);
         if (handle) object = r_u32(0x80099460 + ((handle & 0xFFFF) << 2));
     }
-    if (!object)
-    {
+    if (!object) {
         instance = r_u32(message + 0x10);
         if (!instance) return 0;
     }
     event = r_u32(message + 0x18);
-    registration = r_u32(r_u32(0x80099390) + (event << 2));
+    heads = r_u32(0x80099390);
+    registration = r_u32(heads + (event << 2));
     if (!event) return 1;
-    while (registration)
-    {
-        if (object)
-        {
-            if (level2p_sub_80068988(registration, moh_draft_local_address(&object, sizeof(object)))) return 1;
+    if (object) {
+        while (registration) {
+            if (level2p_message_owner_matches(registration, object)) return 1;
+            registration = r_u32(registration + 0x20);
         }
-        else if (r_u32(registration + 4) == instance) return 1;
-        registration = r_u32(registration + 0x20);
+    } else {
+        while (registration) {
+            if (instance == r_u32(registration + 4)) return 1;
+            registration = r_u32(registration + 0x20);
+        }
     }
     return 0;
 }
 
-uint32 level2p_sub_80068988(uint32 handle, uint32 object_view)
+uint32 sub_80068988(uint32 handle, uint32 object_view)
 {
-    uint32 value, object = 0;
     FUNCTION_MARKER(0x80068988, "LEVEL2P.BIN");
-    if (level2p_sub_80068A64(handle)) return r_u32(object_view) == 0;
-    value = r_u32(handle);
-    if (value) object = r_u32(0x80099460 + ((value & 0xFFFF) << 2));
-    return r_u32(object_view) == object;
+    return object_handle_equals_refs_native(handle, xport_guest_ref(object_view), 1);
 }
 
 uint32 level2p_sub_80068A04(uint32 destination, uint32 source)
@@ -1348,12 +1311,12 @@ uint32 level2p_sub_80068A04(uint32 destination, uint32 source)
     return source;
 }
 
-uint32 level2p_sub_80068A64(uint32 handle)
+uint32 sub_80068A64(uint32 handle)
 {
     uint32 index, generation, current_generation, object;
     FUNCTION_MARKER(0x80068A64, "LEVEL2P.BIN");
     if (!r_u32(handle)) return 1;
-    index = level2p_sub_80068A50(handle) << 2;
+    index = sub_80068A50(handle) << 2;
     generation = r_u16(handle + 2);
     current_generation = r_u32(0x80099860 + index);
     if (current_generation != generation) return 1;
@@ -1361,15 +1324,9 @@ uint32 level2p_sub_80068A64(uint32 handle)
     return r_u32(object) == 0xDEDEDEDE;
 }
 
-typedef struct
-{
-    uint32 pair_address;
-    uint32 pair_redirected;
-    uint32 result[2];
-    uint32 result_ready;
-} MOH_MESSAGE_VALUE_CONTEXT;
 
-uint32 level2p_sub_800645E0(uint32 offset, uint32 alignment)
+
+uint32 sub_800645E0(uint32 offset, uint32 alignment)
 {
     uint32 remainder;
     FUNCTION_MARKER(0x800645E0, "LEVEL2P.BIN");
@@ -1377,11 +1334,7 @@ uint32 level2p_sub_800645E0(uint32 offset, uint32 alignment)
     return remainder ? offset + alignment - remainder : offset;
 }
 
-static uint32 moh_message_handle(uint32 message, uint32 offset)
-{
-    uint32 handle = r_u32(message + offset);
-    return handle ? r_u32(0x80099460 + ((handle & 0xFFFF) << 2)) : 0;
-}
+
 
 uint32 sub_8001D590(uint32 value)
 {
@@ -1495,432 +1448,22 @@ uint32 sub_8001D660(uint32 first, uint32 second)
     return sign ? 0xFFFFFFFF : 0;
 }
 
-static uint32 moh_message_unsigned_float(uint32 value)
-{
-    uint32 converted;
-    if ((sint32)value >= 0) return sub_8001D590(value);
-    converted = sub_8001D590((value & 1) | (value >> 1));
-    return moh_draft_missing_call(0x8001D930, converted, converted);
-}
 
-static uint32 moh_message_float_pair(uint32 pair, uint32 top, uint32 below, uint32 *first, uint32 *second)
-{
-    uint32 value;
-    switch (pair)
-    {
-    case 0xA0E:
-        *first = sub_8001D590(r_u32(top + 4));
-        *second = r_u32(below + 4);
-        return 1;
-    case 0xE0A:
-        *second = sub_8001D590(r_u32(below + 4));
-        *first = r_u32(top + 4);
-        return 1;
-    case 0xB0E:
-        *first = moh_message_unsigned_float(r_u32(top + 4));
-        value = r_u32(0x80099388) - 1;
-        *second = r_u32(0x800ABAF8 + (value << 3) + 4);
-        return 1;
-    case 0xE0B:
-        *second = moh_message_unsigned_float(r_u32(below + 4));
-        *first = r_u32(top + 4);
-        return 1;
-    case 0xE0E:
-        *first = r_u32(top + 4);
-        *second = r_u32(below + 4);
-        return 1;
-    default: return 0;
-    }
-}
 
-static uint32 moh_message_compare(uint32 opcode, uint32 pair, uint32 top, uint32 below)
-{
-    uint32 first, second, index, comparison;
-    if (pair == 0xA0A || pair == 0xA0B || pair == 0xB0A || pair == 0xB0B ||
-        (opcode == 4 && (pair == 0x1010 || pair == 0xF0F)))
-    {
-        if (pair == 0xA0A || pair == 0xA0B || pair == 0xB0A)
-        {
-            index = r_u32(0x80099388);
-            top = 0x800ABAF8 + (index << 3);
-            below = 0x800ABAF8 + ((index - 1) << 3);
-        }
-        first = r_u32(top + 4);
-        second = r_u32(below + 4);
-        if (opcode == 4)
-        {
-            if (pair == 0xF0F) return moh_draft_missing_call(0x8001ACC8, first, second) == 0;
-            return first == second;
-        }
-        if (pair == 0xB0B)
-        {
-            if (opcode == 8) return first < second;
-            if (opcode == 9) return second < first;
-            if (opcode == 10) return !(second < first);
-            return !(first < second);
-        }
-        if (opcode == 8) return (sint32)first < (sint32)second;
-        if (opcode == 9) return (sint32)second < (sint32)first;
-        if (opcode == 10) return !((sint32)second < (sint32)first);
-        return !((sint32)first < (sint32)second);
-    }
-    if (!moh_message_float_pair(pair, top, below, &first, &second)) return 0;
-    if (opcode == 4) return sub_8001D7B0(first, second) == 0;
-    if (opcode == 8) return (sint32)sub_8001D880(first, second) < 0;
-    if (opcode == 9) return (sint32)sub_8001D7E0(first, second) > 0;
-    if (opcode == 10) return (sint32)sub_8001D700(first, second) <= 0;
-    comparison = sub_8001D660(first, second);
-    return (sint32)comparison >= 0;
-}
 
-static void moh_message_arithmetic(MOH_MESSAGE_VALUE_CONTEXT *context, uint32 opcode, uint32 pair, uint32 top, uint32 below)
-{
-    uint32 first, second, index, view, function;
-    if (pair == 0xA0A || pair == 0xA0B || pair == 0xB0A || pair == 0xB0B)
-    {
-        context->result[0] = pair == 0xB0B ? 11 : 10;
-        if (pair != 0xB0B)
-        {
-            index = r_u32(0x80099388);
-            top = 0x800ABAF8 + (index << 3);
-            below = 0x800ABAF8 + ((index - 1) << 3);
-        }
-        first = r_u32(top + 4);
-        second = r_u32(below + 4);
-        if (opcode == 12) context->result[1] = first + second;
-        else if (opcode == 13) context->result[1] = first - second;
-        else if (opcode == 14) context->result[1] = first * second;
-        else
-        {
-            if (!second)
-            {
-                moh_draft_fail_fast("Original message division BREAK 0x1C00",
-                    pair == 0xB0B ? 0x800638F8 : 0x80063890);
-                return;
-            }
-            if (pair != 0xB0B && first == 0x80000000 && second == 0xFFFFFFFF)
-            {
-                moh_draft_fail_fast("Original message division BREAK 0x1800", 0x800638A8);
-                return;
-            }
-            context->result[1] = pair == 0xB0B ? first / second :
-                (uint32)((sint32)first / (sint32)second);
-        }
-        context->result_ready = 1;
-    }
-    else if (pair == 0xA0E || pair == 0xE0A || pair == 0xB0E || pair == 0xE0B || pair == 0xE0E)
-    {
-        context->result[0] = 14;
-        moh_message_float_pair(pair, top, below, &first, &second);
-        function = opcode == 12 ? 0x8001D930 : opcode == 13 ? 0x8001D3F0 :
-            opcode == 14 ? 0x8001D450 : 0x8001D1F0;
-        context->result[1] = moh_draft_missing_call(function, first, second);
-        context->result_ready = 1;
-    }
-    else if (!context->result_ready)
-    {
-        /* TODO Original first unsupported pair reads untouched local result words */
-        view = moh_draft_local_address(context->result, sizeof(context->result));
-        context->result[0] = r_u32(view);
-        context->result[1] = r_u32(view + 4);
-        context->result_ready = 1;
-    }
-}
 
-static uint32 moh_message_operand(uint32 handlers, uint32 *cursor, uint32 wide, MOH_MESSAGE_VALUE_CONTEXT *context)
-{
-    uint32 value;
-    if (wide)
-    {
-        *cursor = level2p_sub_800645E0(*cursor, 2);
-        /* TODO Original wide decoder replaces the later type-pair read pointer */
-        context->pair_address = r_u8(handlers + *cursor);
-        context->pair_redirected = 1;
-        value = r_u16(context->pair_address);
-        *cursor += 2;
-    }
-    else
-    {
-        value = r_u8(handlers + *cursor);
-        ++*cursor;
-    }
-    return value;
-}
 
-static uint32 moh_message_field_address(uint32 message, uint32 handlers, uint32 kind, uint32 *cursor, uint32 *field_type, MOH_MESSAGE_VALUE_CONTEXT *context)
-{
-    uint32 owner, instance, offset;
-    *field_type = r_u8(handlers + *cursor);
-    ++*cursor;
-    owner = moh_message_handle(message, 4);
-    instance = r_u32(message + 0x10);
-    offset = moh_message_operand(handlers, cursor, kind == 0xF1 || kind == 0xF3, context);
-    if (kind - 0xF0 < 2) return level2p_sub_80061148(owner, instance, offset);
-    return handlers + (r_u32(handlers) << 2) + 4 + offset;
-}
 
-static void moh_message_pop_binary(uint32 type, uint32 value)
-{
-    uint32 index = r_u32(0x80099388) - 1;
-    uint32 entry = 0x800ABAF8 + (index << 3);
-    w_u32(0x80099388, index);
-    w_u32(entry, type);
-    w_u32(entry + 4, value);
-}
 
-void level2p_sub_80062424(uint32 message)
+
+
+
+
+
+
+
+void sub_80062424(uint32 message)
 {
-    MOH_MESSAGE_VALUE_CONTEXT context;
-    uint32 owner, handler_id, data, handlers, cursor, opcode, kind, field_type, field;
-    uint32 index, top, below, pair, first, second, value, length, base, selector, instance;
-    uint32 target, callback, aligned, wide;
-    FUNCTION_MARKER(0x80062424, "LEVEL2P.BIN");
-    context.pair_redirected = 0;
-    context.result_ready = 0;
-    owner = moh_message_handle(message, 4);
-    handler_id = level2p_sub_80061174(owner, r_u32(message + 0x10));
-    if (handler_id == 0xFFFFFFFF) return;
-    data = r_u32(0x8009938C);
-    w_u32(0x80099388, 0xFFFFFFFF);
-    handlers = data + r_u32(data + (handler_id << 2) + 8);
-    cursor = r_u32(message) - handlers;
-    for (;;)
-    {
-        opcode = r_u8(handlers + cursor);
-        ++cursor;
-        switch (opcode)
-        {
-        case 0: break;
-        case 1:
-            index = r_u32(0x80099388);
-            if ((sint32)index >= 0) w_u32(0x80099388, index - 1);
-            break;
-        case 2:
-            index = r_u32(0x80099388) + 1;
-            w_u32(0x80099388, index);
-            kind = r_u8(handlers + cursor);
-            ++cursor;
-            if (kind - 0xF4 < 12)
-            {
-                field_type = r_u8(handlers + cursor);
-                ++cursor;
-                wide = field_type - 0xF7 < 3 || field_type - 0xFD < 3;
-                selector = moh_message_operand(handlers, &cursor, wide, &context);
-                base = kind >= 0xFA ? (wide ? 0xFD : 0xFA) : (wide ? 0xF7 : 0xF4);
-                owner = 0;
-                instance = 0;
-                if (kind - base < 3) owner = moh_message_handle(message, 4 + ((kind - base) << 2));
-                if (kind == base) instance = r_u32(message + 0x10);
-                else if (kind == base + 1) instance = r_u32(message + 0x14);
-                if (field_type == 16)
-                {
-                    top = 0x800ABAF8 + (r_u32(0x80099388) << 3);
-                    w_u32(top, 16);
-                    w_u32(top + 4, kind >= 0xFA ? owner : instance);
-                }
-                else level2p_sub_8006107C(owner, instance, selector);
-                break;
-            }
-            if (kind - 0xF0 < 4)
-            {
-                field = moh_message_field_address(message, handlers, kind, &cursor, &field_type, &context);
-                if (field_type >= 1 && field_type <= 9)
-                {
-                    top = 0x800ABAF8 + (r_u32(0x80099388) << 3);
-                    w_u32(top, 11);
-                    value = r_u8(field);
-                    if (field_type < 9) value = (value >> ((field_type - 1) & 31)) & 1;
-                    w_u32(top + 4, value);
-                }
-                break;
-            }
-            if (kind == 9)
-            {
-                value = r_u8(handlers + cursor);
-                level2p_sub_8005F9A0(0x8003CAB4, value);
-                top = 0x800ABAF8 + (r_u32(0x80099388) << 3);
-                w_u32(top, 11);
-                w_u32(top + 4, r_u8(handlers + cursor));
-                ++cursor;
-            }
-            else if ((kind >= 10 && kind <= 14) || kind == 16)
-            {
-                top = 0x800ABAF8 + (r_u32(0x80099388) << 3);
-                w_u32(top, kind);
-                cursor = level2p_sub_800645E0(cursor, 4);
-                if (kind == 14)
-                {
-                    value = r_u32(handlers + cursor);
-                    cursor += 4;
-                    top = 0x800ABAF8 + (r_u32(0x80099388) << 3);
-                }
-                else
-                {
-                    index = r_u32(0x80099388);
-                    value = kind == 16 ? handlers + cursor : r_u32(handlers + cursor);
-                    cursor += 4;
-                    top = 0x800ABAF8 + (index << 3);
-                }
-                w_u32(top + 4, value);
-            }
-            else if (kind == 15)
-            {
-                top = 0x800ABAF8 + (r_u32(0x80099388) << 3);
-                w_u32(top, 15);
-                length = r_u8(handlers + cursor);
-                ++cursor;
-                w_u32(top + 4, handlers + cursor);
-                cursor += length + 1;
-            }
-            else return;
-            break;
-        case 3:
-            kind = r_u8(handlers + cursor);
-            ++cursor;
-            if (kind - 0xF0 < 4)
-            {
-                field = moh_message_field_address(message, handlers, kind, &cursor, &field_type, &context);
-                if (field_type >= 1 && field_type <= 9)
-                {
-                    top = 0x800ABAF8 + (r_u32(0x80099388) << 3);
-                    if (field_type < 9)
-                    {
-                        value = r_u32(top + 4);
-                        if (value) w_u8(field, (uint8)(r_u8(field) | (1 << ((field_type - 1) & 31))));
-                        else w_u8(field, (uint8)(r_u8(field) & ~(1 << ((field_type - 1) & 31))));
-                    }
-                    else
-                    {
-                        value = r_u32(top);
-                        if ((sint32)value >= 10 && (sint32)value < 12) w_u8(field, r_u8(top + 4));
-                        else if (value == 14)
-                        {
-                            value = moh_draft_missing_call(0x8001D340, r_u32(top + 4));
-                            w_u8(field, (uint8)value);
-                        }
-                    }
-                }
-            }
-            w_u32(0x80099388, r_u32(0x80099388) - 1);
-            break;
-        case 4:
-        case 8:
-        case 9:
-        case 10:
-        case 11:
-        case 12:
-        case 13:
-        case 14:
-        case 15:
-            index = r_u32(0x80099388);
-            below = 0x800ABAF8 + ((index - 1) << 3);
-            top = 0x800ABAF8 + (index << 3);
-            first = r_u8(below);
-            second = r_u8(top);
-            pair = context.pair_redirected ? r_u16(context.pair_address) : first | (second << 8);
-            if (opcode == 4 || opcode < 12)
-            {
-                value = moh_message_compare(opcode, pair, top, below);
-                moh_message_pop_binary(11, value);
-            }
-            else
-            {
-                moh_message_arithmetic(&context, opcode, pair, top, below);
-                moh_message_pop_binary(context.result[0], context.result[1]);
-            }
-            break;
-        case 5:
-            index = r_u32(0x80099388);
-            below = 0x800ABAF8 + ((index - 1) << 3);
-            value = r_u32(below + 4);
-            w_u32(0x80099388, index - 1);
-            w_u32(below, 11);
-            value = value ? r_u32(0x800ABAF8 + (index << 3) + 4) != 0 : 0;
-            w_u32(below + 4, value);
-            break;
-        case 6:
-            index = r_u32(0x80099388);
-            below = 0x800ABAF8 + ((index - 1) << 3);
-            w_u32(below, 11);
-            value = r_u32(below + 4);
-            w_u32(0x80099388, index - 1);
-            if (!value) value = r_u32(0x800ABAF8 + (index << 3) + 4);
-            w_u32(below + 4, value != 0);
-            break;
-        case 7:
-            top = 0x800ABAF8 + (r_u32(0x80099388) << 3);
-            value = r_u32(top + 4);
-            w_u32(top, 11);
-            w_u32(top + 4, value == 0);
-            break;
-        case 16:
-            cursor = level2p_sub_800645E0(cursor, 2);
-            field = handlers + cursor;
-            index = r_u32(0x80099388);
-            target = r_u16(field);
-            top = 0x800ABAF8 + (index << 3);
-            value = r_u32(top + 4);
-            level2p_sub_8005F9A0(0x8003CB10, target, value);
-            index = r_u32(0x80099388);
-            value = r_u32(0x800ABAF8 + (index << 3) + 4);
-            w_u32(0x80099388, index - 1);
-            cursor = value ? cursor + 2 : r_u16(field);
-            break;
-        case 17:
-            aligned = level2p_sub_800645E0(cursor, 2);
-            field = handlers + aligned;
-            level2p_sub_8005F9A0(0x8003CAB4, r_u16(field));
-            cursor = r_u16(field);
-            break;
-        case 18:
-            selector = r_u8(handlers + cursor);
-            ++cursor;
-            callback = r_u32(0x800993A0 + (selector << 2));
-            moh_draft_indirect_call(callback, message + 4, handlers, handler_id);
-            break;
-        case 19:
-            cursor = level2p_sub_800645E0(cursor, 2);
-            selector = r_u16(handlers + cursor);
-            cursor += 2;
-            callback = r_u32(0x800993A0 + (selector << 2));
-            moh_draft_indirect_call(callback, message + 4, handlers, handler_id);
-            break;
-        case 20: return;
-        case 21:
-            index = r_u32(0x80099388) + 1;
-            w_u32(0x80099388, index);
-            top = 0x800ABAF8 + (index << 3);
-            w_u32(top, 11);
-            value = r_u8(handlers + (r_u32(handlers) << 2) + 4);
-            w_u32(top + 4, value == 0);
-            break;
-        case 22:
-            w_u8(handlers + (r_u32(handlers) << 2) + 4, 1);
-            break;
-        case 23:
-            kind = r_u8(handlers + cursor);
-            ++cursor;
-            if (kind == 9)
-            {
-                value = r_u8(handlers + cursor);
-                ++cursor;
-            }
-            else if (kind == 10 || kind == 11)
-            {
-                cursor = level2p_sub_800645E0(cursor, 4);
-                value = r_u8(handlers + cursor);
-                cursor += 4;
-            }
-            else
-            {
-                moh_draft_missing_call(0x80015B28, 0x8003CAB8, kind);
-                return;
-            }
-            level2p_sub_8005F9A0(0x8003CAB4, value);
-            break;
-        default:
-            moh_draft_missing_call(0x80015B28, 0x8003CB20, opcode);
-            return;
-        }
-    }
+    FUNCTION_MARKER(0x80062424u, "LEVEL2P.BIN");
+    message_interpret_refs_native(xport_guest_ref(message), 1);
 }

@@ -1,4 +1,5 @@
 #include "game_shell_signatures.h"
+#include "batch.h"
 #include "xport_trace.h"
 #include "psx.h"
 #include <stdio.h>
@@ -7,7 +8,7 @@
 
 uint32 shell_sub_80053418(uint32 model);
 
-/* Native COP2 operations use the existing shared GTE register bank */
+/* inline COP2 uses the shared GTE register bank */
 static void shell_renderer_load_vector(uint32 vertex, uint32 slot)
 {
     xport_gte_write_data(slot * 2u, r_u32(vertex));
@@ -16,75 +17,91 @@ static void shell_renderer_load_vector(uint32 vertex, uint32 slot)
 
 static uint32 shell_renderer_flag(void)
 {
-    PsxGteSnapshot snapshot;
-    psx_gte_snapshot(&snapshot);
-    return (uint32)snapshot.flag;
+    return xport_gte_read_control(31u);
 }
 
 static uint32 shell_renderer_project(uint32 vertex, uint32 *xy, uint32 *projection, uint32 *flag)
 {
-    shell_renderer_load_vector(vertex, 0u);
-    xport_gte_execute(0x180001u);
-    *xy = xport_gte_read_data(14u);
-    *projection = xport_gte_read_data(8u);
-    *flag = shell_renderer_flag();
-    return (uint32)((sint32)xport_gte_read_data(19u) >> 2);
+    sint32 screen, depth_cue, status;
+    sint32 depth = RotTransPers(draft_guest_pointer(vertex, 8u),
+        &screen, &depth_cue, &status);
+    *xy = screen;
+    *projection = depth_cue;
+    *flag = status;
+    return depth;
 }
 
 static void shell_renderer_link(uint32 packet, uint32 ordering_entry)
 {
-    w_u32(packet, (r_u32(packet) & 0xFF000000u) | (r_u32(ordering_entry) & 0xFFFFFFu));
-    w_u32(ordering_entry, (r_u32(ordering_entry) & 0xFF000000u) | (packet & 0xFFFFFFu));
+    uint32 header = r_u32(packet);
+    uint32 previous = r_u32(ordering_entry);
+    w_u32(packet, (header & 0xFF000000u) | (previous & 0xFFFFFFu));
+    previous = r_u32(ordering_entry);
+    w_u32(ordering_entry, (previous & 0xFF000000u) | (packet & 0xFFFFFFu));
 }
 
 static uint32 shell_renderer_outside(uint32 packet, uint32 xy_stride)
 {
-    sint32 x[3], y[3];
-    uint32 vertex;
-    for (vertex = 0u; vertex < 3u; ++vertex) {
-        x[vertex] = (sint16)r_u16(packet + 8u + vertex * xy_stride);
-        y[vertex] = (sint16)r_u16(packet + 10u + vertex * xy_stride);
-    }
-    return (y[0] < 0 && y[1] < 0 && y[2] < 0) ||
-        (y[0] > 239 && y[1] > 239 && y[2] > 239) ||
-        (x[0] < 0 && x[1] < 0 && x[2] < 0) ||
-        (x[0] > 511 && x[1] > 511 && x[2] > 511);
+    sint32 first = r_s16(packet + 10u);
+    sint32 second = r_s16(packet + 10u + xy_stride);
+    sint32 third = r_s16(packet + 10u + xy_stride * 2u);
+    if (first < 0 && second < 0 && third < 0) return 1u;
+    first = r_s16(packet + 10u);
+    third = r_s16(packet + 10u + xy_stride * 2u);
+    second = r_s16(packet + 10u + xy_stride);
+    if (first > 239 && second > 239 && third > 239) return 1u;
+    first = r_s16(packet + 8u);
+    second = r_s16(packet + 8u + xy_stride);
+    third = r_s16(packet + 8u + xy_stride * 2u);
+    if (first < 0 && second < 0 && third < 0) return 1u;
+    first = r_s16(packet + 8u);
+    third = r_s16(packet + 8u + xy_stride * 2u);
+    second = r_s16(packet + 8u + xy_stride);
+    return first > 511 && second > 511 && third > 511;
 }
 
 static void shell_renderer_store_rgb(uint32 destination, uint32 color)
 {
-    w_u8(destination, (uint8)color);
-    w_u8(destination + 1u, (uint8)(color >> 8));
-    w_u8(destination + 2u, (uint8)(color >> 16));
+    w_u8(destination, color);
+    w_u8(destination + 1u, color >> 8);
+    w_u8(destination + 2u, color >> 16);
 }
 
 uint32 shell_sub_80053C8C(uint32 model, uint32 flags)
 {
     static const uint32 fields[7] = {36u, 44u, 52u, 60u, 68u, 52u, 52u};
     static const uint32 strides[7] = {52u, 68u, 84u, 140u, 148u, 84u, 84u};
-    static const uint32 index_offsets[7] = {40u, 56u, 64u, 128u, 128u, 64u, 64u};
-    static const uint32 packet_offsets[7] = {0u, 0u, 0u, 48u, 48u, 0u, 0u};
-    static const uint32 packet_sizes[7] = {20u, 28u, 32u, 40u, 40u, 32u, 32u};
+    static const uint32 indices[7] = {40u, 56u, 64u, 128u, 128u, 64u, 64u};
+    static const uint32 sizes[7] = {20u, 28u, 32u, 40u, 40u, 32u, 32u};
     static const uint32 xy_strides[7] = {4u, 8u, 8u, 12u, 12u, 8u, 8u};
-    uint32 buffer = r_u8(0x8007BF90u), ordering, type, field, block, vertices;
-    uint32 face, vertex, plane, xy, projection, flag, depth, clip, packet;
-    uint32 normals[3], addresses[3], entry, rgb, scratch;
-    uint32 depth_bias, sequence, next, accumulated;
-    uint8 u_offset = 0u, v_offset = 0u;
-    PSX_RECT disabled_window = {0, 0, 0, 0};
+    uint32 alternate, buffer, ordering = 0u, field, type, depth_bias;
+    uint32 block, vertices, normal_base = 0u, secondary = 0u;
+    uint32 sequence, frame, face, vertex, plane, packet, flag, clip, depth;
+    uint32 addresses[3], normals[3], uv[3], colors[3], entry, projection;
+    uint32 u_offset = 0u, v_offset = 0u;
+    sint16 vertex_index[3], normal_index[3];
+    PSX_RECT disabled_window;
     FUNCTION_MARKER(0x80053C8Cu, "SHELL.BIN");
-    ordering = r_u8(model + 1240u) ? r_u32(r_u32(0x8007BF4Cu) + 112u) : 0u;
-    if (!ordering) ordering = r_u32(r_u32(0x8007BF4Cu) + 116u);
-    for (field = 36u; field <= 68u; field += 8u) {
-        if (r_u32(model + field))
-            w_u32(0x8007BB3Cu, r_u32(0x8007BB3Cu) + r_u32(model + field + 4u));
+    alternate = r_u8(model + 0x4D8u);
+    buffer = r_u8(0x8007BF90u);
+    if (alternate != 0u)
+        ordering = r_u32(r_u32(0x8007BF4Cu) + 0x70u);
+    if (ordering == 0u)
+        ordering = r_u32(r_u32(0x8007BF4Cu) + 0x74u);
+    for (field = 0x24u; field <= 0x44u; field += 8u) {
+        if (r_u32(model + field) != 0u) {
+            uint32 total = r_u32(0x8007BB3Cu);
+            uint32 count = r_u32(model + field + 4u);
+            w_u32(0x8007BB3Cu, total + count);
+        }
     }
-    if (!r_u8(model + 1260u)) {
-        /* Test all four screen planes before processing the model */
+    if (r_u8(model + 0x4ECu) == 0u) {
         for (plane = 0u; plane < 4u; ++plane) {
             uint32 visible = 0u;
             for (vertex = 0u; vertex < 8u; ++vertex) {
-                depth = shell_renderer_project(model + 136u + vertex * 8u, &xy, &projection, &flag);
+                uint32 xy;
+                depth = shell_renderer_project(model + 0x88u + vertex * 8u,
+                    &xy, &projection, &flag);
                 if (depth < 1249u && (sint32)flag >= 0) {
                     sint32 coordinate;
                     if (plane == 0u) coordinate = (sint16)(xy >> 16);
@@ -94,35 +111,83 @@ uint32 shell_sub_80053C8C(uint32 model, uint32 flags)
                     if (coordinate >= 0) { visible = 1u; break; }
                 }
             }
-            if (!visible) return 1u;
+            if (visible == 0u) return 1u;
         }
     }
-    depth_bias = r_u32(model + 1236u);
+    depth_bias = r_u32(model + 0x4D4u);
     shell_sub_80053418(model);
-    type = r_u32(model + 20u);
+    type = r_u32(model + 0x14u);
     if (type <= 6u) {
         field = fields[type];
-        block = r_u32(model + field);
         if (type == 4u) {
-            /* Capture both offsets before advancing the texture accumulators */
-            u_offset = r_u8(model + 92u) & (uint8)(r_u32(model + 76u) >> 16);
-            v_offset = r_u8(model + 93u) & (uint8)r_u16(model + 82u);
-            w_u32(model + 76u, r_u32(model + 76u) + r_u32(model + 84u));
-            w_u32(model + 80u, r_u32(model + 80u) + r_u32(model + 88u));
-        }
-        vertices = r_u32(r_u32(r_u32(model + 8u) + 20u) + 12u);
-        w_u32(model + 1268u, vertices);
-        if ((type == 3u || type == 4u) && r_u8(model + 1272u)) vertices = r_u32(model + 1276u);
-        for (face = 0u; (sint32)face < (sint32)r_u32(model + field + 4u); ++face) {
-            packet = block + packet_offsets[type] + buffer * packet_sizes[type];
-            for (vertex = 0u; vertex < 3u; ++vertex) {
-                addresses[vertex] = vertices + (uint32)(sint32)(sint16)r_u16(block + index_offsets[type] + vertex * 2u) * 8u;
-                if (type == 1u || type == 3u || type == 4u)
-                    normals[vertex] = r_u32(model + 108u) + (uint32)(sint32)(sint16)r_u16(block + index_offsets[type] + 6u + vertex * 2u) * 8u;
+            uint32 accumulator, delta, mask;
+            sint16 old_vertical;
+            memset(&disabled_window, 0, sizeof(disabled_window));
+            accumulator = r_u32(model + 0x4Cu);
+            block = r_u32(model + 0x44u);
+            mask = r_u8(model + 0x5Cu);
+            delta = r_u32(model + 0x54u);
+            u_offset = mask & (accumulator >> 16);
+            old_vertical = r_s16(model + 0x52u);
+            w_u32(model + 0x4Cu, accumulator + delta);
+            accumulator = r_u32(model + 0x50u);
+            delta = r_u32(model + 0x58u);
+            sequence = r_u32(model + 8u);
+            w_u32(model + 0x50u, accumulator + delta);
+            frame = r_u32(sequence + 0x14u);
+            mask = r_u8(model + 0x5Du);
+            vertices = r_u32(frame + 0xCu);
+            v_offset = mask & (uint32)old_vertical;
+            normal_base = r_u32(model + 0x6Cu);
+            w_u32(model + 0x4F4u, vertices);
+            if (r_u8(model + 0x4F8u) != 0u)
+                vertices = r_u32(model + 0x4FCu);
+        } else {
+            if (type == 6u) {
+                block = r_u32(model + 0x34u);
+                sequence = r_u32(model + 8u);
+                secondary = r_u32(model + 0x84u);
+                frame = r_u32(sequence + 0x14u);
+                vertices = r_u32(frame + 0xCu);
+            } else if (type == 2u || type == 5u) {
+                sequence = r_u32(model + 8u);
+                block = r_u32(model + 0x34u);
+                frame = r_u32(sequence + 0x14u);
+                vertices = r_u32(frame + 0xCu);
+            } else {
+                sequence = r_u32(model + 8u);
+                frame = r_u32(sequence + 0x14u);
+                block = r_u32(model + field);
+                vertices = r_u32(frame + 0xCu);
+                if (type == 1u || type == 3u)
+                    normal_base = r_u32(model + 0x6Cu);
             }
-            if (type == 2u && (flags & 2u))
-                shell_renderer_store_rgb(packet + 4u, r_u32(model + 24u));
-            for (vertex = 0u; vertex < 3u; ++vertex) shell_renderer_load_vector(addresses[vertex], vertex);
+            if (type == 3u) {
+                uint32 override = r_u8(model + 0x4F8u);
+                w_u32(model + 0x4F4u, vertices);
+                if (override != 0u) vertices = r_u32(model + 0x4FCu);
+            } else {
+                w_u32(model + 0x4F4u, vertices);
+            }
+        }
+        for (face = 0u; (sint32)face < r_s32(model + field + 4u); ++face) {
+            for (vertex = 0u; vertex < 3u; ++vertex)
+                vertex_index[vertex] = r_s16(block + indices[type] + vertex * 2u);
+            if (type == 1u || type == 3u || type == 4u)
+                for (vertex = 0u; vertex < 3u; ++vertex)
+                    normal_index[vertex] = r_s16(block + indices[type] + 6u + vertex * 2u);
+            for (vertex = 0u; vertex < 3u; ++vertex) {
+                addresses[vertex] = vertices + (uint32)vertex_index[vertex] * 8u;
+                if (type == 1u || type == 3u || type == 4u)
+                    normals[vertex] = normal_base + (uint32)normal_index[vertex] * 8u;
+            }
+            packet = block + buffer * sizes[type];
+            if (type == 3u || type == 4u) packet += 0x30u;
+            if (type == 2u && (flags & 2u) != 0u)
+                for (vertex = 0u; vertex < 3u; ++vertex)
+                    w_u8(packet + 4u + vertex, r_u8(model + 0x18u + vertex));
+            for (vertex = 0u; vertex < 3u; ++vertex)
+                shell_renderer_load_vector(addresses[vertex], vertex);
             xport_gte_execute(0x280030u);
             flag = shell_renderer_flag();
             xport_gte_execute(0x1400006u);
@@ -134,84 +199,97 @@ uint32 shell_sub_80053C8C(uint32 model, uint32 flags)
             depth = xport_gte_read_data(7u);
             if (depth >= 1249u || (sint32)flag < 0 || (sint32)clip <= 0) goto rejected;
             if (type == 1u || type == 3u || type == 4u) {
-                for (vertex = 0u; vertex < 3u; ++vertex) shell_renderer_load_vector(normals[vertex], vertex);
-                xport_gte_write_data(6u, r_u32(model + 24u));
+                for (vertex = 0u; vertex < 3u; ++vertex)
+                    shell_renderer_load_vector(normals[vertex], vertex);
+                xport_gte_write_data(6u, r_u32(model + 0x18u));
                 xport_gte_execute(0x118043Fu);
             }
-            if (shell_renderer_outside(packet, xy_strides[type])) goto rejected;
-            entry = ordering + depth * 4u - depth_bias * 4u + 1024u;
-            if (type == 5u) {
+            if (shell_renderer_outside(packet, xy_strides[type]) != 0u) goto rejected;
+            entry = ordering + depth * 4u - depth_bias * 4u + 0x400u;
+            if (type == 5u || type == 6u) {
                 for (vertex = 0u; vertex < 3u; ++vertex) {
-                    uint32 uv = r_u32(model + 116u) + (uint32)(sint32)(sint16)r_u16(block + 76u + vertex * 2u) * 4u;
-                    w_u8(packet + 12u + vertex * 8u, r_u8(uv));
-                    w_u8(packet + 13u + vertex * 8u, r_u8(uv + 1u));
+                    sint16 index = r_s16(block + 0x4Cu + vertex * 2u);
+                    uint32 base = r_u32(model + 0x74u);
+                    uv[vertex] = base + (uint32)index * 4u;
                 }
-                shell_renderer_link(packet, entry);
-            } else if (type == 6u) {
-                uint32 uv_addresses[3];
-                for (vertex = 0u; vertex < 3u; ++vertex)
-                    uv_addresses[vertex] = r_u32(model + 116u) + (uint32)(sint32)(sint16)r_u16(block + 76u + vertex * 2u) * 4u;
-                shell_renderer_link(packet, entry);
-                scratch = r_u32(model + 132u) + face * 84u + buffer * 32u;
-                for (vertex = 0u; vertex < 3u; ++vertex) {
-                    w_u16(scratch + 8u + vertex * 8u, r_u16(packet + 8u + vertex * 8u));
-                    w_u16(scratch + 10u + vertex * 8u, r_u16(packet + 10u + vertex * 8u));
+                if (type == 6u) {
+                    uint32 scratch = secondary + buffer * 32u;
+                    shell_renderer_link(packet, entry);
+                    for (vertex = 0u; vertex < 3u; ++vertex) {
+                        w_u16(scratch + 8u + vertex * 8u, r_u16(packet + 8u + vertex * 8u));
+                        w_u16(scratch + 10u + vertex * 8u, r_u16(packet + 10u + vertex * 8u));
+                    }
+                    for (vertex = 0u; vertex < 3u; ++vertex) {
+                        w_u8(scratch + 12u + vertex * 8u, r_u8(uv[vertex]));
+                        w_u8(scratch + 13u + vertex * 8u, r_u8(uv[vertex] + 1u));
+                    }
+                    shell_renderer_link(scratch, entry - 4u);
+                } else {
+                    for (vertex = 0u; vertex < 3u; ++vertex) {
+                        w_u8(packet + 12u + vertex * 8u, r_u8(uv[vertex]));
+                        w_u8(packet + 13u + vertex * 8u, r_u8(uv[vertex] + 1u));
+                    }
+                    shell_renderer_link(packet, entry);
                 }
-                for (vertex = 0u; vertex < 3u; ++vertex) {
-                    w_u8(scratch + 12u + vertex * 8u, r_u8(uv_addresses[vertex]));
-                    w_u8(scratch + 13u + vertex * 8u, r_u8(uv_addresses[vertex] + 1u));
-                }
-                shell_renderer_link(scratch, entry - 4u);
             } else if (type == 4u) {
                 uint32 window = block + buffer * 12u;
-                SetTexWindow(moh_draft_guest_pointer(window + 24u, 12u), &disabled_window);
+                SetTexWindow(draft_guest_pointer(window + 24u, 12u), &disabled_window);
                 shell_renderer_link(window + 24u, entry);
                 for (vertex = 0u; vertex < 3u; ++vertex) {
-                    w_u8(packet + 12u + vertex * 12u, (uint8)(r_u8(block + 140u + vertex) + u_offset));
-                    w_u8(packet + 13u + vertex * 12u, (uint8)(r_u8(block + 143u + vertex) + v_offset));
+                    w_u8(packet + 12u + vertex * 12u, r_u8(block + 140u + vertex) + u_offset);
+                    w_u8(packet + 13u + vertex * 12u, r_u8(block + 143u + vertex) + v_offset);
                 }
                 shell_renderer_link(packet, entry);
-                SetTexWindow(moh_draft_guest_pointer(window, 12u), (PSX_RECT *)moh_draft_guest_pointer(model + 94u, 8u));
+                SetTexWindow(draft_guest_pointer(window, 12u),
+                    draft_guest_pointer(model + 0x5Eu, 8u));
                 shell_renderer_link(window, entry);
-                for (vertex = 0u; vertex < 3u; ++vertex) {
-                    rgb = xport_gte_read_data(20u + vertex);
-                    shell_renderer_store_rgb(packet + 4u + vertex * 12u, rgb);
-                }
+                for (vertex = 0u; vertex < 3u; ++vertex)
+                    colors[vertex] = xport_gte_read_data(20u + vertex);
+                for (vertex = 0u; vertex < 3u; ++vertex)
+                    shell_renderer_store_rgb(packet + 4u + vertex * 12u, colors[vertex]);
             } else {
                 shell_renderer_link(packet, entry);
                 if (type == 1u || type == 3u) {
-                    for (vertex = 0u; vertex < 3u; ++vertex) {
-                        rgb = xport_gte_read_data(20u + vertex);
-                        shell_renderer_store_rgb(packet + 4u + vertex * xy_strides[type], rgb);
-                    }
+                    for (vertex = 0u; vertex < 3u; ++vertex)
+                        colors[vertex] = xport_gte_read_data(20u + vertex);
+                    for (vertex = 0u; vertex < 3u; ++vertex)
+                        shell_renderer_store_rgb(packet + 4u + vertex * xy_strides[type], colors[vertex]);
                 }
             }
             block += strides[type];
+            if (type == 6u) secondary += 84u;
             continue;
 rejected:
             w_u32(0x8007BB38u, r_u32(0x8007BB38u) + 1u);
             block += strides[type];
+            if (type == 6u) secondary += 84u;
         }
-        if (r_u8(0x8007BB45u)) {
-            /* TODO Translate the optional bounding-box debug renderer */
-            moh_draft_missing_call(0x80055A08u, model, ordering);
-        }
-        if ((type == 1u || type == 3u || type == 4u) && r_u8(0x8007BB44u))
-            moh_draft_missing_call(0x80055A00u, model, ordering);
+        if (r_u8(0x8007BB45u) != 0u)
+            draft_missing_call(0x80055A08u, model, ordering);
+        if (type == 1u || type == 3u || type == 4u)
+            if (r_u8(0x8007BB44u) != 0u)
+                draft_missing_call(0x80055A00u, model, ordering);
     }
-    if (!r_u8(model + 1272u)) {
-        accumulated = r_u32(model + 1252u) + r_u32(model + 1256u);
-        w_u32(model + 1252u, accumulated);
-        w_u8(model + 16u, 0u);
-        if ((sint32)r_u32(model + 1244u) < (sint32)accumulated) {
-            w_u32(model + 1252u, r_u32(model + 1248u));
+    if (r_u8(model + 0x4F8u) == 0u) {
+        uint32 accumulator = r_u32(model + 0x4E4u);
+        uint32 step = r_u32(model + 0x4E8u);
+        sint32 limit;
+        accumulator += step;
+        w_u32(model + 0x4E4u, accumulator);
+        limit = r_s32(model + 0x4DCu);
+        w_u8(model + 0x10u, 0u);
+        if (limit < (sint32)accumulator) {
+            uint32 reset = r_u32(model + 0x4E0u);
             sequence = r_u32(model + 8u);
-            next = r_u32(r_u32(sequence + 20u) + 4u);
-            w_u32(sequence + 20u, next);
+            w_u32(model + 0x4E4u, reset);
+            frame = r_u32(sequence + 0x14u);
+            frame = r_u32(frame + 4u);
+            w_u32(sequence + 0x14u, frame);
             sequence = r_u32(model + 8u);
-            if (r_u32(sequence + 20u)) return 0u;
-            w_u32(sequence + 20u, r_u32(sequence + 12u));
-            w_u8(model + 16u, 1u);
+            if (r_u32(sequence + 0x14u) != 0u) return 0u;
+            frame = r_u32(sequence + 0xCu);
+            w_u32(sequence + 0x14u, frame);
+            w_u8(model + 0x10u, 1u);
         }
     }
     return 0u;
@@ -219,16 +297,21 @@ rejected:
 
 static uint32 shell_title_name_equal(uint32 left, uint32 right, const char *host_name)
 {
-    uint32 index = 0u;
-    if (!left || (!right && !host_name)) return 0u;
-    while (r_u8(left + index)) {
-        uint8 left_byte = (uint8)moh_draft_missing_call(0x8001E2ACu, (uint32)r_u8(left + index));
-        uint8 right_byte = (uint8)moh_draft_missing_call(0x8001E2ACu,
+    uint32 index = 0, equal = 1;
+    uint8 left_byte, right_byte;
+    if (left == 0 || (right == 0 && host_name == NULL)) return 0;
+    while (r_u8(left + index) != 0) {
+        left_byte = draft_missing_call(0x8001E2AC, (uint32)r_u8(left + index));
+        right_byte = draft_missing_call(0x8001E2AC,
             host_name ? (uint32)(uint8)host_name[index] : (uint32)r_u8(right + index));
-        if (left_byte != right_byte) return 0u;
+        if (left_byte != right_byte) {
+            equal = 0;
+            break;
+        }
         ++index;
     }
-    return (host_name ? (uint8)host_name[index] : r_u8(right + index)) == 0u;
+    right_byte = host_name ? (uint8)host_name[index] : r_u8(right + index);
+    return equal && right_byte == 0;
 }
 
 uint32 shell_title_find_screen(uint32 name, const char *host_name)
@@ -243,142 +326,167 @@ uint32 shell_title_find_screen(uint32 name, const char *host_name)
 
 static void shell_title_play_sample(uint32 sound, uint32 sample)
 {
-    uint32 voice;
-    if (!sound) { w_u32(0x8007C218u, (uint32)-2); return; }
+    uint32 voice, table, bank, left, right, rate, variation;
+    if (sound == 0) {
+        w_u32(0x8007C218, 0xFFFFFFFE);
+        return;
+    }
     voice = shell_sub_8006349C();
-    w_u32(0x8007C374u, voice);
-    w_u32(r_u32(sound + 12u) + sample * 4u, voice);
-    shell_sub_80063510((uint32)(sint32)(sint16)r_u16(sound), (sint32)sample, voice,
-        r_u8(sound + 16u), r_u8(sound + 17u), r_u32(sound + 4u), r_u32(sound + 8u));
+    table = r_u32(sound + 0xC);
+    w_u32(0x8007C374, voice);
+    w_u32(table + sample * 4, voice);
+    bank = (uint32)r_s16(sound);
+    left = r_u8(sound + 0x10);
+    right = r_u8(sound + 0x11);
+    rate = r_u32(sound + 4);
+    variation = r_u32(sound + 8);
+    shell_sub_80063510(bank, (sint32)sample, voice, left, right, rate, variation);
 }
 
 void shell_sub_80059030(uint32 screen, uint32 result)
 {
-    uint32 data = r_u32(screen + 80u), item, target, selected, mission;
-    uint32 sample, saved_rate, index, pointer;
+    uint32 data = r_u32(screen + 0x50), item, target, selected, mission;
+    uint32 sample, saved_rate, index, pointer, count, delay_second, delay_third;
     sint32 random_value;
-    char movie_name[64] = {0};
-    FUNCTION_MARKER(0x80059030u, "SHELL.BIN");
-    if (r_u8(0x8007BBC4u)) {
-        if (r_u8(0x8007C22Cu + r_u32(0x8007BBCCu)) != 1u || (sint32)r_u32(0x8007BBC8u) >= 41) {
-            w_u8(0x8007BBC4u, 0u);
-            /* TODO Translate the fade transition service */
-            moh_draft_missing_call(0x8004DE14u);
+    char movie_name[64];
+    FUNCTION_MARKER(0x80059030, "SHELL.BIN");
+    if (r_u8(0x8007BBC4) != 0) {
+        if (r_u8(0x8007C22C + r_u32(0x8007BBCC)) != 1 || r_s32(0x8007BBC8) >= 41) {
+            w_u8(0x8007BBC4, 0);
+            draft_missing_call(0x8004DE14);
         }
-        w_u32(0x8007BBC8u, r_u32(0x8007BBC8u) + 1u);
+        w_u32(0x8007BBC8, r_u32(0x8007BBC8) + 1);
     }
-    if (!r_u8(0x8007BB10u)) return;
-    if (r_u32(0x8007BB14u) == 2u) {
-        uint32 voice = r_u32(0x8007BBC0u);
-        w_u8(0x8007C378u + voice, 1u);
-        moh_draft_missing_call(0x8001E42Cu, (uint32)(sint32)(sint16)voice, 0u, 0u);
-        w_u32(data + 20u, r_u32(screen + 28u));
-        item = r_u32(screen + 52u);
-        w_u8(screen + 117u, 1u);
-        while (item) {
-            /* TODO Translate the animation stop service */
-            moh_draft_missing_call(0x8003CA30u, r_u32(item + 88u));
-            item = r_u32(item + 136u);
+    if (r_u8(0x8007BB10) == 0) return;
+    if (r_u32(0x8007BB14) == 2) {
+        uint32 voice = r_u32(0x8007BBC0);
+        w_u8(0x8007C378 + voice, 1);
+        draft_missing_call(0x8001E42C, (uint32)(sint32)(sint16)voice, (uint32)0, (uint32)0);
+        w_u32(data + 0x14, r_u32(screen + 0x1C));
+        item = r_u32(screen + 0x34);
+        w_u8(screen + 0x75, 1);
+        while (item != 0) {
+            draft_missing_call(0x8003CA30, r_u32(item + 0x58));
+            item = r_u32(item + 0x88);
         }
-        if (r_u8(0x8007BBB1u)) {
-            target = shell_title_find_screen(0x8003A7B0u, NULL);
-            w_u32(0x8007BA68u, target);
-            w_u8(0x8007BBB0u, r_u8(0x8007BBB0u) == 0u);
+        if (r_u8(0x8007BBB1) != 0) {
+            (void)r_u8(0x8007BBB0);
+            target = shell_title_find_screen(0x8003A7B0, NULL);
+            w_u32(0x8007BA68, target);
+            w_u8(0x8007BBB0, r_u8(0x8007BBB0) == 0);
             return;
         }
-        if (r_u8(0x8007BBB8u)) {
-            w_u32(0x8007BA68u, shell_title_find_screen(0x8003A7C0u, NULL));
+        if (r_u8(0x8007BBB8) != 0) {
+            w_u32(0x8007BA68, shell_title_find_screen(0x8003A7C0, NULL));
             return;
         }
-        selected = r_u32(screen + 28u);
-        index = r_u32(selected + 56u);
-        if (index == 3u) {
-            mission = r_u32(0x80038674u);
-            if (mission == 6u) { mission = 7u; w_u32(0x80038674u, mission); }
-            snprintf(movie_name, sizeof(movie_name), (const char *)moh_draft_guest_pointer(0x8003A7C8u, 1u), (sint32)(mission + 1u));
-            w_u32(0x8007BA68u, shell_title_find_screen(0u, movie_name));
-            w_u8(0x8007BFD0u, 1u);
+        memset(movie_name, 0, sizeof(movie_name));
+        selected = r_u32(screen + 0x1C);
+        index = r_u32(selected + 0x38);
+        if (index == 3) {
+            mission = r_u32(0x80038674);
+            if (mission == 6) w_u32(0x80038674, 7);
+            mission = r_u32(0x80038674);
+            snprintf(movie_name, sizeof(movie_name),
+                (const char *)draft_guest_pointer(0x8003A7C8, 12), (sint32)(mission + 1));
+            w_u32(0x8007BA68, shell_title_find_screen(0, movie_name));
+            w_u8(0x8007BFD0, 1);
             return;
         }
-        if (index >= 2u) {
-            w_u32(0x8007BA68u, r_u32(selected + 60u));
+        if (index >= 2) {
+            w_u32(0x8007BA68, r_u32(selected + 0x3C));
             return;
         }
-        mission = r_u32(0x80038674u);
-        if (!r_u32(0x80038D94u + mission * 12u)) {
-            if (mission == 6u) { mission = 7u; w_u32(0x80038674u, mission); }
-            snprintf(movie_name, sizeof(movie_name), (const char *)moh_draft_guest_pointer(0x8003A7C8u, 1u), (sint32)(mission + 1u));
-            w_u32(0x8007BA68u, shell_title_find_screen(0u, movie_name));
-        } else w_u32(0x8007BA68u, shell_title_find_screen(0x8003A7D4u, NULL));
-        w_u8(0x8007BFD0u, 0u);
-        /* TODO Translate the selected-level preparation service */
-        moh_draft_missing_call(0x80062108u, 1u);
+        mission = r_u32(0x80038674);
+        if (r_u32(0x80038D94 + mission * 12) == 0) {
+            if (mission == 6) w_u32(0x80038674, 7);
+            mission = r_u32(0x80038674);
+            snprintf(movie_name, sizeof(movie_name),
+                (const char *)draft_guest_pointer(0x8003A7C8, 12), (sint32)(mission + 1));
+            w_u32(0x8007BA68, shell_title_find_screen(0, movie_name));
+            w_u8(0x8007BFD0, 0);
+        } else {
+            w_u32(0x8007BA68, shell_title_find_screen(0x8003A7D4, NULL));
+        }
+        draft_missing_call(0x80062108, (uint32)1);
         return;
     }
-    if ((sint16)r_u16(0x8007BBBAu) < 1) {
-        random_value = (sint32)moh_draft_missing_call(0x8001552Cu);
-        sample = (uint32)(random_value % 2 + 1);
+    if (r_s16(0x8007BBBA) < 1) {
+        random_value = (sint32)draft_missing_call(0x8001552C);
+        sample = random_value % 2 + 1;
         shell_title_play_sample(r_u32(data), sample);
-        random_value = (sint32)moh_draft_missing_call(0x8001552Cu);
-        w_u16(0x8007BBBAu, (uint16)(random_value % 300 + 150));
-    } else if ((sint16)r_u16(0x8007BBBEu) < 1) {
-        random_value = (sint32)moh_draft_missing_call(0x8001552Cu);
-        sample = (uint32)(random_value % 2 + 8);
-        saved_rate = r_u32(r_u32(data) + 4u);
-        random_value = (sint32)moh_draft_missing_call(0x8001552Cu);
-        w_u32(r_u32(data) + 4u, (uint32)(random_value % 49152 + 49152));
+        random_value = (sint32)draft_missing_call(0x8001552C);
+        w_u16(0x8007BBBA, random_value % 300 + 150);
+    } else if (r_s16(0x8007BBBE) < 1) {
+        random_value = (sint32)draft_missing_call(0x8001552C);
+        sample = random_value % 2 + 8;
+        saved_rate = r_u32(r_u32(data) + 4);
+        random_value = (sint32)draft_missing_call(0x8001552C);
+        w_u32(r_u32(data) + 4, random_value % 49152 + 49152);
         shell_title_play_sample(r_u32(data), sample);
-        random_value = (sint32)moh_draft_missing_call(0x8001552Cu);
-        w_u32(r_u32(data) + 4u, saved_rate);
-        w_u16(0x8007BBBEu, (uint16)(random_value % 300 + 150));
-    } else if ((sint16)r_u16(0x8007BBBCu) < 1) {
-        shell_title_play_sample(r_u32(data), 0u);
-        random_value = (sint32)moh_draft_missing_call(0x8001552Cu);
-        w_u16(0x8007BBBCu, (uint16)(random_value % 300 + 150));
+        random_value = (sint32)draft_missing_call(0x8001552C);
+        w_u32(r_u32(data) + 4, saved_rate);
+        w_u16(0x8007BBBE, random_value % 300 + 150);
+    } else if (r_s16(0x8007BBBC) < 1) {
+        shell_title_play_sample(r_u32(data), 0);
+        random_value = (sint32)draft_missing_call(0x8001552C);
+        w_u16(0x8007BBBC, random_value % 300 + 150);
     }
-    w_u16(0x8007BBBAu, (uint16)(r_u16(0x8007BBBAu) - 1u));
-    w_u16(0x8007BBBEu, (uint16)(r_u16(0x8007BBBEu) - 1u));
-    w_u16(0x8007BBBCu, (uint16)(r_u16(0x8007BBBCu) - 1u));
-    if (result == 5u) {
-        w_u8(0x8007BBB8u, 1u);
-        moh_draft_missing_call(0x8004DE14u);
+    w_u16(0x8007BBBA, r_u16(0x8007BBBA) - 1);
+    delay_second = r_u16(0x8007BBBE);
+    delay_third = r_u16(0x8007BBBC);
+    w_u16(0x8007BBBE, delay_second - 1);
+    w_u16(0x8007BBBC, delay_third - 1);
+    if (result == 5) {
+        w_u8(0x8007BBB8, 1);
+        draft_missing_call(0x8004DE14);
     }
-    if (result == 10u) { moh_draft_missing_call(0x8004DE14u); return; }
-    if (result == 2u) {
-        static const uint32 names[4] = {0x8003A7DCu, 0x8003A7E8u, 0x8003A7F4u, 0x8003A7FCu};
-        static const uint32 samples[4] = {10u, 25u, 30u, 40u};
-        for (index = 0u; index < 4u; ++index) {
-            if (shell_title_name_equal(r_u32(r_u32(screen + 28u) + 60u), names[index], NULL)) break;
+    if (result == 10) {
+        draft_missing_call(0x8004DE14);
+        return;
+    }
+    if (result == 2) {
+        static const uint32 names[4] = {0x8003A7DC, 0x8003A7E8, 0x8003A7F4, 0x8003A7FC};
+        static const uint32 samples[4] = {10, 25, 30, 40};
+        for (index = 0; index < 4; ++index) {
+            selected = r_u32(screen + 0x1C);
+            target = r_u32(selected + 0x3C);
+            if (shell_title_name_equal(target, names[index], NULL)) break;
         }
-        if (index < 4u) {
-            moh_draft_missing_call(0x8004DE14u);
+        if (index < 4) {
+            draft_missing_call(0x8004DE14);
             shell_title_play_sample(r_u32(data), samples[index]);
-        } else if (r_u32(r_u32(screen + 28u) + 56u) == 3u) {
-            random_value = (sint32)moh_draft_missing_call(0x8001552Cu);
-            w_u8(0x8007BBC4u, 1u);
-            w_u32(0x8007BBC8u, 0u);
-            shell_title_play_sample(r_u32(data), (uint32)(random_value % 3 + 50));
-            w_u32(0x8007BBCCu, r_u32(0x8007C374u));
+        } else if (r_u32(r_u32(screen + 0x1C) + 0x38) == 3) {
+            random_value = (sint32)draft_missing_call(0x8001552C);
+            w_u8(0x8007BBC4, 1);
+            w_u32(0x8007BBC8, 0);
+            shell_title_play_sample(r_u32(data), random_value % 3 + 50);
+            w_u32(0x8007BBCC, r_u32(0x8007C374));
         } else {
-            moh_draft_missing_call(0x8004DE14u);
-            shell_title_play_sample(r_u32(data), 6u);
+            draft_missing_call(0x8004DE14);
+            shell_title_play_sample(r_u32(data), 6);
         }
     }
-    if ((result == 3u || result == 4u) && screen) {
-        uint32 end_field = result == 3u ? 36u : 32u;
-        uint32 link_field = result == 3u ? 176u : 180u;
-        if (!r_u32(screen + end_field)) return;
-        selected = r_u32(screen + 28u);
-        for (index = 0u; (sint32)index < (sint32)r_u32(screen + 40u); ++index) {
-            selected = r_u32(selected + link_field);
-            if (!selected) selected = r_u32(screen + end_field);
-            if (!r_u8(selected + 81u)) {
-                pointer = r_u32(screen + 44u);
-                w_u32(screen + 28u, selected);
-                if (pointer) w_u32(pointer, r_u32(selected + 56u));
+    if ((result == 3 || result == 4) && screen != 0) {
+        uint32 head_offset = result == 3 ? 0x24 : 0x20;
+        uint32 link_offset = result == 3 ? 0xB0 : 0xB4;
+        if (r_u32(screen + head_offset) == 0) return;
+        count = r_u32(screen + 0x28);
+        selected = r_u32(screen + 0x1C);
+        index = 0;
+        if ((sint32)count <= 0) return;
+        do {
+            selected = r_u32(selected + link_offset);
+            if (selected == 0) selected = r_u32(screen + head_offset);
+            ++index;
+            if (r_u8(selected + 0x51) == 0) {
+                pointer = r_u32(screen + 0x2C);
+                w_u32(screen + 0x1C, selected);
+                if (pointer != 0) w_u32(pointer, r_u32(selected + 0x38));
                 break;
             }
-        }
+            count = r_u32(screen + 0x28);
+        } while ((sint32)index < (sint32)count);
     }
 }
 
@@ -389,12 +497,14 @@ void shell_sub_80062108(uint32 mode)
     w_u32(0x80039D1Cu, mode);
     if (mode != 3u) {
         if (mode == 2u) {
+            variant = r_u32(0x80039C74);
             w_u32(0x80038660u, 11u);
-            w_u32(0x80038664u, r_u32(0x80039C74u));
+            w_u32(0x80038664u, variant);
             w_u32(0x80039D20u, r_u32(0x80039C58u));
         } else {
             mission = r_u32(0x80038674u);
-            if (mission == 6u) { w_u32(0x80038674u, 7u); mission = 7u; }
+            if (mission == 6u) w_u32(0x80038674u, 7u);
+            mission = r_u32(0x80038674);
             w_u32(0x80039C88u, mission);
             variant = r_u32(0x80038D94u + mission * 12u);
             w_u32(0x80039C84u, variant);
@@ -412,7 +522,7 @@ void shell_sub_80062108(uint32 mode)
             group = r_u32(0x80038D90u + mission * 12u);
             variant = r_u32(0x80038664u);
             w_u32(0x80038660u, group);
-            if ((sint16)r_u16(0x80038772u + group * 152u + variant * 36u) == -1)
+            if (r_s16(0x80038772u + group * 152u + variant * 36u) == -1)
                 w_u32(0x800386A4u, r_u32(0x800386A4u) & 3u);
         }
     }
@@ -449,7 +559,7 @@ uint32 shell_sub_8004BAF0(uint32 screen)
             model = r_u32(widget + 64u);
             if (model) {
                 /* TODO Link the model destructor supplied by the cleanup cluster */
-                moh_draft_missing_call(0x80053358u, model);
+                draft_missing_call(0x80053358u, model);
                 w_u32(widget + 64u, 0u);
             }
             texture = r_u32(widget + 56u);
@@ -483,7 +593,7 @@ static uint32 shell_brief_image(uint32 group, uint32 wanted)
 void shell_sub_8003F068(uint32 screen)
 {
     static const uint32 image_indices[3] = {0u, 2u, 1u};
-    uint32 panel, position, group, image, mission, format;
+    uint32 panel, position, group, image, mission, level, format, length;
     char filename[64];
     FUNCTION_MARKER(0x8003F068u, "SHELL.BIN");
     for (panel = 0u; panel < 3u; ++panel) {
@@ -492,29 +602,29 @@ void shell_sub_8003F068(uint32 screen)
             image = shell_brief_image(group, image_indices[position]);
             mission = r_u32(0x80038674u);
             format = 0x80039E98u + (panel * 3u + position) * 24u;
-            snprintf(filename, sizeof(filename), (const char *)moh_draft_guest_pointer(format, 1u),
-                (sint32)(mission + 1u), (sint32)(r_u32(0x80038D94u + mission * 12u) + 1u));
-            /* The original strcpy ignores a null destination */
-            if (image) memcpy(moh_draft_guest_pointer(image, (uint32)strlen(filename) + 1u), filename, strlen(filename) + 1u);
+            level = r_u32(0x80038D94u + mission * 12u);
+            snprintf(filename, sizeof(filename), (const char *)draft_guest_pointer(format, 24u),
+                (sint32)(mission + 1u), (sint32)(level + 1u));
+            length = (uint32)strlen(filename) + 1u;
+            if (image) memcpy(draft_guest_pointer(image, length), filename, length);
         }
     }
 }
 
 void shell_sub_8003EF24(uint32 screen)
 {
-    uint32 data = r_u32(screen + 80u), mission = r_u32(0x80038674u), name, selected;
+    uint32 data, mission, level, selected;
     char filename[64];
     FUNCTION_MARKER(0x8003EF24u, "SHELL.BIN");
-    if (mission == 6u) { mission = 7u; w_u32(0x80038674u, mission); }
-    snprintf(filename, sizeof(filename), (const char *)moh_draft_guest_pointer(0x80039E7Cu, 1u),
-        (sint32)(mission + 1u), (sint32)(r_u32(0x80038D94u + mission * 12u) + 1u));
+    mission = r_u32(0x80038674u);
+    data = r_u32(screen + 80u);
+    if (mission == 6u) w_u32(0x80038674u, 7u);
+    mission = r_u32(0x80038674u);
+    level = r_u32(0x80038D94u + mission * 12u);
+    snprintf(filename, sizeof(filename), (const char *)draft_guest_pointer(0x80039E7Cu, 28u),
+        (sint32)(mission + 1u), (sint32)(level + 1u));
     shell_sub_8003F068(screen);
-    /* Use a temporary resource name without recreating the guest stack */
-    name = shell_sub_80045260(64u);
-    if (!name) abort();
-    memcpy(moh_draft_guest_pointer(name, (uint32)strlen(filename) + 1u), filename, strlen(filename) + 1u);
-    shell_sub_8004E0BC(data, name);
-    shell_sub_80045328(name);
+    shell_load_screen_resource_host(data, filename);
     w_u8(0x8007A250u, 0u);
     selected = shell_brief_group(screen, 0u);
     w_u32(screen + 28u, selected);
@@ -547,7 +657,7 @@ void shell_sub_80060D1C(void)
         {0x8003B020u, 0x80038706u, 1u}
     };
     PSX_RECT rectangle = {0, 0, 1024, 512};
-    uint32 index;
+    uint32 index, resource;
     uint8 red, green, blue;
     FUNCTION_MARKER(0x80060D1Cu, "SHELL.BIN");
     if (!r_u32(0x80038664u) || r_u32(0x80039D1Cu) == 2u) {
@@ -560,44 +670,40 @@ void shell_sub_80060D1C(void)
     w_u8(0x8007BFD8u, blue); w_u8(0x80039D29u, blue);
     ClearImage(&rectangle, 0u, 0u, 0u);
     DrawSync(0);
-    w_u8(0x8007C010u, 0u);
-    w_u32(0x8007C020u, 24u);
-    shell_sub_8003D890(r_u32(0x8007C018u));
+    resource = r_u32(0x8007C018);
+    w_u8(0x8007C010, 0);
+    w_u32(0x8007C020, 24);
+    shell_sub_8003D890(resource);
     shell_sub_8003D890(r_u32(0x8007C01Cu));
     w_u32(0x8007C01Cu, 0u); w_u32(0x8007C018u, 0u);
     shell_sub_8006118C(0u);
-    /* TODO Link the remaining shutdown services through their native adapters */
-    /* Stop playback before the final shell SPU cleanup */
-    SsEnd();
-    {
-        uint32 bank = r_u32(0x8007BFB4u);
-        if (bank) {
-            w_u8(0x8007C21Cu + (uint32)(sint32)(sint16)r_u16(bank), 1u);
-            shell_sub_80045328(bank);
-        }
-    }
-    moh_draft_missing_call(0x800630CCu);
-    moh_draft_missing_call(0x8005F5E4u, r_u32(0x8007BFBCu));
+    shell_sub_80063070(r_u32(0x8007BFB4));
+    draft_missing_call(0x800630CCu);
+    draft_missing_call(0x8005F5E4u, r_u32(0x8007BFBCu));
     shell_sub_8006118C(3u);
-    moh_draft_missing_call(0x800492D0u);
-    moh_draft_missing_call(0x80063124u);
-    moh_draft_missing_call(0x8001B574u);
-    moh_draft_missing_call(0x800453F8u);
-    moh_draft_missing_call(0x8001D180u);
+    draft_missing_call(0x800492D0u);
+    draft_missing_call(0x80063124u);
+    draft_missing_call(0x8001B574u);
+    /* retain the GPU wait from the omitted card teardown */
+    DrawSync(0);
+    draft_missing_call(0x8001D180u);
     shell_sub_8006118C(3u);
-    shell_sub_8003D890(r_u32(0x8007C018u));
-    w_u32(0x8007C018u, 0u);
-    shell_sub_8003D890(r_u32(0x8007C01Cu));
-    w_u32(0x8007C01Cu, 0u);
-    moh_draft_missing_call(0x8005FB50u, 0u);
-    moh_draft_missing_call(0x8003D03Cu);
-    moh_draft_missing_call(0x80045234u);
-    printf("%s", (const char *)moh_draft_guest_pointer(0x8003AAF4u, 1u));
-    printf("%s", (const char *)moh_draft_guest_pointer(0x8003AB20u, 1u));
+    shell_sub_8003D890(r_u32(0x8007C018));
+    resource = r_u32(0x8007C01C);
+    w_u32(0x8007C018, 0);
+    shell_sub_8003D890(resource);
+    w_u32(0x8007C01C, 0);
+    draft_missing_call(0x8005FB50u, 0u);
+    draft_missing_call(0x8003D03Cu);
+    draft_missing_call(0x80045234u);
+    draft_missing_call(0x80015B28, (uint32)0x8003AAF4);
+    draft_missing_call(0x80015B28, (uint32)0x8003AB20);
     for (index = 0u; index < sizeof(settings) / sizeof(settings[0]); ++index) {
-        sint32 value = settings[index].kind == 0u ? (sint32)r_u32(settings[index].value) :
-            settings[index].kind == 1u ? (sint32)r_u8(settings[index].value) : (sint32)(sint8)r_u8(settings[index].value);
-        printf((const char *)moh_draft_guest_pointer(settings[index].format, 1u), value);
+        sint32 value;
+        if (settings[index].kind == 0) value = r_s32(settings[index].value);
+        else if (settings[index].kind == 1) value = r_u8(settings[index].value);
+        else value = r_s8(settings[index].value);
+        draft_missing_call(0x80015B28, settings[index].format, value);
     }
 }
 
@@ -608,16 +714,18 @@ uint32 shell_sub_800496A0(uint32 group)
     if (!group) return (uint32)-2;
     callback = r_u32(group + 68u);
     owner = r_u32(group + 184u);
-    if (callback) moh_draft_indirect_call(callback, group);
-    while ((child = r_u32(group + 100u)) != 0u) {
-        /* TODO Link the child layout destructors through the native dispatcher */
-        if ((sint32)moh_draft_missing_call(0x80049A6Cu, child) < 0) return (uint32)-4;
+    if (callback) draft_indirect_call(callback, group);
+    while (r_u32(group + 100u)) {
+        child = r_u32(group + 100u);
+        if ((sint32)draft_missing_call(0x80049A6Cu, child) < 0) return (uint32)-4;
     }
-    while ((child = r_u32(group + 120u)) != 0u) {
-        if ((sint32)moh_draft_missing_call(0x80049B54u, child) < 0) return (uint32)-4;
+    while (r_u32(group + 120u)) {
+        child = r_u32(group + 120u);
+        if ((sint32)draft_missing_call(0x80049B54u, child) < 0) return (uint32)-4;
     }
-    while ((child = r_u32(group + 144u)) != 0u) {
-        if ((sint32)moh_draft_missing_call(0x80049C60u, child) < 0) return (uint32)-4;
+    while (r_u32(group + 144u)) {
+        child = r_u32(group + 144u);
+        if ((sint32)draft_missing_call(0x80049C60u, child) < 0) return (uint32)-4;
     }
     object = r_u32(group + 112u);
     if (object) {
@@ -683,7 +791,7 @@ uint32 shell_sub_800498E8(uint32 item)
     object = r_u32(item + 88u);
     if (object) {
         /* TODO Link the animation destructor through the native dispatcher */
-        if ((sint32)moh_draft_missing_call(0x8003BE8Cu, object) < 0) return (uint32)-4;
+        if ((sint32)draft_missing_call(0x8003BE8Cu, object) < 0) return (uint32)-4;
         w_u32(item + 88u, 0u);
     }
     previous = r_u32(item + 136u);
@@ -707,41 +815,42 @@ update_owner:
     return 0u;
 }
 
-uint32 shell_sub_8003C028(uint32 frame)
+sint32 shell_sub_8003C028(uint32 frame)
 {
-    uint32 owner, previous, next;
-    FUNCTION_MARKER(0x8003C028u, "SHELL.BIN");
-    if (!frame) return (uint32)-2;
-    next = r_u32(frame + 4u);
-    owner = r_u32(frame + 12u);
+    uint32 owner, next, previous;
+    FUNCTION_MARKER(0x8003C028, "SHELL.BIN");
+    if (!frame) return -2;
+    next = r_u32(frame + 0x4);
+    owner = r_u32(frame + 0xc);
     if (next) {
-        w_u32(next + 8u, r_u32(frame + 8u));
-        previous = r_u32(frame + 8u);
+        w_u32(next + 0x8, r_u32(frame + 0x8));
+        previous = r_u32(frame + 0x8);
         if (!previous) goto update_owner;
-        w_u32(previous + 4u, r_u32(frame + 4u));
+        w_u32(previous + 0x4, r_u32(frame + 0x4));
     }
-    previous = r_u32(frame + 8u);
+    previous = r_u32(frame + 0x8);
     if (previous) {
-        w_u32(previous + 4u, r_u32(frame + 4u));
-        next = r_u32(frame + 4u);
-        if (next) w_u32(next + 8u, r_u32(frame + 8u));
+        w_u32(previous + 0x4, r_u32(frame + 0x4));
+        next = r_u32(frame + 0x4);
+        if (next) w_u32(next + 0x8, r_u32(frame + 0x8));
     }
 update_owner:
-    if (r_u32(owner + 64u) == frame) w_u32(owner + 64u, r_u32(frame + 4u));
-    if (r_u32(owner + 68u) == frame) w_u32(owner + 68u, r_u32(frame + 8u));
+    if (r_u32(owner + 0x40) == frame)
+        w_u32(owner + 0x40, r_u32(frame + 0x4));
+    if (r_u32(owner + 0x44) == frame)
+        w_u32(owner + 0x44, r_u32(frame + 0x8));
     shell_sub_80045328(frame);
-    w_u32(owner + 76u, r_u32(owner + 76u) - 1u);
-    return 0u;
+    w_u32(owner + 0x4c, r_u32(owner + 0x4c) - 1);
+    return 0;
 }
 
-uint32 shell_sub_8003BE8C(uint32 animation)
+sint32 shell_sub_8003BE8C(uint32 animation)
 {
-    uint32 frame;
-    FUNCTION_MARKER(0x8003BE8Cu, "SHELL.BIN");
-    if (!animation) return (uint32)-2;
-    while ((frame = r_u32(animation + 64u)) != 0u) {
-        if ((sint32)shell_sub_8003C028(frame) < 0) return (uint32)-4;
-    }
+    uint32 node;
+    FUNCTION_MARKER(0x8003BE8C, "SHELL.BIN");
+    if (!animation) return -2;
+    while ((node = r_u32(animation + 0x40)) != 0)
+        if (shell_sub_8003C028(node) < 0) return -4;
     shell_sub_80045328(animation);
-    return 0u;
+    return 0;
 }

@@ -17,8 +17,8 @@ void sub_800266AC(uint32 value)
 void sub_8001C714(uint32 value)
 {
     FUNCTION_MARKER(0x8001C714u, "SLUS_009.74");
-    sub_8002669C(value);
-    sub_800266AC(0x01400000u);
+    xport_gte_write_control(27, value);
+    xport_gte_write_control(28, 0x01400000);
 }
 
 uint32 sub_8001716C(uint32 ordering_table, uint32 count, uint32 diagnostic_level)
@@ -27,7 +27,7 @@ uint32 sub_8001716C(uint32 ordering_table, uint32 count, uint32 diagnostic_level
     FUNCTION_MARKER(0x8001716Cu, "SLUS_009.74");
     /* Incoming diagnostic V0 is an explicit semantic argument */
     if (diagnostic_level >= 2u)
-        moh_draft_indirect_call(r_u32(0x8002DF14u), 0x800148CCu, ordering_table, count);
+        draft_indirect_call(r_u32(0x8002DF14u), 0x800148CCu, ordering_table, count);
     remaining = count - 1u;
     while (remaining)
     {

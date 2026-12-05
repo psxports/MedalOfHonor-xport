@@ -1,41 +1,74 @@
+#include "batch.h"
 #include "game_draft_signatures.h"
 #include "game_level_signatures.h"
 #include "xport_trace.h"
 #include "psx.h"
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
-void level_sub_80053AC0(void)
+char *tsp_filename_native(uint32 resource, sint32 number)
 {
-    uint32 material = r_u32(0x8009CC64u), index = 0u, offset = 220u, record, timer, count, frame, frames;
-    FUNCTION_MARKER(0x80053AC0u, "LEVEL.BIN");
-    if (!r_u32(material + 216u)) return;
-    do {
-        record = material + offset;
-        if (r_u32(record)) {
-            timer = r_u32(record + 16u) - 1u; w_u32(record + 16u, timer);
-            if ((sint32)timer <= 0) {
-                frame = r_u32(record + 8u); count = r_u32(record); ++frame; w_u32(record + 8u, frame);
-                if (frame >= count) w_u32(record + 8u, 0u);
-                frame = r_u32(record + 8u); frames = r_u32(record + 4u);
-                w_u32(record + 16u, r_u8(frames + frame * 4u + 3u));
-                frame = r_u32(record + 8u); w_u32(record + 12u, r_u32(frames + frame * 4u));
-            }
-        }
-        count = r_u32(r_u32(0x8009CC64u) + 216u); ++index; offset += 20u;
-    } while (index < count);
+    const char *prefix = tsp_prefix_native(resource);
+    size_t length = strlen(prefix), capacity = length + 16;
+    char *filename;
+    if (capacity < length)
+    {
+        draft_fail_fast("TSP filename size overflow", resource);
+        return NULL;
+    }
+    filename = malloc(capacity);
+    if (!filename)
+    {
+        draft_fail_fast("TSP filename allocation failed", resource);
+        return NULL;
+    }
+    if (snprintf(filename, capacity, "%s%d.tsp", prefix, (int)number) < 0)
+    {
+        free(filename);
+        draft_fail_fast("TSP filename formatting failed", resource);
+        return NULL;
+    }
+    return filename;
 }
 
-void level_sub_80053C00(uint32 object)
+void sub_80053AC0(void)
 {
-    FUNCTION_MARKER(0x80053C00u, "LEVEL.BIN");
-    (void)object; level_sub_80053AC0();
+    uint32 resource, count, row = 0, entry, value, total, frame, table, current;
+    FUNCTION_MARKER(0x80053AC0, "LEVEL.BIN");
+    resource = r_u32(0x8009CC64); count = r_u32(resource + 0xD8);
+    if (!count) return;
+    do
+    {
+        entry = resource + 0xDC + row * 20;
+        if (r_u32(entry))
+        {
+            value = r_u32(entry + 16) - 1; w_u32(entry + 16, value);
+            if ((sint32)value <= 0)
+            {
+                frame = r_u32(entry + 8); total = r_u32(entry); ++frame; w_u32(entry + 8, frame);
+                if (frame >= total) w_u32(entry + 8, 0);
+                frame = r_u32(entry + 8); table = r_u32(entry + 4);
+                value = r_u8(table + (frame << 2) + 3); w_u32(entry + 16, value);
+                frame = r_u32(entry + 8); value = r_u32(table + (frame << 2)); w_u32(entry + 12, value);
+            }
+        }
+        current = r_u32(0x8009CC64); count = r_u32(current + 0xD8); ++row;
+    } while (row < count);
+}
+
+void sub_80053C00(uint32 object)
+{
+    FUNCTION_MARKER(0x80053C00, "LEVEL.BIN");
+
+    sub_80053AC0();
 }
 
 void level_sub_80082E88(uint32 object)
 {
     FUNCTION_MARKER(0x80082E88u, "LEVEL.BIN");
-    /* Original callback consists only of JR RA and its NOP delay slot */
+
+    /* original callback is empty */
 }
 
 void level_sub_8006B8F0(uint32 object)
@@ -53,149 +86,266 @@ void level_sub_8006B8F0(uint32 object)
         if (retained) { owner = r_u32(object + 28u); w_u32(owner, r_u32(owner) | 2u); }
         owner = r_u32(object + 28u); w_u32(owner, r_u32(owner) & 0xFFFFFFFEu);
     }
-    moh_draft_missing_call(0x80042524u, object); moh_draft_missing_call(0x8006B89Cu, object); moh_draft_missing_call(0x8006DA50u, object);
-    callback = r_u32(object + 900u); if (callback) moh_draft_indirect_call(callback, object);
+    level_sub_80042524(object);
+    level_sub_8006B89C(object);
+    level_sub_8006DA50(object);
+    callback = r_u32(object + 900u); if (callback) level_object_destroy_native(callback, object);
 }
 
-void level_sub_8004F488(uint32 object)
+void sub_8004F488(uint32 object)
 {
-    uint32 state = r_u32(object + 904u), value, first, second, third, index, destination;
-    FUNCTION_MARKER(0x8004F488u, "LEVEL.BIN");
-    value = r_u32(state + 4u);
+    uint32 state = r_u32(object + 904), value, first, second, third, index, destination;
+    FUNCTION_MARKER(0x8004F488, "LEVEL.BIN");
+    value = r_u32(state + 4);
     if ((sint32)value > 0) {
-        --value; w_u32(state + 4u, value);
-        if (!value && (r_u32(state) & 1u)) w_u32(object + 880u, 0x8004F670u);
+        --value; w_u32(state + 4, value);
+        if (!value && (r_u32(state) & 1)) w_u32(object + 880, 0x8004F670);
         return;
     }
-    if ((sint32)r_u32(state + 8u) > 0) {
-        if (r_u32(state) & 1u) {
-            value = r_u8(state + 24u); first = r_u8(state + 16u); second = r_u8(state + 18u); third = r_u8(state + 20u);
-            w_u8(state + 24u, (uint8)(value + first));
-            value = r_u8(state + 25u); first = r_u8(state + 26u);
-            w_u8(state + 25u, (uint8)(value + second)); w_u8(state + 26u, (uint8)(first + third));
+    if ((sint32)r_u32(state + 8) > 0) {
+        if (r_u32(state) & 1) {
+            value = r_u8(state + 24); first = r_u8(state + 16); second = r_u8(state + 18); third = r_u8(state + 20);
+            w_u8(state + 24, value + first);
+            value = r_u8(state + 25); first = r_u8(state + 26);
+            w_u8(state + 25, value + second); w_u8(state + 26, first + third);
         }
-        if (r_u32(state) & 4u) {
-            value = r_u32(state + 108u) - r_u32(state + 112u); w_u32(state + 108u, value);
-            if ((sint32)value < 0) value = 0u;
-            w_u32(state + 108u, value);
+        if (r_u32(state) & 4) {
+            value = r_u32(state + 108); first = r_u32(state + 112);
+            value -= first; w_u32(state + 108, value);
+            if ((sint32)value < 0) value = 0;
+            w_u32(state + 108, value);
         }
-        w_u32(state + 8u, r_u32(state + 8u) - 1u); return;
+        w_u32(state + 8, r_u32(state + 8) - 1); return;
     }
-    for (index = 0u; index < 6u; ++index) {
-        value = r_u32(0x8009C83Cu); if (index >= 3u) value = 1u - value;
-        destination = state + value * 40u + 32u + index % 3u;
-        value = r_u8(state + 24u + index % 3u); w_u8(destination, (uint8)value);
+    for (index = 0; index < 6; ++index) {
+        value = r_u32(0x8009C83C); if (index >= 3) value = 1 - value;
+        destination = state + value * 40 + 32 + index % 3;
+        value = r_u8(state + 24 + index % 3); w_u8(destination, value);
     }
-    value = r_u32(state + 12u);
-    if ((sint32)value > 0) w_u32(state + 12u, value - 1u);
+    value = r_u32(state + 12);
+    if ((sint32)value > 0) w_u32(state + 12, value - 1);
     else level_sub_8006B8F0(object);
 }
 
-void level_sub_8004CEE4(uint32 object, uint32 material, uint32 matrix, uint32 records, uint32 count, uint32 camera_mode)
+void sub_8004CEE4(uint32 object, uint32 material, uint32 matrix, uint32 records, uint32 count, uint32 camera_mode)
 {
-    uint32 record, index, axis, first, second, vertices, quaternion, packed0, packed1;
+    uint32 record, index, axis, first_index, second_index, first, second;
+    uint32 vertices, quaternion, actor, state, bias, packed0, packed1, words[8];
+    uint32 products[3][3], radius, coordinate, value;
     uint16 point[3], offset[3], rotation[9];
-    sint32 qx, qy, qz, qw, value, bound;
-    uint32 products[3][3];
-    FUNCTION_MARKER(0x8004CEE4u, "LEVEL.BIN");
-    count &= 0xFFFFu;
-    for (index = 0u, record = records; index < count; ++index, record += 72u) {
-        if (!r_u32(record + 24u)) continue;
-        first = r_u16(record + 28u); second = r_u16(record + 30u);
-        if (first == 0xFFFEu || first == 0xFFFFu) {
-            point[0] = r_u16(record + 64u); point[1] = r_u16(record + 66u); point[2] = r_u16(record + 68u);
-            if (first == 0xFFFEu) point[1] = (uint16)(point[1] + r_u16(r_u32(r_u32(0x8009D638u) + 0x388u) + 148u));
+    sint32 qx, qy, qz, qw, a, b, bound;
+    FUNCTION_MARKER(0x8004CEE4, "LEVEL.BIN");
+    count &= 0xFFFF;
+    for (index = 0, record = records; index < count; ++index, record += 72) {
+        if (!r_u32(record + 0x18)) continue;
+        first_index = r_u16(record + 0x1C);
+        second_index = r_u16(record + 0x1E);
+        if (first_index == 0xFFFE) {
+            actor = r_u32(0x8009D638);
+            point[0] = r_u16(record + 0x40);
+            state = r_u32(actor + 0x388);
+            value = r_u16(record + 0x42);
+            bias = r_u16(state + 0x94);
+            point[1] = (uint16)(value + bias);
+            point[2] = r_u16(record + 0x44);
+        } else if (first_index == 0xFFFF) {
+            point[0] = r_u16(record + 0x40);
+            point[1] = r_u16(record + 0x42);
+            point[2] = r_u16(record + 0x44);
         } else {
-            if (r_u32(material + 132u)) {
-                offset[0] = offset[1] = offset[2] = 0u;
-                vertices = r_u32(material + 148u); first = vertices + first * 8u; second = vertices + second * 8u;
-                if ((r_u32(record + 64u) || r_u16(record + 68u)) && r_u32(material + 136u)) {
-                    quaternion = r_u32(material + 136u) + (r_u16(record + 28u) * 8u);
-                    packed0 = r_u32(quaternion); packed1 = r_u32(quaternion + 4u);
-                    qx = (sint16)packed0; qy = (sint16)(packed0 >> 16); qz = (sint16)packed1; qw = (sint16)(packed1 >> 16);
-                    xport_gte_write_control(0u, ((uint32)qw << 16) | (uint16)qx);
-                    packed1 = ((uint32)qy << 16) | (uint16)qz;
-                    xport_gte_write_control(1u, packed1); xport_gte_write_control(3u, packed1);
-                    xport_gte_write_control(2u, ((uint32)qw << 16) | (uint16)(-qz)); xport_gte_write_control(4u, (uint32)(-qx));
-                    xport_gte_write_data(0u, ((uint32)qw << 17) | (uint16)(qx * 2)); xport_gte_write_data(1u, 0u);
-                    xport_gte_execute(0x486012u);
-                    for (axis = 0u; axis < 3u; ++axis) products[0][axis] = xport_gte_read_data(25u + axis);
-                    xport_gte_write_data(0u, (uint16)(qy * 2)); xport_gte_write_data(1u, (uint32)qw << 1);
-                    xport_gte_execute(0x486012u);
-                    for (axis = 0u; axis < 3u; ++axis) products[1][axis] = xport_gte_read_data(25u + axis);
-                    xport_gte_write_data(0u, (0u - ((uint32)qy << 1)) << 16); xport_gte_write_data(1u, (uint32)qx << 1);
-                    xport_gte_execute(0x486012u);
-                    products[2][0] = xport_gte_read_data(25u); products[2][1] = xport_gte_read_data(26u);
-                    rotation[0] = (uint16)(products[0][0] - 0x1000u); rotation[1] = (uint16)products[1][0]; rotation[2] = (uint16)products[2][0];
-                    rotation[3] = (uint16)products[0][1]; rotation[4] = (uint16)(products[1][1] - 0x1000u); rotation[5] = (uint16)products[2][1];
-                    rotation[6] = (uint16)products[0][2]; rotation[7] = (uint16)products[1][2];
+            if (r_u32(material + 0x84)) {
+                offset[0] = offset[1] = offset[2] = 0;
+                vertices = r_u32(material + 0x94);
+                first = vertices + first_index * 8;
+                second = vertices + second_index * 8;
+                quaternion = 0;
+                if (r_u32(record + 0x40) || r_s16(record + 0x44)) quaternion = r_u32(material + 0x88);
+                if (quaternion) {
+                    quaternion += first_index * 8;
+                    packed0 = r_u32(quaternion);
+                    packed1 = r_u32(quaternion + 4);
+                    qx = (sint16)packed0;
+                    qy = (sint16)(packed0 >> 16);
+                    qz = (sint16)packed1;
+                    qw = (sint16)(packed1 >> 16);
+                    xport_gte_write_control(0, ((uint32)qw << 16) | (uint16)qx);
+                    value = ((uint32)qy << 16) | (uint16)qz;
+                    xport_gte_write_control(1, value);
+                    xport_gte_write_control(3, value);
+                    xport_gte_write_control(2, ((uint32)qw << 16) | (uint16)(-qz));
+                    xport_gte_write_control(4, -qx);
+                    xport_gte_write_data(0, ((uint32)qw << 17) | (uint16)(qx * 2));
+                    xport_gte_write_data(1, 0);
+                    xport_gte_execute(0x486012);
+                    products[0][0] = xport_gte_read_data(25);
+                    products[0][1] = xport_gte_read_data(26);
+                    products[0][2] = xport_gte_read_data(27);
+                    xport_gte_write_data(0, (uint16)(qy * 2));
+                    xport_gte_write_data(1, qw * 2);
+                    xport_gte_execute(0x486012);
+                    products[1][0] = xport_gte_read_data(25);
+                    products[1][1] = xport_gte_read_data(26);
+                    products[1][2] = xport_gte_read_data(27);
+                    xport_gte_write_data(0, (0u - ((uint32)qy << 1)) << 16);
+                    xport_gte_write_data(1, qx * 2);
+                    xport_gte_execute(0x486012);
+                    products[2][0] = xport_gte_read_data(25);
+                    products[2][1] = xport_gte_read_data(26);
+                    rotation[0] = (uint16)(products[0][0] - 0x1000);
+                    rotation[1] = (uint16)products[1][0];
+                    rotation[2] = (uint16)products[2][0];
+                    rotation[3] = (uint16)products[0][1];
+                    rotation[4] = (uint16)(products[1][1] - 0x1000);
+                    rotation[5] = (uint16)products[2][1];
+                    rotation[6] = (uint16)products[0][2];
+                    rotation[7] = (uint16)products[1][2];
                     rotation[8] = (uint16)((((qw * qw) >> 12) + ((qz * qz) >> 12)) * 2 - 0x1000);
-                    for (axis = 0u; axis < 4u; ++axis) xport_gte_write_control(axis, rotation[axis * 2u] | ((uint32)rotation[axis * 2u + 1u] << 16));
-                    /* TODO Original matrix padding is unspecified and unused by this command */
-                    xport_gte_write_control(4u, (uint32)(sint32)(sint16)rotation[8]);
-                    for (axis = 5u; axis < 8u; ++axis) xport_gte_write_control(axis, 0u);
-                    xport_gte_write_data(0u, r_u32(record + 64u)); xport_gte_write_data(1u, r_u32(record + 68u));
-                    xport_gte_execute(0x480012u);
-                    for (axis = 0u; axis < 3u; ++axis) offset[axis] = (uint16)xport_gte_read_data(25u + axis);
+                    for (axis = 0; axis < 4; ++axis) xport_gte_write_control(axis, rotation[axis * 2] | ((uint32)rotation[axis * 2 + 1] << 16));
+                    xport_gte_write_control(4, rotation[8]);
+                    xport_gte_write_control(5, 0);
+                    xport_gte_write_control(6, 0);
+                    xport_gte_write_control(7, 0);
+                    xport_gte_write_data(0, r_u32(record + 0x40));
+                    xport_gte_write_data(1, r_u32(record + 0x44));
+                    xport_gte_execute(0x480012);
+                    offset[0] = (uint16)xport_gte_read_data(25);
+                    offset[1] = (uint16)xport_gte_read_data(26);
+                    offset[2] = (uint16)xport_gte_read_data(27);
                 }
-                for (axis = 0u; axis < 3u; ++axis) point[axis] = (uint16)(offset[axis] + (((sint16)r_u16(first + axis * 2u) + (sint16)r_u16(second + axis * 2u)) >> 1));
+                for (axis = 0; axis < 3; ++axis) {
+                    a = r_s16(first + axis * 2);
+                    b = r_s16(second + axis * 2);
+                    point[axis] = (uint16)(offset[axis] + ((a + b) >> 1));
+                }
             } else {
-                vertices = r_u32(r_u32(record + 24u) + 44u); first = vertices + first * 8u; second = vertices + second * 8u;
-                for (axis = 0u; axis < 3u; ++axis) point[axis] = (uint16)(((sint16)r_u16(first + axis * 2u) + (sint16)r_u16(second + axis * 2u)) >> 1);
+                vertices = r_u32(record + 0x18);
+                vertices = r_u32(vertices + 0x2C);
+                first = vertices + first_index * 8;
+                second = vertices + second_index * 8;
+                for (axis = 0; axis < 3; ++axis) {
+                    a = r_s16(first + axis * 2);
+                    b = r_s16(second + axis * 2);
+                    point[axis] = (uint16)((a + b) >> 1);
+                }
             }
-            if (camera_mode) point[1] = (uint16)(point[1] + r_u16(r_u32(r_u32(0x8009D638u) + 0x388u) + 148u));
+            if (camera_mode) {
+                actor = r_u32(0x8009D638);
+                state = r_u32(actor + 0x388);
+                bias = r_u16(state + 0x94);
+                point[1] = (uint16)(point[1] + bias);
+            }
         }
-        for (axis = 0u; axis < 8u; ++axis) xport_gte_write_control(axis, r_u32(matrix + axis * 4u));
-        /* TODO Original vector padding is unspecified and unused by this command */
-        xport_gte_write_data(0u, point[0] | ((uint32)point[1] << 16)); xport_gte_write_data(1u, point[2]); xport_gte_execute(0x480012u);
-        for (axis = 0u; axis < 3u; ++axis) w_u32(record + 32u + axis * 4u, xport_gte_read_data(25u + axis));
-        for (axis = 0u; axis < 3u; ++axis) {
-            value = (sint32)(r_u32(record + 32u + axis * 4u) - (uint32)(sint32)(sint16)r_u16(record + 52u));
-            bound = (sint16)r_u16(object + 0x308u + axis * 2u);
-            if (bound < value) value = bound;
-            w_u16(object + 0x308u + axis * 2u, (uint16)value);
+        words[0] = r_u32(matrix);
+        words[1] = r_u32(matrix + 4);
+        xport_gte_write_control(0, words[0]);
+        xport_gte_write_control(1, words[1]);
+        words[2] = r_u32(matrix + 8);
+        words[3] = r_u32(matrix + 12);
+        words[4] = r_u32(matrix + 16);
+        xport_gte_write_control(2, words[2]);
+        xport_gte_write_control(3, words[3]);
+        xport_gte_write_control(4, words[4]);
+        words[5] = r_u32(matrix + 20);
+        words[6] = r_u32(matrix + 24);
+        xport_gte_write_control(5, words[5]);
+        words[7] = r_u32(matrix + 28);
+        xport_gte_write_control(6, words[6]);
+        xport_gte_write_control(7, words[7]);
+        xport_gte_write_data(0, point[0] | ((uint32)point[1] << 16));
+        xport_gte_write_data(1, point[2]);
+        xport_gte_execute(0x480012);
+        w_u32(record + 0x20, xport_gte_read_data(25));
+        w_u32(record + 0x24, xport_gte_read_data(26));
+        w_u32(record + 0x28, xport_gte_read_data(27));
+        for (axis = 0; axis < 3; ++axis) {
+            radius = (uint32)(sint32)r_s16(record + 0x34);
+            coordinate = r_u32(record + 0x20 + axis * 4);
+            bound = r_s16(object + 0x308 + axis * 2);
+            value = coordinate - radius;
+            if (bound < (sint32)value) value = (uint32)bound;
+            w_u16(object + 0x308 + axis * 2, value);
         }
-        for (axis = 0u; axis < 3u; ++axis) {
-            value = (sint32)(r_u32(record + 32u + axis * 4u) + (uint32)(sint32)(sint16)r_u16(record + 52u));
-            bound = (sint16)r_u16(object + 0x30Eu + axis * 2u);
-            if (value <= bound) value = bound;
-            w_u16(object + 0x30Eu + axis * 2u, (uint16)value);
+        for (axis = 0; axis < 3; ++axis) {
+            radius = (uint32)(sint32)r_s16(record + 0x34);
+            coordinate = r_u32(record + 0x20 + axis * 4);
+            bound = r_s16(object + 0x30E + axis * 2);
+            value = coordinate + radius;
+            if ((sint32)value <= bound) value = (uint32)bound;
+            w_u16(object + 0x30E + axis * 2, value);
         }
     }
 }
 
-void level_sub_8004D43C(uint32 object)
+void sub_8004D43C(uint32 object)
 {
-    uint32 local = 0u, matrix, index, count;
-    sint32 bone = (sint16)r_u16(object + 0x2EAu);
-    FUNCTION_MARKER(0x8004D43Cu, "LEVEL.BIN");
+    MATRIX native_matrix = {0};
+    uint32 rotation[3];
+    uint32 matrix, use_native, count, camera_mode, material, records, words[8];
+    uint32 x, y, z;
+    sint32 bone;
+    FUNCTION_MARKER(0x8004D43C, "LEVEL.BIN");
+    bone = r_s16(object + 0x2EA);
     if (bone == -1) {
-        if (r_u32(object + 12u) & 1u) {
-            local = sub_80016718(44u);
-            w_u32(local + 32u, 0u); w_u32(local + 36u, r_u32(object + 0x22Cu)); w_u32(local + 40u, r_u32(object + 0x230u));
-            moh_draft_missing_call(0x8008D918u, object + 0x20Cu, local + 32u, object + 0x270u, local);
-            matrix = local;
-        } else matrix = object + 0x340u;
-        for (index = 0u; index < 8u; ++index) xport_gte_write_control(index, r_u32(matrix + index * 4u));
-        xport_gte_write_data(0u, r_u32(object + 0x2D8u)); xport_gte_write_data(1u, r_u32(object + 0x2DCu));
-        xport_gte_execute(0x480012u);
-        for (index = 0u; index < 3u; ++index) w_u16(object + 0x2E0u + index * 2u, (uint16)xport_gte_read_data(25u + index));
-        if (local) sub_80036E44(local);
-    } else moh_draft_missing_call(0x8008E354u, object, (uint32)bone, object + 0x2E0u, 0u, 0u);
-    if (r_u16(object + 54u)) {
-        count = r_u16(object + 54u);
-        for (index = 0u; index < 3u; ++index) w_u16(object + 0x308u + index * 2u, 0x8001u);
-        for (index = 0u; index < 3u; ++index) w_u16(object + 0x30Eu + index * 2u, 0x7FFFu);
-        index = r_u32(object + 12u) & 1u;
-        matrix = r_u32(object + 0x100u); local = r_u32(object + 0x304u);
-        moh_draft_missing_call(0x8004CEE4u, object, matrix, object + 0x340u, local, count, index);
+        use_native = r_u32(object + 0xC) & 1;
+        if (use_native) {
+            rotation[0] = 0;
+            rotation[1] = r_u32(object + 0x22C);
+            rotation[2] = r_u32(object + 0x230);
+            level_scaled_matrix_inputs_native(object + 0x20C, rotation, object + 0x270, &native_matrix);
+            memcpy(words, &native_matrix, sizeof(words));
+        }
+        matrix = object + 0x340;
+        if (!use_native) {
+            words[0] = r_u32(matrix);
+            words[1] = r_u32(matrix + 4);
+        }
+        xport_gte_write_control(0, words[0]);
+        xport_gte_write_control(1, words[1]);
+        if (!use_native) {
+            words[2] = r_u32(matrix + 8);
+            words[3] = r_u32(matrix + 12);
+            words[4] = r_u32(matrix + 16);
+        }
+        xport_gte_write_control(2, words[2]);
+        xport_gte_write_control(3, words[3]);
+        xport_gte_write_control(4, words[4]);
+        if (!use_native) {
+            words[5] = r_u32(matrix + 20);
+            words[6] = r_u32(matrix + 24);
+        }
+        xport_gte_write_control(5, words[5]);
+        if (!use_native) words[7] = r_u32(matrix + 28);
+        xport_gte_write_control(6, words[6]);
+        xport_gte_write_control(7, words[7]);
+        xport_gte_write_data(0, r_u32(object + 0x2D8));
+        xport_gte_write_data(1, r_u32(object + 0x2DC));
+        xport_gte_execute(0x480012);
+        x = xport_gte_read_data(25);
+        y = xport_gte_read_data(26);
+        z = xport_gte_read_data(27);
+        w_u16(object + 0x2E0, x);
+        w_u16(object + 0x2E2, y);
+        w_u16(object + 0x2E4, z);
+    } else level_sub_8008E354(object, (uint32)bone, object + 0x2E0, 0, 0);
+    if (r_u16(object + 0x36)) {
+        count = r_u16(object + 0x36);
+        w_u16(object + 0x308, 0x8001);
+        w_u16(object + 0x30A, 0x8001);
+        w_u16(object + 0x30C, 0x8001);
+        w_u16(object + 0x30E, 0x7FFF);
+        w_u16(object + 0x310, 0x7FFF);
+        w_u16(object + 0x312, 0x7FFF);
+        camera_mode = r_u32(object + 0xC) & 1;
+        material = r_u32(object + 0x100);
+        records = r_u32(object + 0x304);
+        sub_8004CEE4(object, material, object + 0x340, records, count, camera_mode);
     }
 }
-void level_sub_80066290(void)
+void sub_80066290(void)
 {
     FUNCTION_MARKER(0x80066290u, "LEVEL.BIN");
     if (r_u32(0x8009D5ACu)) w_u32(0x8009D5ACu, 0u);
-    level_sub_8006685C();
+    sub_8006685C();
     w_u32(0x8009D5BCu, 0u);
     w_u32(0x8009D5B8u, 0u);
 }
@@ -211,27 +361,34 @@ void level_sub_8008A634(void)
     w_u32(0x8009F888u, 0u);
 }
 
-void level_sub_80061D08(uint32 player, uint32 mode)
+void sub_80061D08(uint32 player, uint32 mode)
 {
-    uint32 state = r_u32(player + 0x388u), count;
-    FUNCTION_MARKER(0x80061D08u, "LEVEL.BIN");
-    /* The original helper does not read the forwarded mode */
-    level_sub_80061A2C(player, state);
-    w_u32(0x8009A594u, 0u);
-    w_u32(0x8009A590u, 0u);
-    count = r_u16(state + 0x140u);
-    w_u16(state + 0x142u, 0u);
-    w_u32(state + 0x144u, 0u);
-    w_u32(state + 0x148u, 0u);
-    w_u32(state + 0x14Cu, 0u);
-    w_u32(0x8009A598u, 0u);
-    w_u16(state + 0x140u, (uint16)(count + 1u));
-    w_u32(0x8009A59Cu, 0u);
-    if (r_u32(0x80038640u))
-        w_u32(player + 0xF4u, r_u32(0x80038774u + r_u32(0x80038664u) * 36u + r_u32(0x80038660u) * 152u));
-    else w_u32(player + 0xF4u, 0x800000u);
+    uint32 state, count, configured, mission, level, value;
+    FUNCTION_MARKER(0x80061D08, "LEVEL.BIN");
+
+    state = r_u32(player + 0x388);
+    sub_80061A2C(player, state);
+    w_u32(0x8009A594, 0);
+    w_u32(0x8009A590, 0);
+    count = r_u16(state + 0x140);
+    w_u16(state + 0x142, 0);
+    w_u32(state + 0x144, 0);
+    w_u32(state + 0x148, 0);
+    w_u32(state + 0x14C, 0);
+    w_u32(0x8009A598, 0);
+    w_u16(state + 0x140, count + 1);
+    configured = r_u32(0x80038640);
+    w_u32(0x8009A59C, 0);
+    if (configured)
+    {
+        mission = r_u32(0x80038664);
+        level = r_u32(0x80038660);
+        value = r_u32(0x80038774 + mission * 36 + level * 152);
+    }
+    else value = 0x800000;
+    w_u32(player + 0xF4, value);
     level_sub_8007555C(player);
-    level_sub_8006A76C(player);
+    sub_8006A76C(player);
 }
 
 void level_sub_80074EA8(void)
@@ -244,20 +401,19 @@ void level_sub_80074EA8(void)
     for (index = 0u; index < 64u; ++index) w_u32(0x8009E390u - index * 4u, 0u);
 }
 
-void level_sub_800540AC(void)
+void sub_800540AC(void)
 {
-    FUNCTION_MARKER(0x800540ACu, "LEVEL.BIN");
-    w_u32(0x80099070u, 0u);
-    w_u32(0x80098964u, 0u);
-    w_u32(0x80098968u, 0u);
+    FUNCTION_MARKER(0x800540AC, "LEVEL.BIN");
+    w_u32(0x80099070, 0); w_u32(0x80098964, 0); w_u32(0x80098968, 0);
 }
 
-void level_sub_80054580(void)
+void sub_80054580(void)
 {
     uint32 index;
-    FUNCTION_MARKER(0x80054580u, "LEVEL.BIN");
-    for (index = 0u; index < 4u; ++index) level_sub_80054554(index);
-    for (index = 0u; index < 99u; ++index) w_u8(0x80099B1Au - index, 255u);
+    FUNCTION_MARKER(0x80054580, "LEVEL.BIN");
+    for (index = 0; index < 4; ++index) sub_80054554(index);
+    index = 98;
+    do { w_u8(0x80099AB8 + index, 0xFF); --index; } while ((sint32)index >= 0);
 }
 
 void level_sub_80075684(void)
@@ -274,87 +430,91 @@ void level_sub_80075684(void)
 
 void level_sub_80075208(void)
 {
-    uint32 state, record, index = 0u;
+    uint32 state, record, count, index = 0u;
     sint32 type;
     FUNCTION_MARKER(0x80075208u, "LEVEL.BIN");
     state = r_u32(r_u32(0x8009D648u) + 0x388u);
-    record = r_u32(state + 20u);
-    while ((sint32)index < (sint32)r_u32(state + 16u)) {
+    count = r_u32(state + 0x10u);
+    record = r_u32(state + 0x14u);
+    while ((sint32)index < (sint32)count) {
         type = (sint32)r_u32(r_u32(record + 4u) + 12u);
-        if (type > 0 && type < 7) level_sub_800665BC(0u, record);
+        if (type > 0 && type < 7) sub_800665BC(0u, record);
         ++index;
+        count = r_u32(state + 0x10u);
         record += 8u;
     }
 }
 
-void level_sub_80061158(void)
+void sub_80061158(void)
 {
     FUNCTION_MARKER(0x80061158u, "LEVEL.BIN");
 }
 
-void level_sub_80052C18(void)
+void sub_80052C18(void)
 {
-    FUNCTION_MARKER(0x80052C18u, "LEVEL.BIN");
-    w_u32(0x80097FE0u, 0xFFFFFFFFu);
-    w_u32(0x80097FE4u, 0u);
-    w_u8(0x80098184u, 0u);
+    FUNCTION_MARKER(0x80052C18, "LEVEL.BIN");
+    w_u32(0x80097FE0, 0xFFFFFFFF);
+    w_u32(0x80097FE4, 0);
+    w_u8(0x80098184, 0);
 }
 
 void level_sub_800888C4(void)
 {
-    uint32 scene;
+    uint32 scene, z;
     sint32 coordinate;
-    FUNCTION_MARKER(0x800888C4u, "LEVEL.BIN");
-    scene = r_u32(0x8009CC64u);
-    if (r_u32(scene + 0x594u)) {
-        coordinate = (sint16)r_u16(scene + 0x594u);
-        moh_draft_missing_call(0x80015B28u, 0x8003D420u, coordinate, coordinate);
-        scene = r_u32(0x8009CC64u);
-        coordinate = (sint16)r_u16(scene + 0x596u);
-        moh_draft_missing_call(0x80015B28u, 0x8003D448u, coordinate, coordinate);
-        scene = r_u32(0x8009CC64u);
-        w_u16(0x800B7AF0u, 0u);
-        w_u16(0x800B7AF2u, r_u16(scene + 0x594u));
-        coordinate = r_u16(scene + 0x596u);
-        w_u32(0x8009EC68u, 1u);
-        w_u16(0x800B7AF4u, (uint16)coordinate);
+    FUNCTION_MARKER(0x800888C4, "LEVEL.BIN");
+    scene = r_u32(0x8009CC64);
+    if (r_u32(scene + 0x594)) {
+        coordinate = r_s16(scene + 0x594);
+        printf_integer_hex_guest(0x8003D420, 38, coordinate, (uint32)coordinate);
+        scene = r_u32(0x8009CC64);
+        coordinate = r_s16(scene + 0x596);
+        printf_integer_hex_guest(0x8003D448, 38, coordinate, (uint32)coordinate);
+        scene = r_u32(0x8009CC64);
+        w_u16(0x800B7AF0, 0);
+        w_u16(0x800B7AF0 + 2, r_u16(scene + 0x594));
+        z = r_u16(scene + 0x596);
+        w_u32(0x8009EC68, 1);
+        w_u16(0x800B7AF0 + 4, z);
         level_sub_80088170();
-    } else moh_draft_missing_call(0x80015B28u, 0x8003D470u);
-    level_sub_80088744(0x8009EC94u, 255u);
+    } else {
+        printf_no_arguments_guest(0x8003D470, 50);
+    }
+    level_sub_80088744(0x8009EC94, 255);
 }
 
 void level_sub_80088980(void)
 {
-    uint32 scene, packet = 0x800B7850u, group, index, red, green, blue, y;
-    FUNCTION_MARKER(0x80088980u, "LEVEL.BIN");
-    scene = r_u32(0x8009CC64u);
-    red = r_u8(scene + 0x58Cu);
-    w_u8(0x800B7A91u, (uint8)red);
-    green = r_u8(scene + 0x58Eu);
-    w_u8(0x800B7A92u, (uint8)green);
-    blue = r_u8(scene + 0x58Du);
-    w_u8(0x800B7A94u, (uint8)(red >> 1));
-    w_u8(0x800B7A95u, (uint8)(green >> 1));
-    w_u8(0x800B7A93u, (uint8)blue);
-    w_u8(0x800B7A96u, (uint8)(blue >> 1));
-    for (group = 0u; group < 2u; ++group) {
-        y = 210u;
-        for (index = 0u; index < 8u; ++index, packet += 36u, y -= 30u) {
-            w_u16(packet + 10u, (uint16)y);
-            w_u16(packet + 18u, (uint16)y);
-            w_u8(packet + 3u, 8u);
-            w_u8(packet + 7u, 0x38u);
-            w_u16(packet + 8u, 0u);
-            w_u16(packet + 16u, 512u);
-            w_u16(packet + 24u, 0u);
-            w_u16(packet + 26u, (uint16)(y + 30u));
-            w_u16(packet + 32u, 512u);
-            w_u16(packet + 34u, (uint16)(y + 30u));
+    uint32 scene, packet = 0x800B7850, group, index, red, green, blue, y;
+    FUNCTION_MARKER(0x80088980, "LEVEL.BIN");
+    scene = r_u32(0x8009CC64);
+    red = r_u8(scene + 0x58C);
+    w_u8(0x800B7A91, red);
+    green = r_u8(scene + 0x58E);
+    w_u8(0x800B7A92, green);
+    blue = r_u8(scene + 0x58D);
+    w_u8(0x800B7A94, red >> 1);
+    w_u8(0x800B7A95, green >> 1);
+    w_u8(0x800B7A93, blue);
+    w_u8(0x800B7A96, blue >> 1);
+    for (group = 0; group < 2; ++group) {
+        y = 210;
+        for (index = 0; index < 8; ++index, packet += 36, y -= 30) {
+            w_u16(packet + 10, y);
+            w_u16(packet + 18, y);
+            w_u8(packet + 3, 8);
+            w_u8(packet + 7, 0x38);
+            w_u16(packet + 8, 0);
+            w_u16(packet + 16, 512);
+            w_u16(packet + 24, 0);
+            w_u16(packet + 26, y + 30);
+            w_u16(packet + 32, 512);
+            w_u16(packet + 34, y + 30);
         }
     }
 }
 
-void level_sub_80061DE0(void)
+void sub_80061DE0(void)
 {
     uint32 index;
     FUNCTION_MARKER(0x80061DE0u, "LEVEL.BIN");
@@ -362,119 +522,124 @@ void level_sub_80061DE0(void)
     for (index = 0u; index < 100u; ++index) w_u32(0x80096DDCu - index * 128u, 0u);
 }
 
-void level_sub_80053DB0(void)
+void sub_80053DB0(void)
 {
-    uint32 index = 0u, filename;
-    int length;
-    FUNCTION_MARKER(0x80053DB0u, "LEVEL.BIN");
-    w_u32(0x80098984u, r_u32(r_u32(0x8009CC64u) + 0x84u));
-    if ((sint32)r_u32(0x80098984u) <= 0) return;
-    filename = sub_80036BF0(40u);
-    if (!filename) moh_draft_fail_fast("Missing texture filename buffer", 0x80053DB0u);
-    while ((sint32)index < (sint32)r_u32(0x80098984u)) {
-        length = snprintf((char *)moh_draft_guest_pointer(filename, 40u), 40u,
-            (const char *)moh_draft_guest_pointer(0x8003C118u, 1u),
-            (const char *)moh_draft_guest_pointer(r_u32(0x8009CC64u), 1u),
-            (sint32)r_u32(0x80099060u + index * 4u));
-        /* TODO Confirm all scene prefixes fit the original 40-byte buffer */
-        if (length < 0 || length >= 40) moh_draft_fail_fast("Texture filename overflow", 0x80053DB0u);
-        level_sub_8008C850(filename, index);
-        w_u32(0x80098970u + index * 4u, r_u32(0x80099060u + index * 4u));
-        ++index;
-    }
-    sub_80036E44(filename);
+    char *filename;
+    uint32 resource, count, index = 0, identifier;
+    uint32 source = 0x80099060, destination = 0x80098970;
+    FUNCTION_MARKER(0x80053DB0, "LEVEL.BIN");
+    resource = r_u32(0x8009CC64); count = r_u32(resource + 0x84);
+    w_u32(0x80098984, count);
+    if ((sint32)count <= 0) return;
+    do
+    {
+        resource = r_u32(0x8009CC64); identifier = r_u32(source);
+        filename = tsp_filename_native(resource, (sint32)identifier);
+        tsp_material_load_refs_native(0, xport_host_ref(filename), (uint32)strlen(filename) + 1, index);
+        free(filename);
+        identifier = r_u32(source); source += 4; ++index;
+        w_u32(destination, identifier);
+        count = r_u32(0x80098984); destination += 4;
+    } while ((sint32)index < (sint32)count);
 }
 
-uint32 level_sub_8004F748(uint32 flags, uint32 mode, uint32 duration, uint32 delay,
+uint32 sub_8004F748(uint32 flags, uint32 mode, uint32 duration, uint32 delay,
     uint32 red, uint32 green, uint32 blue, uint32 end_red, uint32 end_green, uint32 end_blue, uint32 rectangle)
 {
-    uint32 object, state, offset, copy;
+    uint32 object, state, offset, copy, first, second;
+    POLY_FT4 *first_packet, *second_packet;
     sint32 divisor, red_step, green_step, blue_step;
-    FUNCTION_MARKER(0x8004F748u, "LEVEL.BIN");
-    red &= 255u; green &= 255u; blue &= 255u;
-    end_red &= 255u; end_green &= 255u; end_blue &= 255u;
-    object = level_sub_8006B5B8(0u, 0x74u, 0xFFFFFFFFu, 0u, 0u, 0u, 0u, 0u);
-    if (!object) return 0u;
-    w_u32(object + 8u, 50u);
-    w_u32(object + 12u, 0x20000u);
-    w_u32(object + 16u, 0x203u);
-    w_u32(object + 20u, 0u);
-    w_u32(object + 0x36Cu, 0x8004F488u);
-    state = r_u32(object + 0x388u);
-    if (mode) w_u32(object + 0x370u, 0u);
-    else if (flags & 1u) w_u32(object + 0x370u, 0x8004F670u);
+    FUNCTION_MARKER(0x8004F748, "LEVEL.BIN");
+    red &= 255; green &= 255; blue &= 255;
+    end_red &= 255; end_green &= 255; end_blue &= 255;
+    object = level_sub_8006B5B8(0, 0x74, 0xFFFFFFFF, 0, 0, 0, 0, 0);
+    if (!object) return 0;
+    w_u32(object + 8, 50);
+    w_u32(object + 12, 0x20000);
+    w_u32(object + 16, 0x203);
+    w_u32(object + 20, 0);
+    w_u32(object + 0x36C, 0x8004F488);
+    state = r_u32(object + 0x388);
+    if (mode) w_u32(object + 0x370, 0);
+    else if (flags & 1) w_u32(object + 0x370, 0x8004F670);
     divisor = (sint16)duration;
-    if (!divisor) moh_draft_fail_fast("Original fade duration divide trap", 0x8004F844u);
+    if (!divisor) draft_fail_fast("Original fade duration divide trap", 0x8004F844);
     red_step = ((sint32)end_red - (sint32)red) / divisor;
     green_step = ((sint32)end_green - (sint32)green) / divisor;
     blue_step = ((sint32)end_blue - (sint32)blue) / divisor;
-    w_u32(object + 0x374u, 0u);
-    w_u32(object + 0x378u, 0u);
-    w_u32(object + 0x384u, 0x8006A318u);
-    w_u32(state, flags); w_u32(state + 4u, mode);
-    w_u32(state + 8u, duration); w_u32(state + 12u, delay);
-    w_u8(state + 24u, (uint8)red); w_u8(state + 25u, (uint8)green); w_u8(state + 26u, (uint8)blue);
-    w_u16(state + 16u, (uint16)red_step); w_u16(state + 18u, (uint16)green_step); w_u16(state + 20u, (uint16)blue_step);
-    if (flags & 4u) {
-        if (!duration) moh_draft_fail_fast("Original fade scale divide trap", 0x8004F934u);
-        w_u32(state + 108u, 0x300000u);
-        w_u32(state + 112u, 0x300000u / duration);
-    } else { w_u32(state + 108u, 0u); w_u32(state + 112u, 0u); }
-    setPolyFT4((POLY_FT4 *)moh_draft_guest_pointer(state + 28u, 40u));
-    setPolyFT4((POLY_FT4 *)moh_draft_guest_pointer(state + 68u, 40u));
-    w_u8(state + 32u, (uint8)red); w_u8(state + 33u, (uint8)green); w_u8(state + 34u, (uint8)blue);
-    w_u8(state + 72u, (uint8)red); w_u8(state + 73u, (uint8)green); w_u8(state + 74u, (uint8)blue);
-    for (copy = 0u; copy < 2u; ++copy) {
-        offset = copy * 40u;
-        w_u8(state + offset + 40u, 252u); w_u8(state + offset + 41u, 0u);
-        w_u8(state + offset + 48u, 255u); w_u8(state + offset + 49u, 0u);
-        w_u8(state + offset + 56u, 252u); w_u8(state + offset + 57u, 3u);
-        w_u8(state + offset + 64u, 255u); w_u8(state + offset + 65u, 3u);
+    w_u32(object + 0x374, 0);
+    w_u32(object + 0x378, 0);
+    w_u32(object + 0x384, 0x8006A318);
+    w_u32(state, flags); w_u32(state + 4, mode);
+    w_u32(state + 8, duration); w_u32(state + 12, delay);
+    w_u8(state + 24, red); w_u8(state + 25, green); w_u8(state + 26, blue);
+    w_u16(state + 16, red_step); w_u16(state + 18, green_step); w_u16(state + 20, blue_step);
+    if (flags & 4) {
+        if (!duration) draft_fail_fast("Original fade scale divide trap", 0x8004F934);
+        w_u32(state + 108, 0x300000);
+        w_u32(state + 112, 0x300000 / duration);
+    } else { w_u32(state + 108, 0); w_u32(state + 112, 0); }
+    first_packet = psx_addr(state + 28, sizeof(*first_packet));
+    SetPolyFT4(first_packet);
+    second_packet = psx_addr(state + 68, sizeof(*second_packet));
+    SetPolyFT4(second_packet);
+    w_u8(state + 32, red); w_u8(state + 33, green); w_u8(state + 34, blue);
+    w_u8(state + 72, red); w_u8(state + 73, green); w_u8(state + 74, blue);
+    for (copy = 0; copy < 2; ++copy) {
+        offset = copy * 40;
+        w_u8(state + offset + 40, 252); w_u8(state + offset + 41, 0);
+        w_u8(state + offset + 48, 255); w_u8(state + offset + 49, 0);
+        w_u8(state + offset + 56, 252); w_u8(state + offset + 57, 3);
+        w_u8(state + offset + 64, 255); w_u8(state + offset + 65, 3);
     }
-    w_u16(state + 50u, (uint16)getTPage(0, 1, 960, 0));
-    w_u16(state + 90u, (uint16)getTPage(0, 1, 960, 0));
-    setSemiTrans((POLY_FT4 *)moh_draft_guest_pointer(state + 28u, 40u), 1);
-    setSemiTrans((POLY_FT4 *)moh_draft_guest_pointer(state + 68u, 40u), 1);
-    { uint32 page0 = r_u16(state + 50u), page1 = r_u16(state + 90u);
-      w_u16(state + 50u, (uint16)((page0 & 0xFF9Fu) | 0x40u));
-      w_u16(state + 90u, (uint16)((page1 & 0xFF9Fu) | 0x40u)); }
-    w_u16(state + 42u, (uint16)getClut(992, 253));
-    w_u16(state + 82u, (uint16)getClut(992, 253));
-    for (copy = 0u; copy < 2u; ++copy) {
-        offset = state + copy * 40u;
+    w_u16(state + 50, GetTPage(0, 1, 960, 0));
+    w_u16(state + 90, GetTPage(0, 1, 960, 0));
+    SetSemiTrans(first_packet, 1);
+    SetSemiTrans(second_packet, 1);
+    { uint32 page0 = r_u16(state + 50), page1 = r_u16(state + 90);
+      w_u16(state + 50, ((page0 & 0xFF9F) | 0x40));
+      w_u16(state + 90, ((page1 & 0xFF9F) | 0x40)); }
+    w_u16(state + 42, GetClut(992, 253));
+    w_u16(state + 82, GetClut(992, 253));
+    for (copy = 0; copy < 2; ++copy) {
+        offset = state + copy * 40;
         if (rectangle) {
-            w_u16(offset + 36u, r_u16(rectangle));
-            w_u16(offset + 38u, r_u16(rectangle + 2u));
-            w_u16(offset + 44u, (uint16)(r_u16(rectangle) + r_u16(rectangle + 4u)));
-            w_u16(offset + 46u, r_u16(rectangle + 2u));
-            w_u16(offset + 52u, r_u16(rectangle));
-            w_u16(offset + 54u, (uint16)(r_u16(rectangle + 2u) + r_u16(rectangle + 6u)));
-            w_u16(offset + 60u, (uint16)(r_u16(rectangle) + r_u16(rectangle + 4u)));
-            w_u16(offset + 62u, (uint16)(r_u16(rectangle + 2u) + r_u16(rectangle + 6u)));
+            w_u16(offset + 36, r_u16(rectangle));
+            w_u16(offset + 38, r_u16(rectangle + 2));
+            first = r_u16(rectangle); second = r_u16(rectangle + 4);
+            w_u16(offset + 44, first + second);
+            w_u16(offset + 46, r_u16(rectangle + 2));
+            w_u16(offset + 52, r_u16(rectangle));
+            first = r_u16(rectangle + 2); second = r_u16(rectangle + 6);
+            w_u16(offset + 54, first + second);
+            first = r_u16(rectangle); second = r_u16(rectangle + 4);
+            w_u16(offset + 60, first + second);
+            first = r_u16(rectangle + 2); second = r_u16(rectangle + 6);
+            w_u16(offset + 62, first + second);
         } else {
-            w_u16(offset + 36u, 0u); w_u16(offset + 38u, 0u);
-            w_u16(offset + 44u, 0u); w_u16(offset + 46u, 240u);
-            w_u16(offset + 52u, 512u); w_u16(offset + 54u, 0u);
-            w_u16(offset + 60u, 512u); w_u16(offset + 62u, 240u);
+            w_u16(offset + 36, 0); w_u16(offset + 38, 0);
+            w_u16(offset + 44, 0); w_u16(offset + 46, 240);
+            w_u16(offset + 52, 512); w_u16(offset + 54, 0);
+            w_u16(offset + 60, 512); w_u16(offset + 62, 240);
         }
     }
     level_sub_8006B834(object);
     return object;
 }
 
-void level_sub_80054554(uint32 slot)
+void sub_80054554(uint32 index)
 {
-    FUNCTION_MARKER(0x80054554u, "LEVEL.BIN");
-    w_u32(0x8009931Cu + slot * 648u, 0u);
-    w_u32(0x80099318u + slot * 648u, 0u);
+    uint32 group = 0x80099098 + index * 0x288;
+    FUNCTION_MARKER(0x80054554, "LEVEL.BIN");
+    w_u32(group + 0x284, 0); w_u32(group + 0x280, 0);
 }
 
-void level_sub_80061A2C(uint32 player, uint32 state)
+void sub_80061A2C(uint32 player, uint32 state)
 {
     uint32 index, count, weapon, record, amount, initial_health, unlimited;
     sint32 first = -1, special = -1;
     FUNCTION_MARKER(0x80061A2Cu, "LEVEL.BIN");
-    level_sub_8006192C();
+    sub_8006192C();
     initial_health = r_u32(player + 0xF0u);
     w_u32(player + 0x38u, 0u); w_u32(player + 0x3Cu, 0u); w_u32(player + 0x40u, 0u);
     w_u32(player + 0x284u, 0u); w_u32(player + 0xF4u, initial_health);
@@ -524,30 +689,36 @@ void level_sub_80061A2C(uint32 player, uint32 state)
 
 void level_sub_80088744(uint32 positions, uint32 count)
 {
-    uint32 random, color = 0x8009EC6Cu, color_index, index, output = 0x8009F48Cu;
-    sint32 y, radius, cosine, sine;
-    FUNCTION_MARKER(0x80088744u, "LEVEL.BIN");
-    random = moh_draft_missing_call(0x8001552Cu);
-    color_index = ((uint32)((sint32)random >> 12)) & 7u;
-    count &= 65535u;
-    for (index = 0u; index < count; ++index, output += 4u, positions += 8u) {
-        color += color_index;
-        w_u8(output, r_u8(color)); w_u8(output + 1u, r_u8(color + 1u));
-        color_index = (color_index + 1u) & 7u;
-        w_u8(output + 2u, r_u8(color + 2u));
-        random = moh_draft_missing_call(0x8001552Cu);
-        y = (sint16)(0u - ((r_u8(r_u32(0x8009CC64u) + 0x58Fu) << 8) + ((random * 0x5FFFu) >> 15)));
-        w_u16(positions + 2u, (uint16)y);
-        random = moh_draft_missing_call(0x8001552Cu);
-        radius = (sint32)moh_draft_missing_call(0x80016188u, (uint32)(0x6FFF - y) * (uint32)(y + 0x6FFF));
-        random = (random >> 3) & 65535u;
-        cosine = rcos((sint32)random); sine = rsin((sint32)random);
-        w_u16(positions, (uint16)((sint32)((uint32)radius * (uint32)cosine) >> 12));
-        w_u16(positions + 4u, (uint16)((sint32)((uint32)radius * (uint32)sine) >> 12));
+    uint32 random, color = 0x8009EC6C, output = 0x8009F48C, step, index, bias, square, angle, root, product;
+    sint32 y, cosine, sine;
+    FUNCTION_MARKER(0x80088744, "LEVEL.BIN");
+    random = sub_8001552C();
+    step = (random >> 12) & 7;
+    count &= 0xFFFF;
+    for (index = 0; index < count; ++index, output += 4, positions += 8) {
+        color += step;
+        w_u8(output, r_u8(color));
+        w_u8(output + 1, r_u8(color + 1));
+        step = (step + 1) & 7;
+        w_u8(output + 2, r_u8(color + 2));
+        random = sub_8001552C();
+        bias = r_u8(r_u32(0x8009CC64) + 0x58F);
+        y = (sint16)(0 - ((bias << 8) + ((random * 0x5FFF) >> 15)));
+        square = (0x6FFF - y) * (y + 0x6FFF);
+        w_u16(positions + 2, y);
+        random = sub_8001552C();
+        angle = (random >> 3) & 0xFFFF;
+        root = SquareRoot0PSX(square, 0x8003440C);
+        cosine = rcos(angle);
+        sine = rsin(angle);
+        product = root * (uint32)cosine;
+        w_u16(positions, (sint32)product >> 12);
+        product = root * (uint32)sine;
+        w_u16(positions + 4, (sint32)product >> 12);
     }
 }
 
-void level_sub_8006192C(void)
+void sub_8006192C(void)
 {
     uint32 index;
     FUNCTION_MARKER(0x8006192Cu, "LEVEL.BIN");
@@ -557,78 +728,91 @@ void level_sub_8006192C(void)
 
 uint32 level_sub_8003FBFC(uint32 player)
 {
-    uint32 controller = 0u, layer, block, index, record, flags, mask, buttons;
-    uint32 result = 0u, active, frame, cursor = 0u, offset, target, instruction;
-    FUNCTION_MARKER(0x8003FBFCu, "LEVEL.BIN");
-    if (r_u32(player + 12u) & 1u) controller = r_u8(r_u32(player + 0x388u) + 0x152u);
-    if ((sint32)r_u32(player + 0x44u) > 0) {
-        flags = r_u32(player + 0x38u); mask = r_u32(player + 0x44u);
-        w_u32(player + 0x38u, flags & 0xFFFFF9FFu); w_u32(player + 0x44u, mask - 1u);
+    uint32 matched = 0, controller = 0, value, flags, stream, state, model_state, index, offset;
+    uint32 entry, conditions, edge, mask, held, cursor, opcode, target;
+    FUNCTION_MARKER(0x8003FBFC, "LEVEL.BIN");
+    if (r_u32(player + 0xC) & 1) controller = r_u8(r_u32(player + 0x388) + 0x152);
+    if (r_s32(player + 0x44) > 0) {
+        flags = r_u32(player + 0x38); value = r_u32(player + 0x44);
+        w_u32(player + 0x38, flags & 0xFFFFF9FF); w_u32(player + 0x44, value - 1);
     }
-    if ((sint32)r_u32(player + 0x48u) > 0) {
-        flags = r_u32(player + 0x38u); mask = r_u32(player + 0x48u);
-        w_u32(player + 0x38u, flags & 0xFFE7FE1Fu); w_u32(player + 0x48u, mask - 1u);
+    if (r_s32(player + 0x48) > 0) {
+        flags = r_u32(player + 0x38); value = r_u32(player + 0x48);
+        w_u32(player + 0x38, flags & 0xFFE7FE1F); w_u32(player + 0x48, value - 1);
     }
-    for (layer = 0u; layer < 2u; ++layer) {
-        block = player + 0x104u + layer * 0x74u;
-        if (!r_u32(block + 16u)) continue;
-        frame = r_u32(player + 0x100u) + 0x5Cu;
-        for (index = 0u; index < r_u32(player + 0x1ECu); ++index) {
-            offset = index * 60u;
-            record = r_u32(block + 32u) + offset;
-            flags = r_u32(record);
-            if (!flags) { if (result) break; else continue; }
-            active = (r_u32(record + 4u) & 0xC0u) != 0u;
-            if ((flags & 1u) && !moh_draft_missing_call(0x8004D590u, controller, r_u32(record + 8u), active, 0u)) continue;
-            if ((flags & 2u) && active) {
-                record = r_u32(block + 32u) + offset;
-                mask = r_u32(record + 12u);
-                buttons = r_u32(0x80093B7Cu + controller * 4u) & mask;
-                if (buttons || !(r_u32(0x80093B84u + controller * 4u) & mask)) continue;
+    for (stream = 0; stream < 2; ++stream) {
+        state = player + 0x104 + stream * 116;
+        if (!r_u32(state + 16)) continue;
+        model_state = r_u32(player + 0x100) + 0x5C;
+        offset = 0;
+        for (index = 0; index < r_u32(player + 0x1EC); ++index, offset += 60) {
+            entry = r_u32(state + 32) + offset;
+            conditions = r_u32(entry);
+            if (!conditions) {
+                if (matched) break;
+                continue;
             }
-            if (flags & 4u) {
-                mask = r_u32(r_u32(block + 32u) + offset + 16u);
-                if ((mask & r_u32(player + 0x38u)) != mask) continue;
+            edge = (r_u32(entry + 4) & 0xC0) != 0;
+            if ((conditions & 1) && !sub_8004D590(controller, r_u32(entry + 8), edge, 0)) continue;
+            if ((conditions & 2) && edge) {
+                entry = r_u32(state + 32) + offset;
+                mask = r_u32(entry + 12);
+                held = r_u32(0x80093B7C + controller * 4) & mask;
+                if (held) continue;
+                if (!(r_u32(0x80093B84 + controller * 4) & mask)) continue;
             }
-            if ((flags & 8u) && (r_u32(r_u32(block + 32u) + offset + 20u) & r_u32(player + 0x38u))) continue;
-            if (flags & 16u) {
-                mask = r_u32(r_u32(block + 32u) + offset + 24u);
-                if ((mask & r_u32(player + 0x3Cu)) != mask) continue;
+            if (conditions & 4) {
+                entry = r_u32(state + 32) + offset;
+                mask = r_u32(entry + 16); value = r_u32(player + 0x38);
+                if ((mask & value) != mask) continue;
             }
-            if ((flags & 32u) && (r_u32(r_u32(block + 32u) + offset + 28u) & r_u32(player + 0x3Cu))) continue;
-            if (flags & 64u) {
-                mask = r_u32(r_u32(block + 32u) + offset + 32u);
-                if ((mask & r_u32(player + 0x40u)) != mask) continue;
+            if (conditions & 8) {
+                entry = r_u32(state + 32) + offset;
+                value = r_u32(player + 0x38); mask = r_u32(entry + 20);
+                if (mask & value) continue;
             }
-            if ((flags & 128u) && (r_u32(r_u32(block + 32u) + offset + 36u) & r_u32(player + 0x40u))) continue;
-            record = r_u32(block + 32u) + offset;
-            instruction = record + 40u;
-            target = r_u8(record + 43u);
-            if (target == 0x26u) {
-                target = r_u32(block + 16u);
-                mask = r_u16(record + 40u);
-                target = r_u32(target + 12u);
-                w_u16(block + 24u, 65535u); w_u16(block + 28u, 0u); w_u16(block + 30u, 0u);
-                w_u32(block + 20u, target + mask * 4u);
-            } else if (target != 0x38u) {
-                if (!cursor) {
-                    cursor = sub_80036BF0(4u);
-                    if (!cursor) moh_draft_fail_fast("Missing animation instruction cursor", 0x8003FBFCu);
-                }
-                w_u32(cursor, instruction);
-                level_sub_8005D18C(cursor, player, block, frame, 0u, layer);
+            if (conditions & 0x10) {
+                entry = r_u32(state + 32) + offset;
+                mask = r_u32(entry + 24); value = r_u32(player + 0x3C);
+                if ((mask & value) != mask) continue;
             }
-            result = 1u;
+            if (conditions & 0x20) {
+                entry = r_u32(state + 32) + offset;
+                value = r_u32(player + 0x3C); mask = r_u32(entry + 28);
+                if (mask & value) continue;
+            }
+            if (conditions & 0x40) {
+                entry = r_u32(state + 32) + offset;
+                mask = r_u32(entry + 32); value = r_u32(player + 0x40);
+                if ((mask & value) != mask) continue;
+            }
+            if (conditions & 0x80) {
+                entry = r_u32(state + 32) + offset;
+                value = r_u32(player + 0x40); mask = r_u32(entry + 36);
+                if (mask & value) continue;
+            }
+            entry = r_u32(state + 32) + offset;
+            cursor = entry + 40;
+            opcode = r_u8(entry + 43);
+            if (opcode == 0x26) {
+                target = r_u32(state + 16);
+                value = r_u16(entry + 40);
+                target = r_u32(target + 12);
+                w_u16(state + 24, 0xFFFF); w_u16(state + 28, 0); w_u16(state + 30, 0);
+                w_u32(state + 20, target + (value << 2));
+            } else if (opcode != 0x38) {
+                level_script_step_native(xport_host_ref(&cursor), player, state, model_state, 0, stream);
+            }
+            matched = 1;
             break;
         }
     }
-    if (cursor) sub_80036E44(cursor);
-    return result;
+    return matched;
 }
 
 void level_sub_8007DD4C(uint32 player)
 {
-    uint32 state, value, weapon, record, enabled, sound_flags;
+    uint32 state, value, weapon, record, enabled, sound_flags, model, identity;
     sint32 slot, bank, sample;
     FUNCTION_MARKER(0x8007DD4Cu, "LEVEL.BIN");
     state = r_u32(player + 0x388u);
@@ -642,12 +826,14 @@ void level_sub_8007DD4C(uint32 player)
     w_u32(state, r_u32(state) & 0xFFFFFFDFu);
     slot = (sint8)r_u8(state + 84u);
     w_u8(state + 85u, r_u8(0x8009E878u + (uint32)slot));
-    level_sub_8006B234(r_u32(player + 0x100u), player, 0u);
+    sub_8006B234(r_u32(player + 0x100u), player, 0u);
     weapon = r_u8(state + 85u);
     record = 0x80093640u + weapon * 68u;
     w_u16(state + 0x156u, r_u16(record + 40u));
     w_u32(state + 64u, (uint32)(sint32)(sint16)r_u16(record + 4u));
-    level_sub_8006B1C4(r_u32(player + 0x100u), r_u32(record), 0x147u, player);
+    model = r_u32(player + 0x100u);
+    identity = r_u32(record);
+    level_sub_8006B1C4(model, identity, 0x147u, player);
     level_sub_8003F454(player, 2, 1u, 0u);
     level_sub_8003F8F0(player);
     level_sub_80046574(player);
@@ -657,7 +843,7 @@ void level_sub_8007DD4C(uint32 player)
         weapon = r_u8(0x8009E878u + (uint32)slot);
         enabled = (r_u16(0x8009366Au + weapon * 68u) & 1u) == 0u;
     }
-    level_sub_8005C97C(player, 16u, enabled);
+    sub_8005C97C(player, 16u, enabled);
     level_sub_8004249C(player, 10u);
     record = 0x80093640u + r_u8(state + 85u) * 68u;
     sound_flags = (r_u16(record + 42u) >> 3) & 2u;
@@ -668,7 +854,7 @@ void level_sub_8007DD4C(uint32 player)
         level_sub_80041CE8((uint32)bank, sample, player, 0x10000u,
             0u, 0x8000u, 0x3334u, 0u, 0u, 0u, sound_flags);
     }
-    level_sub_8005C97C(player, 17u, 0u);
+    sub_8005C97C(player, 17u, 0u);
     value = r_u32(state);
     w_u32(state + 0x13Cu, 0u);
     if (value & 2u) w_u32(player + 0x2D4u, 0x500000u);
@@ -699,96 +885,131 @@ void level_sub_80080240(uint32 object, uint32 delta)
     w_u16(record, (uint16)(r_u16(record) + 1u));
 }
 
-void level_sub_8006B234(uint32 instance, uint32 object, uint32 deferred)
+void sub_8006B234(uint32 instance, uint32 object, uint32 deferred)
 {
-    uint32 index = 0u, flags, data, type;
-    FUNCTION_MARKER(0x8006B234u, "LEVEL.BIN");
+    uint32 index, offset, data, allocation, flags, type;
+    FUNCTION_MARKER(0x8006B234, "LEVEL.BIN");
     if (!instance) return;
-    if (object) {
-        while (index < r_u16(object + 54u)) {
-            level_sub_8006B234(r_u32(r_u32(object + 0x304u) + index * 72u + 60u), 0u, 2u);
+    if (object && r_u16(object + 0x36)) {
+        index = 0;
+        offset = 0;
+        do {
+            data = r_u32(object + 0x304);
+            allocation = r_u32(data + offset + 0x3C);
             ++index;
-        }
+            sub_8006B234(allocation, 0, 2);
+            offset += 0x48;
+        } while ((sint32)index < (sint32)r_u16(object + 0x36));
     }
-    flags = r_u32(instance + 4u);
-    if (flags & 8u) {
-        data = r_u32(instance + 8u);
-        w_u32(instance + 4u, flags & 0xFFFFFFF7u);
-        w_u32(data + 28u, 0u);
+    flags = r_u32(instance + 4);
+    if (flags & 8) {
+        data = r_u32(instance + 8);
+        w_u32(instance + 4, flags & 0xFFFFFFF7);
+        w_u32(data + 0x1C, 0);
     }
-    /* The original recursively supplied null object still reads guest address 8 */
-    type = r_u32(object + 8u);
-    if (type == 0x1402u || type == 0x1405u)
-        moh_draft_missing_call(0x8008ECA0u, r_u32(instance), deferred);
-    else {
-        if (r_u32(instance)) level_sub_8008A4F8(r_u32(instance), deferred);
-        w_u32(instance, 0u);
+    /* the original reads guest address 8 even when the recursive owner is zero */
+    type = r_u32(object + 8);
+    if (type == 0x1402 || type == 0x1405) {
+        allocation = r_u32(instance);
+        sub_8008ECA0(allocation, deferred);
+    } else {
+        allocation = r_u32(instance);
+        if (allocation) sub_8008A4F8(r_u32(instance), deferred);
+        w_u32(instance, 0);
     }
 }
 
 uint32 level_sub_8006B1C4(uint32 instance, uint32 identity, uint32 flags, uint32 object)
 {
-    sint32 index;
-    FUNCTION_MARKER(0x8006B1C4u, "LEVEL.BIN");
-    index = (sint32)level_sub_8006A910(identity);
-    if (index < 0) { w_u32(instance, 0u); return 0u; }
-    return level_sub_8006A96C(instance, level_sub_8006A8FC((uint32)index), flags, object);
+    uint32 index, material;
+    FUNCTION_MARKER(0x8006B1C4, "LEVEL.BIN");
+    index = level_sub_8006A910(identity);
+    if ((sint32)index < 0) {
+        w_u32(instance, 0);
+        return 0;
+    }
+    material = level_sub_8006A8FC(index);
+    return level_sub_8006A96C(instance, material, flags, object);
 }
 
 void level_sub_8004249C(uint32 object, uint32 value)
 {
-    uint32 index, view;
+    uint32 channel, record;
     FUNCTION_MARKER(0x8004249Cu, "LEVEL.BIN");
-    view = sub_80036BF0(4u);
-    if (!view) moh_draft_fail_fast("Missing voice object view", 0x8004249Cu);
-    w_u32(view, object);
-    for (index = 1u; index < 24u; ++index) {
-        if (level_sub_8006D7D0(0x80091160u + index * 52u, view)) {
-            w_u8(0x80091190u + (index - 1u) * 52u + 15u, 0u);
-            w_u8(0x80091190u + (index - 1u) * 52u + 17u, (uint8)value);
-            w_u8(0x80091190u + (index - 1u) * 52u + 18u, (uint8)value);
+    /* input adapter TODO: retain this initialized four-byte word through the loop */
+    
+    for (channel = 1u; channel < 24u; ++channel) {
+        record = 0x8009115Cu + channel * 52u;
+        if (object_handle_equals_refs_native(record + 4u, xport_host_ref(&object), 0)) {
+            w_u8(record + 0xFu, 0u);
+            w_u8(record + 0x11u, value);
+            w_u8(record + 0x12u, value);
         }
     }
-    sub_80036E44(view);
 }
 
 void level_sub_8006DCAC(uint32 destination, uint32 object, uint32 mode, uint32 kind, uint32 values)
 {
-    uint32 first, second;
-    FUNCTION_MARKER(0x8006DCACu, "LEVEL.BIN");
-    w_u16(destination, (uint16)kind); w_u16(destination + 2u, 0u);
-    first = r_u32(values); second = r_u32(values + 4u);
-    w_u32(destination + 4u, first); w_u32(destination + 8u, second);
-    level_sub_8006D84C(destination + 24u, object);
-    w_u32(destination + 28u, mode);
-    level_sub_8006E004(destination + 112u, 1008u, 128u, 31u, 31u, 8u, 992u, 249u, 2u, 1u);
+    uint32 words[2], index, address, tail, shift, high, low;
+    FUNCTION_MARKER(0x8006DCAC, "LEVEL.BIN");
+    w_u16(destination, kind);
+    w_u16(destination + 2, 0);
+    /* retain both unaligned loads before either destination word */
+    for (index = 0; index < 2; ++index) {
+        address = values + index * 4;
+        tail = (address + 3) & 3;
+        high = r_masked_u32((address + 3) & 0xFFFFFFFC, (1 << (tail + 1)) - 1);
+        shift = (address & 3) * 8;
+        low = r_masked_u32(address & 0xFFFFFFFC, (15 << (address & 3)) & 15);
+        words[index] = shift ? (low >> shift) | (high << (32 - shift)) : low;
+    }
+    for (index = 0; index < 2; ++index) {
+        address = destination + 4 + index * 4;
+        tail = (address + 3) & 3;
+        w_masked_u32((address + 3) & 0xFFFFFFFC, words[index] >> (24 - tail * 8), (1 << (tail + 1)) - 1);
+        shift = (address & 3) * 8;
+        w_masked_u32(address & 0xFFFFFFFC, words[index] << shift, (15 << (address & 3)) & 15);
+    }
+    level_sub_8006D84C(destination + 0x18, object);
+    w_u32(destination + 0x1C, mode);
+    level_sub_8006E004(destination + 0x70, 0x3F0, 0x80, 0x1F, 0x1F, 8, 0x3E0, 0xF9, 2, 1);
 }
 
-uint32 level_sub_8006D7D0(uint32 handle, uint32 object_view)
+uint32 object_handle_equals_refs_native(uint32 handle, XportMemoryRef object, uint32 peer_overlay)
 {
-    uint32 reference, object = 0u;
-    FUNCTION_MARKER(0x8006D7D0u, "LEVEL.BIN");
-    if (level_sub_8006D8AC(handle)) return r_u32(object_view) == 0u;
-    reference = r_u32(handle);
-    if (reference) object = r_u32(0x8009D678u + (reference & 65535u) * 4u);
-    return r_u32(object_view) == object;
+    uint32 invalid, reference, resolved = 0, value;
+    if (peer_overlay) invalid = sub_80068A64(handle);
+    else invalid = sub_8006D8AC(handle);
+    if (!invalid) {
+        reference = r_u32(handle);
+        if (reference) resolved = r_u32((peer_overlay ? 0x80099460 : 0x8009D678) + (reference & 0xFFFF) * 4);
+    }
+    if (object.kind == XPORT_MEMORY_REF_GUEST) value = r_u32(object.guest_address);
+    else memcpy(&value, object.host_pointer, sizeof(value));
+    return value == resolved;
+}
+
+uint32 sub_8006D7D0(uint32 handle, uint32 object_view)
+{
+    FUNCTION_MARKER(0x8006D7D0, "LEVEL.BIN");
+    return object_handle_equals_refs_native(handle, xport_guest_ref(object_view), 0);
 }
 
 void level_sub_8006E004(uint32 destination, uint32 x, uint32 y, uint32 width,
     uint32 height, uint32 depth, uint32 clut_x, uint32 clut_y, uint32 mode, uint32 enabled)
 {
-    FUNCTION_MARKER(0x8006E004u, "LEVEL.BIN");
-    w_u16(destination, 0u);
-    w_u16(destination + 16u, (uint16)width); w_u16(destination + 2u, (uint16)width);
-    w_u16(destination + 6u, (uint16)x); w_u16(destination + 8u, (uint16)y);
-    w_u8(destination + 22u, 0u); w_u8(destination + 23u, 0u);
-    w_u16(destination + 18u, (uint16)height); w_u16(destination + 4u, (uint16)height);
-    w_u16(destination + 10u, (uint16)depth); w_u16(destination + 12u, (uint16)clut_x);
-    w_u16(destination + 14u, (uint16)clut_y);
-    w_u8(destination + 20u, (uint8)mode); w_u8(destination + 21u, (uint8)enabled);
+    FUNCTION_MARKER(0x8006E004, "LEVEL.BIN");
+    w_u16(destination, 0);
+    w_u16(destination + 16, width); w_u16(destination + 2, width);
+    w_u16(destination + 6, x); w_u16(destination + 8, y);
+    w_u8(destination + 22, 0); w_u8(destination + 23, 0);
+    w_u16(destination + 18, height); w_u16(destination + 4, height);
+    w_u16(destination + 10, depth); w_u16(destination + 12, clut_x);
+    w_u16(destination + 14, clut_y);
+    w_u8(destination + 20, mode); w_u8(destination + 21, enabled);
 }
 
-void level_sub_8008A4F8(uint32 allocation, uint32 deferred)
+void sub_8008A4F8(uint32 allocation, uint32 deferred)
 {
     uint32 count;
     FUNCTION_MARKER(0x8008A4F8u, "LEVEL.BIN");
@@ -811,85 +1032,114 @@ sint32 level_sub_80041AA0(void)
     return -1;
 }
 
-sint32 level_sub_80041CE8(uint32 bank, sint32 sample, uint32 object, uint32 volume,
-    uint32 volume_random, uint32 pitch, uint32 pitch_random, uint32 state, uint32 priority, uint32 distance, uint32 flags)
+sint32 level_sub_80041CE8(uint32 bank, sint32 sample, uint32 object, uint32 volume, uint32 volume_random, uint32 pitch, uint32 pitch_random, uint32 state, uint32 priority, uint32 distance, uint32 flags)
 {
-    sint32 voice, left, right, remainder, denominator;
-    uint32 record, random, product, outputs = 0u;
+    uint32 channel, record, scaled, spread, divisor, random, value;
+    sint16 left = 0, right = 0;
     FUNCTION_MARKER(0x80041CE8u, "LEVEL.BIN");
-    bank &= 65535u;
-    if (bank >= 8u || sample < 0 || !r_u32(0x80091128u + bank * 4u)) return -1;
-    voice = level_sub_80041AA0();
-    if (voice == -1) return -1;
-    record = 0x8009115Cu + (uint32)voice * 52u;
-    w_u16(record + 12u, (uint16)bank); w_u32(record + 8u, (uint32)sample);
-    product = volume << 7;
-    w_u32(record + 20u, product);
-    if ((sint32)product > 0xFF0000) w_u32(record + 20u, 0xFF0000u);
-    w_u32(record + 24u, volume); w_u32(record + 28u, volume_random);
-    w_u32(record + 32u, pitch); w_u8(record + 14u, (uint8)priority);
-    w_u16(record + 40u, 0u); w_u32(record + 36u, pitch_random);
-    w_u8(record + 19u, (uint8)distance);
+    bank &= 0xFFFFu;
+    if (bank >= 8u || sample < 0) return -1;
+    if (!r_u32(0x80091128u + (bank << 2))) return -1;
+    channel = (uint32)level_sub_80041AA0();
+    if (channel == 0xFFFFFFFFu) return -1;
+    record = 0x8009115Cu + channel * 52u;
+    w_u16(record + 0xCu, bank);
+    w_u32(record + 8u, (uint32)sample);
+    scaled = volume << 7;
+    w_u32(record + 0x14u, scaled);
+    if ((sint32)scaled > 0xFF0000) w_u32(record + 0x14u, 0xFF0000u);
+    w_u32(record + 0x18u, volume);
+    w_u32(record + 0x1Cu, volume_random);
+    w_u32(record + 0x20u, pitch);
+    w_u8(record + 0xEu, priority);
+    w_u16(record + 0x28u, 0u);
+    w_u32(record + 0x24u, pitch_random);
+    w_u8(record + 0x13u, distance);
     if (volume_random) {
-        random = moh_draft_missing_call(0x8001552Cu);
-        product = r_u32(record + 20u) * volume_random;
-        denominator = (sint32)(product << 1);
-        if (!denominator || (denominator == -1 && random == 0x80000000u))
-            moh_draft_fail_fast("Original voice variation divide trap", 0x80041E3Cu);
-        remainder = (sint32)random % denominator;
-        w_u32(record + 20u, r_u32(record + 20u) + product - (uint32)remainder);
+        random = sub_8001552C();
+        scaled = r_u32(record + 0x14u);
+        spread = scaled * volume_random;
+        divisor = spread << 1;
+        if (!divisor)
+            draft_fail_fast("Original sound division BREAK 0x1C00", 0x80041E3Cu);
+        if (divisor == 0xFFFFFFFFu && random == 0x80000000u)
+            draft_fail_fast("Original sound division BREAK 0x1800", 0x80041E54u);
+        value = spread - (uint32)((sint32)random % (sint32)divisor);
+        w_u32(record + 0x14u, scaled + value);
     }
-    w_u8(record + 15u, (uint8)state); w_u8(record + 18u, 0u); w_u8(record + 16u, 0u);
+    w_u8(record + 0xFu, state);
+    w_u8(record + 0x12u, 0u);
+    w_u8(record + 0x10u, 0u);
     level_sub_8006D84C(record + 4u, object);
     w_u32(record, flags);
-    if (!object || (r_u32(object + 12u) & 0x40000000u)) {
-        product = r_u32(record + 20u);
-        w_u16(record + 44u, 0u); w_u16(record + 46u, 0u); w_u16(record + 48u, 0u);
-        random = r_u8(0x800939FEu);
-        w_u32(record, r_u32(record) | 1u);
-        left = (sint16)((sint32)((uint32)((sint32)product >> 10) * random) >> 8);
+    if (!object || (r_u32(object + 0xCu) & 0x40000000u)) {
+        scaled = r_u32(record + 0x14u);
+        w_u16(record + 0x2Cu, 0u);
+        w_u16(record + 0x2Eu, 0u);
+        w_u16(record + 0x30u, 0u);
+        value = r_u8(0x800939FEu);
+        scaled = (uint32)((sint32)scaled >> 10) * value;
+        value = r_u32(record);
+        w_u32(record, value | 1u);
+        left = (sint16)((sint32)scaled >> 8);
         right = left;
     } else {
-        w_u16(record + 44u, r_u16(object + 0x20Eu));
-        w_u16(record + 46u, r_u16(object + 0x212u));
-        w_u16(record + 48u, r_u16(object + 0x216u));
-        outputs = sub_80036BF0(4u);
-        if (!outputs) moh_draft_fail_fast("Missing spatial voice outputs", 0x80041CE8u);
-        level_sub_80042AA4((uint32)voice, outputs, outputs + 2u, (sint32)distance);
-        left = (sint16)r_u16(outputs); right = (sint16)r_u16(outputs + 2u);
-        if (!left && !right) { left = 1; right = 1; }
+        value = r_u16(object + 0x20Eu);
+        w_u16(record + 0x2Cu, value);
+        value = r_u16(object + 0x212u);
+        w_u16(record + 0x2Eu, value);
+        value = r_u16(object + 0x216u);
+        w_u16(record + 0x30u, value);
+        sound_pan_refs_native(channel, xport_host_ref(&left), xport_host_ref(&right), (sint32)distance);
+        if (!left && !right) {
+            right = 1;
+            left = 1;
+        }
     }
-    level_sub_80041B04((sint16)bank, sample, (uint32)voice, left, right, pitch, pitch_random);
-    if (outputs) sub_80036E44(outputs);
-    return voice;
+    level_sub_80041B04(bank, sample, channel, left, right, pitch, pitch_random);
+    return channel;
 }
 
 void level_sub_80041B04(sint32 bank, sint32 sample, uint32 voice, sint32 left, sint32 right, uint32 pitch, uint32 pitch_random)
 {
-    uint32 table, product, base_pitch, random, offset = 0u, index;
-    sint32 variation;
+    uint32 bank_index, sample_index, table, value, product, base_pitch, random;
+    uint32 cursor, index, offset = 0u, address, flags;
+    sint32 sample_number, variation;
     FUNCTION_MARKER(0x80041B04u, "LEVEL.BIN");
-    table = r_u32(0x80091108u + (uint32)bank * 4u);
-    if (r_u16(table + (uint32)sample * 2u + 2u) < 13u) return;
-    moh_draft_missing_call(0x80015C08u, voice, (uint32)(sint32)(sint16)left, (uint32)(sint32)(sint16)right);
-    product = (uint32)(sint32)(sint16)r_u16(0x8009163Cu + (uint32)bank * 2u + (uint32)sample * 16u) * pitch;
+    bank_index = (uint32)bank;
+    sample_index = (uint32)sample;
+    sample_number = sample;
+    table = r_u32(0x800910E8u + (bank_index << 2) + 0x20u);
+    value = r_u16(table + (sample_index << 1) + 2u);
+    if (value < 13u) return;
+    SpuSetVoiceVolume((sint32)voice, (sint16)((uint32)left & 0x7FFFu), (sint16)((uint32)right & 0x7FFFu));
+    value = (uint32)(sint32)r_s16(0x8009163Cu + (bank_index << 1) + (sample_index << 4));
+    product = value * pitch;
     base_pitch = (uint32)((sint32)product >> 16);
     product = base_pitch * pitch_random;
     variation = (sint32)product >> 15;
     if (variation) {
-        random = moh_draft_missing_call(0x8001552Cu);
+        random = sub_8001552C();
         if (variation == -1 && random == 0x80000000u)
-            moh_draft_fail_fast("Original voice pitch divide trap", 0x80041BF8u);
+            draft_fail_fast("Original voice pitch division BREAK 0x1800", 0x80041BF8u);
         base_pitch += (uint32)((sint32)product >> 16) - (uint32)((sint32)random % variation);
     }
-    moh_draft_missing_call(0x800157BCu, voice, base_pitch & 65535u);
-    if (sample >= 0) {
-        table = r_u32(0x80091108u + (uint32)bank * 4u);
-        for (index = 0u; (sint32)index <= sample; ++index) offset += (uint32)r_u16(table + index * 2u) * 8u;
+    SpuSetVoicePitch((sint32)voice, (uint16)base_pitch);
+    if (sample_number >= 0) {
+        cursor = r_u32(0x800910E8u + (bank_index << 2) + 0x20u);
+        index = 0u;
+        do {
+            value = r_u16(cursor);
+            ++index;
+            offset += value << 3;
+            cursor += 2u;
+        } while ((sint32)index <= sample_number);
     }
-    moh_draft_missing_call(0x80015D38u, voice, r_u32(0x800910E8u + (uint32)bank * 4u) + offset);
-    moh_draft_missing_call(0x8001559Cu, voice, 0u, 0u, 0u, 3u, 15u, 1u, 1u, 3u);
-    w_u32(0x80090FC8u, r_u32(0x80090FC8u) | (1u << (voice & 31u)));
+    address = r_u32(0x800910E8u + (bank_index << 2));
+    draft_missing_call(0x80015D38u, voice, address + offset);
+    draft_missing_call(0x8001559Cu, voice, 0u, 0u, 0u, 3u, 15u, 1u, 1u, 3u);
+    flags = r_u32(0x80090FC8u);
+    w_u32(0x80090FC8u, flags | (1u << (voice & 31u)));
     w_u8(0x800910D0u + voice, 1u);
 }
 
@@ -899,199 +1149,253 @@ static sint32 life_fixed_reduce(uint32 product)
     return (sint32)product >> 12;
 }
 
+static void sound_relative_position_native(uint32 camera, uint32 position, XportMemoryRef output)
+{
+    uint32 state, handle, origin, first, second, third, x, y, z;
+    uint16 input, dx, dy, dz, coordinates[3];
+    sint32 coordinate;
+    state = r_u32(camera + 0x388);
+    handle = r_u32(state + 12);
+    origin = handle ? r_u32(0x8009D678 + (handle & 0xFFFF) * 4) : 0;
+    if (origin) {
+        handle = r_u32(state + 12);
+        origin = handle ? r_u32(0x8009D678 + (handle & 0xFFFF) * 4) : 0;
+    } else origin = camera;
+    coordinate = r_s16(origin + 0x20E); input = r_u16(position); dx = (uint16)(input - coordinate);
+    coordinate = r_s16(origin + 0x212); input = r_u16(position + 2); dy = (uint16)(input - coordinate);
+    coordinate = r_s16(origin + 0x216); input = r_u16(position + 4); dz = (uint16)(input - coordinate);
+    first = r_u32(state + 0x100); second = r_u32(state + 0x104);
+    xport_gte_write_control(0, first); xport_gte_write_control(1, second);
+    first = r_u32(state + 0x108); second = r_u32(state + 0x10C); third = r_u32(state + 0x110);
+    xport_gte_write_control(2, first); xport_gte_write_control(3, second); xport_gte_write_control(4, third);
+    xport_gte_write_control(5, 0); xport_gte_write_control(6, 0); xport_gte_write_control(7, 0);
+    xport_gte_write_data(0, dx | ((uint32)dy << 16));
+    /* vz0 discards the original word's unused upper half */
+    xport_gte_write_data(1, dz);
+    xport_gte_execute(0x486012);
+    x = xport_gte_read_data(9); y = xport_gte_read_data(10); z = xport_gte_read_data(11);
+    if (output.kind == XPORT_MEMORY_REF_GUEST) {
+        w_u16(output.guest_address, x); w_u16(output.guest_address + 2, y); w_u16(output.guest_address + 4, z);
+    } else {
+        coordinates[0] = (uint16)x; coordinates[1] = (uint16)y; coordinates[2] = (uint16)z;
+        memcpy(output.host_pointer, coordinates, sizeof(coordinates));
+    }
+}
+
 void level_sub_800427F4(uint32 camera, uint32 position, uint32 output)
 {
-    uint32 state, handle, origin, index, x, y, z;
-    FUNCTION_MARKER(0x800427F4u, "LEVEL.BIN");
-    state = r_u32(camera + 0x388u);
-    handle = r_u32(state + 12u);
-    origin = handle ? r_u32(0x8009D678u + (handle & 65535u) * 4u) : 0u;
-    if (origin) {
-        handle = r_u32(state + 12u);
-        origin = handle ? r_u32(0x8009D678u + (handle & 65535u) * 4u) : 0u;
-    } else origin = camera;
-    x = (uint16)(r_u16(position) - r_u16(origin + 0x20Eu));
-    y = (uint16)(r_u16(position + 2u) - r_u16(origin + 0x212u));
-    z = (uint16)(r_u16(position + 4u) - r_u16(origin + 0x216u));
-    for (index = 0u; index < 5u; ++index) xport_gte_write_control(index, r_u32(state + 0x100u + index * 4u));
-    xport_gte_write_control(5u, 0u); xport_gte_write_control(6u, 0u); xport_gte_write_control(7u, 0u);
-    xport_gte_write_data(0u, x | (y << 16));
-    /* The unused upper half of the original VZ word does not affect MVMVA */
-    xport_gte_write_data(1u, z);
-    xport_gte_execute(0x486012u);
-    x = xport_gte_read_data(9u); y = xport_gte_read_data(10u); z = xport_gte_read_data(11u);
-    w_u16(output, (uint16)x); w_u16(output + 2u, (uint16)y); w_u16(output + 4u, (uint16)z);
+    FUNCTION_MARKER(0x800427F4, "LEVEL.BIN");
+    sound_relative_position_native(camera, position, xport_guest_ref(output));
 }
 
 sint32 level_sub_80042998(sint32 distance, sint32 mode)
 {
-    uint32 denominator = 0x1B00u, product, attenuation;
-    sint32 amount;
-    FUNCTION_MARKER(0x80042998u, "LEVEL.BIN");
+    uint32 multiplier, shift, correction, master;
+    sint32 numerator, high, quotient, amount;
+    sint64 product;
+    FUNCTION_MARKER(0x80042998, "LEVEL.BIN");
     if (distance < 256) distance = 256;
-    if (mode == 1) denominator = 0x1F00u;
-    else if (mode == 2) denominator = 0x2300u;
-    else if (mode == 3) denominator = 0x2700u;
-    product = ((uint32)distance - 256u) << 12;
-    amount = (sint32)(4096u - (uint32)((sint32)product / (sint32)denominator));
-    attenuation = amount > 0 ? (uint32)amount : 0u;
-    return (sint32)(attenuation * r_u8(0x800939FEu)) >> 7;
+    numerator = (sint32)(((uint32)distance - 256) << 12);
+    if (mode == 1) { multiplier = 0x84210843; shift = 12; }
+    else if (mode == 2) { multiplier = 0xEA0EA0EB; shift = 13; }
+    else if (mode == 3) { multiplier = 0xD20D20D3; shift = 13; }
+    else { multiplier = 0x4BDA12F7; shift = 11; }
+    product = (sint64)numerator * (sint32)multiplier;
+    high = (sint32)(product >> 32);
+    correction = (uint32)high;
+    if (mode == 1 || mode == 2 || mode == 3) correction += (uint32)numerator;
+    quotient = ((sint32)correction >> shift) - (numerator >> 31);
+    amount = 4096 - quotient;
+    if (amount <= 0) amount = 0;
+    master = r_u8(0x800939FE);
+    return (sint32)((uint32)amount * master) >> 7;
 }
 
-void level_sub_80042AA4(uint32 voice, uint32 left_out, uint32 right_out, sint32 mode)
+void sound_pan_refs_native(uint32 voice, XportMemoryRef left_out, XportMemoryRef right_out, sint32 mode)
 {
-    PsxGteSnapshot snapshot;
-    uint32 saved[8], index, depth, base, vector, product;
-    sint32 x, y, z, largest, other, last, swap, magnitude, volume, left, right, scale;
-    FUNCTION_MARKER(0x80042AA4u, "LEVEL.BIN");
-    depth = r_u32(0x8009D320u);
-    base = 0x8009D324u + depth;
-    psx_gte_snapshot(&snapshot);
-    for (index = 0u; index < 4u; ++index) saved[index] = xport_load_le32((const uint8 *)&snapshot.rotation + index * 4u);
-    saved[4] = (uint32)(sint32)snapshot.rotation.m[2][2];
-    saved[5] = (uint32)snapshot.translation[0]; saved[6] = (uint32)snapshot.translation[1]; saved[7] = (uint32)snapshot.translation[2];
-    for (index = 0u; index < 6u; ++index) w_u32(base + index * 4u, saved[index]);
-    w_u32(0x8009D320u, depth + 32u);
-    w_u32(base + 24u, saved[6]); w_u32(base + 28u, saved[7]);
-    vector = sub_80036BF0(8u);
-    if (!vector) moh_draft_fail_fast("Missing spatial sound vector", 0x80042AA4u);
-    level_sub_800427F4(r_u32(0x8009D638u), 0x80091188u + voice * 52u, vector);
-    depth = r_u32(0x8009D320u) - 32u;
-    base = 0x8009D324u + depth;
-    w_u32(0x8009D320u, depth);
-    for (index = 0u; index < 8u; ++index) xport_gte_write_control(index, r_u32(base + index * 4u));
-    x = (sint16)r_u16(vector); y = (sint16)r_u16(vector + 2u); z = (sint16)r_u16(vector + 4u);
-    largest = x < 0 ? -x : x;
-    other = y < 0 ? -y : y;
-    last = z < 0 ? -z : z;
-    if (largest < other) { swap = largest; largest = other; other = swap; }
-    if (largest < last) { swap = largest; largest = last; last = swap; }
-    volume = level_sub_80042998(largest + ((other + last) >> 2), mode);
-    z = (sint16)r_u16(vector + 4u);
-    if (z > 400) {
-        x = (sint16)((sint16)r_u16(vector) / (z - 400));
-        w_u16(vector, (uint16)x);
-    }
-    x = (sint16)r_u16(vector);
-    magnitude = x < 0 ? -x : x;
+    sint16 vector[3];
+    uint16 output;
+    uint32 depth, base, camera, first_word, second_word;
+    sint32 x, y, z, largest, other, last, temporary, distance, magnitude, volume, left, right, scale;
+    depth = r_u32(0x8009D320); base = 0x8009D324 + depth;
+    first_word = xport_gte_read_control(0); second_word = xport_gte_read_control(1);
+    w_u32(base, first_word); w_u32(base + 4, second_word);
+    first_word = xport_gte_read_control(2); second_word = xport_gte_read_control(3);
+    w_u32(base + 8, first_word); w_u32(base + 12, second_word);
+    first_word = xport_gte_read_control(4); second_word = xport_gte_read_control(5);
+    w_u32(base + 16, first_word); w_u32(base + 20, second_word);
+    first_word = xport_gte_read_control(6); second_word = xport_gte_read_control(7);
+    camera = r_u32(0x8009D638);
+    w_u32(0x8009D320, depth + 32);
+    w_u32(base + 24, first_word); w_u32(base + 28, second_word);
+    sound_relative_position_native(camera, 0x80091188 + voice * 52, xport_host_ref(vector));
+    depth = r_u32(0x8009D320) - 32; base = 0x8009D324 + depth;
+    second_word = r_u32(base + 4); w_u32(0x8009D320, depth);
+    first_word = r_u32(base);
+    xport_gte_write_control(0, first_word); xport_gte_write_control(1, second_word);
+    second_word = r_u32(base + 12); first_word = r_u32(base + 8);
+    xport_gte_write_control(2, first_word); xport_gte_write_control(3, second_word);
+    second_word = r_u32(base + 20); first_word = r_u32(base + 16);
+    xport_gte_write_control(4, first_word); xport_gte_write_control(5, second_word);
+    second_word = r_u32(base + 28); first_word = r_u32(base + 24);
+    xport_gte_write_control(6, first_word); xport_gte_write_control(7, second_word);
+    x = vector[0]; y = vector[1]; z = vector[2];
+    largest = x < 0 ? -x : x; other = y < 0 ? -y : y; last = z < 0 ? -z : z;
+    if (largest < other) { temporary = largest; largest = other; other = temporary; }
+    if (largest < last) { temporary = largest; largest = last; last = temporary; }
+    distance = largest + ((other + last) >> 2);
+    volume = level_sub_80042998(distance, mode);
+    z = vector[2];
+    if (z > 400) vector[0] = (sint16)(vector[0] / (z - 400));
+    x = vector[0]; magnitude = x < 0 ? -x : x;
     if (magnitude > 1024) {
         if (x > 0) { left = 0; right = volume; }
         else { left = volume; right = 0; }
     } else {
-        if (x >= 0) {
-            right = life_fixed_reduce((uint32)(2048 + magnitude * 2) * (uint32)volume);
-            left = life_fixed_reduce((uint32)(2048 - magnitude * 2) * (uint32)volume);
-        } else {
-            right = life_fixed_reduce((uint32)(2048 - magnitude * 2) * (uint32)volume);
-            left = life_fixed_reduce((uint32)(2048 + magnitude * 2) * (uint32)volume);
-        }
+        /* bounded pan factors and volume keep these products within signed32 */
+        right = (2048 + x * 2) * volume / 4096;
+        left = (2048 - x * 2) * volume / 4096;
     }
-    if (!r_u8(0x80093A03u)) { right = (sint32)((uint32)left + (uint32)right) >> 1; left = right; }
-    scale = (sint16)r_u16(0x80091172u + voice * 52u);
-    product = (uint32)right * (uint32)scale; right = life_fixed_reduce(product);
-    product = (uint32)left * (uint32)scale; left = life_fixed_reduce(product);
-    w_u16(left_out, (uint16)((uint32)left << 6));
-    w_u16(right_out, (uint16)((uint32)right << 6));
-    sub_80036E44(vector);
+    if (!r_u8(0x80093A03)) { right = (left + right) >> 1; left = right; }
+    scale = r_s16(0x80091172 + voice * 52);
+    right = right * scale / 4096; left = left * scale / 4096;
+    output = (uint16)((uint32)left << 6);
+    if (left_out.kind == XPORT_MEMORY_REF_GUEST) w_u16(left_out.guest_address, output);
+    else memcpy(left_out.host_pointer, &output, sizeof(output));
+    output = (uint16)((uint32)right << 6);
+    if (right_out.kind == XPORT_MEMORY_REF_GUEST) w_u16(right_out.guest_address, output);
+    else memcpy(right_out.host_pointer, &output, sizeof(output));
 }
 
-void level_sub_80069D04(void)
+void level_sub_80042AA4(uint32 voice, uint32 left_out, uint32 right_out, sint32 mode)
 {
-    uint32 top, operation, value;
-    FUNCTION_MARKER(0x80069D04u, "LEVEL.BIN");
-    top = r_u32(0x8009D5A8u);
-    w_u32(0x8009D5A8u, top - 1u);
-    w_u32(0x8009D5A8u, top - 2u);
-    operation = r_u32(0x800AD264u + (top - 1u) * 8u);
-    value = r_u32(0x800AD264u + top * 8u);
-    level_sub_80052DC4(operation, value);
+    FUNCTION_MARKER(0x80042AA4, "LEVEL.BIN");
+    sound_pan_refs_native(voice, xport_guest_ref(left_out), xport_guest_ref(right_out), mode);
 }
 
-void level_sub_80052DC4(uint32 operation, uint32 value)
+void sub_80069D04(void)
 {
-    uint32 filename, format, mission, level;
+    uint32 index, first, second;
+    FUNCTION_MARKER(0x80069D04, "LEVEL.BIN");
+    index = r_u32(0x8009D5A8);
+    w_u32(0x8009D5A8, index - 1);
+    w_u32(0x8009D5A8, index - 2);
+    first = r_u32(0x800AD264 + ((index - 1) << 3));
+    second = r_u32(0x800AD264 + (index << 3));
+    sub_80052DC4(first, second);
+}
+
+void music_start_current_path_native(void)
+{
+    char filename[65];
+    const char *format;
+    uint32 mission, level;
     int length;
-    FUNCTION_MARKER(0x80052DC4u, "LEVEL.BIN");
+    format = r_u32(0x80038658) ? "\\data\\msn%d\\lvl%d\\m%d_%da.vb" : "\\data\\msn%d\\lvl%d\\m%d_%d.vb";
+    mission = r_u32(0x800939F4); level = r_u32(0x800939F8);
+    /* four signed32 decimal fields require at most sixty-five bytes including nul */
+    length = snprintf(filename, sizeof(filename), format, (sint32)mission, (sint32)level, (sint32)mission, (sint32)level);
+    music_stream_start_path_native(0, filename, length + 1);
+}
+
+void sub_80052DC4(uint32 operation, uint32 value)
+{
+    uint32 pointer, active;
+    FUNCTION_MARKER(0x80052DC4, "LEVEL.BIN");
     switch (operation) {
-    case 0u:
-        w_u16(r_u32(0x8009CC64u) + 0xCCu, (uint16)value);
-        moh_draft_missing_call(0x8001C6D8u, (uint32)(sint32)(sint16)value, 400u);
-        break;
-    case 1u:
-        if (!moh_native_music_enabled()) break;
-        if (r_u32(0x8009A60Cu)) { w_u32(0x8009A608u, 1u); break; }
-        w_u32(0x8009CC70u, 1u);
-        if (r_u32(0x8009CC74u)) { moh_draft_missing_call(0x80015B28u, 0x8003C0A4u); break; }
-        w_u32(0x8009CC74u, 1u);
-        moh_draft_missing_call(0x8001C698u, 0x8008A7B8u);
-        format = r_u32(0x80038658u) ? 0x8003C068u : 0x8003C088u;
-        mission = r_u32(0x800939F4u); level = r_u32(0x800939F8u);
-        filename = sub_80036BF0(32u);
-        if (!filename) moh_draft_fail_fast("Missing music filename buffer", 0x80052DC4u);
-        length = snprintf((char *)moh_draft_guest_pointer(filename, 32u), 32u,
-            (const char *)moh_draft_guest_pointer(format, 1u), (sint32)mission, (sint32)level, (sint32)mission, (sint32)level);
-        /* TODO Confirm all identifiers fit the original 32-byte filename */
-        if (length < 0 || length >= 32) moh_draft_fail_fast("Music filename overflow", 0x80052DC4u);
-        moh_draft_missing_call(0x8008A838u, filename);
-        sub_80036E44(filename);
-        break;
-    case 2u: w_u32(0x80098624u, value); break;
-    case 3u: w_u32(0x8009C840u, r_u32(0x8009C840u) | 0x24u); break;
-    case 4u: moh_draft_missing_call(0x8005F068u, value); break;
-    default: break;
+    case 0:
+        pointer = r_u32(0x8009CC64);
+        w_u16(pointer + 0xCC, value);
+        sub_8001C6D8((sint16)value, 400);
+        return;
+    case 1:
+        if (r_u32(0x8009A60C)) {
+            w_u32(0x8009A608, 1);
+            return;
+        }
+        active = r_u32(0x8009CC74);
+        w_u32(0x8009CC70, 1);
+        if (active) {
+            printf("\nWARNING: Tried to reactivate music a second time. Ayo needs to know...\n");
+            return;
+        }
+        w_u32(0x8009CC74, 1);
+        sub_8001C698(0x8008A7B8);
+        music_start_current_path_native();
+        return;
+    case 2:
+        w_u32(0x80098624, value);
+        return;
+    case 3:
+        w_u32(0x8009C840, r_u32(0x8009C840) | 0x24);
+        return;
+    case 4:
+        sub_8005F068(value);
+        return;
+    default:
+        return;
     }
 }
 
-void level_sub_80069DEC(void)
+void sub_80069DEC(void)
 {
-    uint32 top, identity, label;
-    FUNCTION_MARKER(0x80069DECu, "LEVEL.BIN");
-    top = r_u32(0x8009D5A8u);
-    w_u32(0x8009D5A8u, top - 1u); w_u32(0x8009D5A8u, top - 2u);
-    identity = r_u32(0x800AD264u + top * 8u);
-    label = r_u32(0x800AD264u + (top - 1u) * 8u);
-    level_sub_8005372C(identity, label);
+    uint32 index, first, second;
+    FUNCTION_MARKER(0x80069DEC, "LEVEL.BIN");
+    index = r_u32(0x8009D5A8);
+    w_u32(0x8009D5A8, index - 1);
+    w_u32(0x8009D5A8, index - 2);
+    first = r_u32(0x800AD264 + (index << 3));
+    second = r_u32(0x800AD264 + ((index - 1) << 3));
+    sub_8005372C(first, second);
 }
 
-void level_sub_8005372C(uint32 identity, uint32 label)
+void sub_8005372C(uint32 id, uint32 text_id)
 {
-    uint32 count, index;
-    FUNCTION_MARKER(0x8005372Cu, "LEVEL.BIN");
-    count = r_u32(0x80098620u);
-    for (index = 0u; (sint32)index < (sint32)count; ++index) {
-        if (r_u32(0x8009892Cu + index * 4u) == identity) {
-            w_u32(0x800988DCu + index * 4u, 0u);
-            w_u32(0x80098904u + index * 4u, r_u32(0x80098188u + label * 4u));
-            w_u32(0x8009892Cu + index * 4u, identity);
+    uint32 count, index, offset, text;
+    FUNCTION_MARKER(0x8005372C, "LEVEL.BIN");
+    count = r_u32(0x80098620);
+    if ((sint32)count > 0)
+    {
+        for (index = 0; (sint32)index < (sint32)count; ++index)
+        {
+            offset = index << 2;
+            if (r_u32(0x8009892C + offset) != id) continue;
+            w_u32(0x800988DC + offset, 0);
+            text = r_u32(0x80098188 + (text_id << 2));
+            w_u32(0x80098904 + offset, text);
+            w_u32(0x8009892C + offset, id);
             return;
         }
     }
-    count = r_u32(0x80098620u);
-    w_u32(0x80098620u, count + 1u);
-    w_u32(0x800988DCu + count * 4u, 0u);
-    w_u32(0x80098904u + count * 4u, r_u32(0x80098188u + label * 4u));
-    w_u32(0x8009892Cu + count * 4u, identity);
+    count = r_u32(0x80098620);
+    offset = count << 2;
+    w_u32(0x80098620, count + 1);
+    w_u32(0x800988DC + offset, 0);
+    text = r_u32(0x80098188 + (text_id << 2));
+    w_u32(0x80098904 + offset, text);
+    w_u32(0x8009892C + offset, id);
 }
 
-void level_sub_80069A74(void)
+void sub_80069A74(void)
 {
-    uint32 top, trigger, ignored;
-    FUNCTION_MARKER(0x80069A74u, "LEVEL.BIN");
-    top = r_u32(0x8009D5A8u);
-    w_u32(0x8009D5A8u, top - 1u); w_u32(0x8009D5A8u, top - 2u);
-    trigger = r_u32(0x800AD264u + top * 8u);
-    ignored = r_u32(0x800AD264u + (top - 1u) * 8u);
-    (void)ignored;
-    level_sub_80052D70(trigger);
+    uint32 index, first, second;
+    FUNCTION_MARKER(0x80069A74, "LEVEL.BIN");
+    index = r_u32(0x8009D5A8);
+    w_u32(0x8009D5A8, index - 1);
+    w_u32(0x8009D5A8, index - 2);
+    first = r_u32(0x800AD264 + (index << 3));
+    second = r_u32(0x800AD264 + ((index - 1) << 3));
+    (void)second;
+    sub_80052D70(first);
 }
 
-void level_sub_80052D70(uint32 trigger)
+void sub_80052D70(uint32 trigger)
 {
     uint32 flags;
-    FUNCTION_MARKER(0x80052D70u, "LEVEL.BIN");
+    FUNCTION_MARKER(0x80052D70, "LEVEL.BIN");
     flags = r_u32(trigger);
-    if (!(flags & 1u)) {
-        w_u32(trigger, flags | 1u);
+    if (!(flags & 1)) {
+        w_u32(trigger, flags | 1);
         level_sub_8007505C(trigger);
     }
 }
@@ -1119,13 +1423,13 @@ uint32 level_sub_80074C54(uint32 identity, uint32 trigger)
     uint32 material, object;
     FUNCTION_MARKER(0x80074C54u, "LEVEL.BIN");
     resource = (sint32)level_sub_8006A910(identity);
-    if (resource < 0) moh_draft_missing_call(0x80089B04u, 2u, 24u);
+    if (resource < 0) sub_80089B04(2u, 24u);
     material = level_sub_8006A8FC((uint32)resource);
-    object = moh_draft_missing_call(0x8006D6F0u, material, trigger);
+    object = level_sub_8006D6F0(material, trigger);
     if (!object) return 1u;
     level_sub_8006B834(object);
     w_u32(trigger, r_u32(trigger) | 1u); w_u32(object + 28u, trigger);
-    level_sub_800665BC(object, 0u);
+    sub_800665BC(object, 0u);
     level_sub_80074AD8(object, trigger);
     return 0u;
 }
@@ -1140,13 +1444,13 @@ uint32 level_sub_80074CE8(uint32 identity, uint32 trigger)
     level_sub_80074AD8(object, trigger);
     material = r_u32(object + 0x100u);
     if (material && r_u32(material + 8u)) {
-        level_sub_8006A76C(object);
+        sub_8006A76C(object);
         animation = (sint16)r_u16(r_u32(r_u32(object + 0x100u) + 8u) + 148u);
         if (animation >= 0) { level_sub_8003F454(object, animation, 1u, 0u); level_sub_8003F8F0(object); }
     }
     level_sub_8006B834(object);
     w_u32(trigger, r_u32(trigger) | 1u); w_u32(object + 28u, trigger);
-    level_sub_800665BC(object, 0u);
+    sub_800665BC(object, 0u);
     return 0u;
 }
 
@@ -1155,7 +1459,7 @@ void level_sub_80074EE8(uint32 trigger)
     uint32 count, index;
     FUNCTION_MARKER(0x80074EE8u, "LEVEL.BIN");
     if (r_u32(0x8009E288u) >= 64u) {
-        moh_draft_missing_call(0x80089B04u, 4u, 40u);
+        sub_80089B04(4u, 40u);
         index = r_u32(0x8009E280u);
         w_u32(0x8009E294u + index * 4u, 0u);
         count = r_u32(0x8009E288u);
@@ -1170,82 +1474,148 @@ void level_sub_80074EE8(uint32 trigger)
 
 void level_sub_8008335C(uint32 identity, uint32 index_out, uint32 resource_out)
 {
-    uint32 index, row = 0x8009E8E8u;
-    FUNCTION_MARKER(0x8008335Cu, "LEVEL.BIN");
-    for (index = 0u; index < 20u; ++index, row += 20u) {
+    uint32 index, row = 0x8009E8E8;
+    FUNCTION_MARKER(0x8008335C, "LEVEL.BIN");
+    for (index = 0; index < 20; ++index, row += 20) {
         if (r_u32(row) == identity) {
-            w_u32(index_out, index); w_u32(resource_out, r_u32(row + 4u));
+            w_u32(index_out, index);
+            w_u32(resource_out, r_u32(row + 4));
             return;
         }
     }
 }
 
-void level_sub_800830B0(uint32 object, uint32 mode, uint32 geometry, uint32 state)
+static void level_pickup_parameter_refs_native(XportMemoryRef geometry, uint32 state)
 {
-    FUNCTION_MARKER(0x800830B0u, "LEVEL.BIN");
-    (void)object; (void)mode;
-    w_u32(state + 20u, r_u8(geometry + 92u));
+    uint32 value;
+    if (geometry.kind == XPORT_MEMORY_REF_GUEST) value = r_u8(geometry.guest_address + 0x5C);
+    else {
+        if (!geometry.host_pointer)
+            draft_fail_fast("LEVEL pickup descriptor absent", state);
+        value = ((const uint8 *)geometry.host_pointer)[0x5C];
+    }
+    w_u32(state + 0x14, value);
 }
 
-uint32 level_sub_800833A0(uint32 geometry, uint32 identity, uint32 resource, uint32 mode)
+void level_sub_800830B0(uint32 object, uint32 mode, uint32 geometry, uint32 state)
 {
-    uint32 local = sub_80016718(16u), index, row, object, material, state, frame, callback;
-    sint32 height, delta, dimensions[3], maximum;
-    uint32 axis;
-    FUNCTION_MARKER(0x800833A0u, "LEVEL.BIN");
-    /* TODO Original missing identity leaves lookup outputs unspecified */
-    w_u32(local, 0xFFFFFFFFu);
-    level_sub_8008335C(identity, local, local + 4u);
-    index = r_u32(local);
-    if (index >= 20u) moh_draft_fail_fast("LEVEL actor identity absent from constructor table", identity);
-    if (resource == 0xFFFFFFFFu) resource = r_u32(local + 4u);
-    row = 0x8009E8E8u + index * 20u;
-    object = level_sub_8006B5B8(3u, r_u16(row + 8u), resource, 0x157u, 0u, 0u, 0u, 0u);
-    if (!object) {
-        moh_draft_missing_call(0x80089B04u, 2u, 8u);
-        sub_80036E44(local); return 0u;
+    FUNCTION_MARKER(0x800830B0, "LEVEL.BIN");
+
+    level_pickup_parameter_refs_native(xport_guest_ref(geometry), state);
+}
+
+static void level_pickup_initializer_refs_native(uint32 callback, uint32 object, uint32 mode, XportMemoryRef geometry, uint32 state)
+{
+    switch (callback) {
+    case 0x80083058: sub_80083058(object, mode, 0, state); return;
+    case 0x800830B0: level_pickup_parameter_refs_native(geometry, state); return;
+    case 0x800832B8: sub_800832B8(object, mode, 0, state); return;
+    default: draft_fail_fast("LEVEL pickup initializer unavailable", callback);
     }
-    w_u32(object + 8u, 0x65u); w_u32(object + 0x36Cu, 0x80082E88u);
-    w_u32(object + 12u, 0x47028200u); w_u32(object + 16u, 0x40211u);
-    w_u32(object + 0x374u, 0u); w_u32(object + 0x370u, 0x8006A5B4u);
-    w_u32(object + 0x378u, 0u); frame = r_u32(row + 16u);
-    w_u32(object + 0x384u, 0x8006A37Cu); w_u32(object + 20u, 1u);
-    w_u32(object + 0x37Cu, frame);
-    for (axis = 0u; axis < 3u; ++axis)
-        w_u32(object + 0x20Cu + axis * 4u, (uint32)r_u16(geometry + 16u + axis * 2u) << 16);
-    for (axis = 0u; axis < 3u; ++axis)
-        w_u32(object + 0x228u + axis * 4u, (uint32)r_u16(geometry + 24u + axis * 2u) << 16);
-    height = (sint16)level_sub_80060474(object, local + 8u);
-    delta = (sint16)r_u16(geometry + 18u) - height;
+}
+
+void level_pickup_initialize_native(uint32 callback, uint32 object, uint32 mode, uint8 geometry[100], uint32 state)
+{
+    level_pickup_initializer_refs_native(callback, object, mode, xport_host_ref(geometry), state);
+}
+
+uint32 level_pickup_identity_native(uint32 identity, uint32 *index, uint32 *resource)
+{
+    uint32 current, row = 0x8009E8E8;
+    for (current = 0; current < 20; ++current, row += 20) {
+        if (r_u32(row) == identity) {
+            *index = current;
+            *resource = r_u32(row + 4);
+            return 1;
+        }
+    }
+    return 0;
+}
+
+uint32 level_pickup_construct_native(XportMemoryRef geometry, uint32 identity, uint32 resource, uint32 mode)
+{
+    uint32 index, lookup_resource, row, object, value, first, second, material, state, callback, axis;
+    uint32 ignored_normal[2];
+    sint32 height, delta, dimensions[3], maximum;
+    sint16 half;
+    /* legacy repair: a missing identity cannot supply a valid table index */
+    if (!level_pickup_identity_native(identity, &index, &lookup_resource))
+        draft_fail_fast("LEVEL pickup identity absent from constructor table", identity);
+    if (resource == 0xFFFFFFFF) resource = lookup_resource;
+    row = 0x8009E8E8 + index * 20;
+    value = r_u16(row + 8);
+    object = level_sub_8006B5B8(3, value, resource, 0x157, 0, 0, 0, 0);
+    if (!object) { sub_80089B04(2, 8); return 0; }
+    w_u32(object + 8, 0x65); w_u32(object + 0x36C, 0x80082E88);
+    w_u32(object + 0xC, 0x47028200); w_u32(object + 0x10, 0x40211); w_u32(object + 0x374, 0);
+    w_u32(object + 0x370, 0x8006A5B4); w_u32(object + 0x378, 0);
+    value = r_u32(row + 0x10);
+    w_u32(object + 0x384, 0x8006A37C); w_u32(object + 0x14, 1); w_u32(object + 0x37C, value);
+    for (axis = 0; axis < 3; ++axis) {
+        if (geometry.kind == XPORT_MEMORY_REF_GUEST) value = r_s16(geometry.guest_address + 0x10 + axis * 2);
+        else { memcpy(&half, (uint8 *)geometry.host_pointer + 0x10 + axis * 2, sizeof(half)); value = half; }
+        w_u32(object + 0x20C + axis * 4, value << 16);
+    }
+    for (axis = 0; axis < 3; ++axis) {
+        if (geometry.kind == XPORT_MEMORY_REF_GUEST) value = r_s16(geometry.guest_address + 0x18 + axis * 2);
+        else { memcpy(&half, (uint8 *)geometry.host_pointer + 0x18 + axis * 2, sizeof(half)); value = half; }
+        w_u32(object + 0x228 + axis * 4, value << 16);
+    }
+    height = (sint16)level_ground_owner_native(object, ignored_normal);
+    if (geometry.kind == XPORT_MEMORY_REF_GUEST) delta = r_s16(geometry.guest_address + 0x12);
+    else { memcpy(&half, (uint8 *)geometry.host_pointer + 0x12, sizeof(half)); delta = half; }
+    delta -= height;
     if (delta < 0) delta = -delta;
     if (delta < 55) {
-        w_u16(geometry + 18u, (uint16)height); w_u32(object + 0x210u, (uint32)height << 16);
+        if (geometry.kind == XPORT_MEMORY_REF_GUEST) w_u16(geometry.guest_address + 0x12, height);
+        else { half = (sint16)height; memcpy((uint8 *)geometry.host_pointer + 0x12, &half, sizeof(half)); }
+        w_u32(object + 0x210, (uint32)height << 16);
     }
-    material = r_u32(object + 0x100u);
-    w_u16(object + 0x2ECu, 0u); w_u16(object + 54u, 0u);
-    material = r_u32(material + 8u);
-    for (axis = 0u; axis < 3u; ++axis) {
-        delta = (sint16)r_u16(material + 0x7Cu + axis * 2u) - (sint16)r_u16(material + 0x44u + axis * 2u);
+    first = r_u32(object + 0x100);
+    w_u16(object + 0x2EC, 0); w_u16(object + 0x36, 0);
+    material = r_u32(first + 8);
+    for (axis = 0; axis < 3; ++axis) {
+        delta = r_s16(material + 0x7C + axis * 2);
+        height = r_s16(material + 0x44 + axis * 2);
+        delta -= height;
         if (delta < 0) delta = -delta;
         dimensions[axis] = (sint16)delta;
     }
     maximum = dimensions[0] > dimensions[1] ? dimensions[0] : dimensions[1];
     if (dimensions[2] > maximum) maximum = dimensions[2];
-    w_u16(object + 0x2E8u, (uint16)((maximum + 30) >> 1));
-    for (axis = 0u; axis < 3u; ++axis)
-        w_u16(object + 0x2D8u + axis * 2u, (uint16)(r_u16(material + 0x44u + axis * 2u) + (dimensions[axis] >> 1)));
-    if (r_u32(geometry + 88u) & 1u) {
-        w_u32(object + 12u, r_u32(object + 12u) | 0x8000u);
-        delta = (sint16)r_u16(geometry + 94u);
-        w_u32(object + 0x294u, (uint32)delta); w_u32(object + 0x290u, (uint32)delta);
+    w_u16(object + 0x2E8, (maximum + 30) >> 1);
+    for (axis = 0; axis < 3; ++axis) {
+        first = r_u16(material + 0x44 + axis * 2);
+        second = (uint32)(dimensions[axis] >> 1);
+        w_u16(object + 0x2D8 + axis * 2, first + second);
     }
-    state = r_u32(object + 0x388u);
-    w_u32(state, index); w_u32(state + 4u, resource); w_u32(state + 8u, 900u);
-    w_u32(state + 12u, (r_u32(geometry + 48u) & 8u) ? (uint32)(sint32)(sint16)r_u16(geometry + 54u) : 0xFFFFFFFFu);
-    callback = r_u32(row + 12u);
-    moh_draft_missing_call(callback, object, mode, geometry, state);
-    sub_80036E44(local);
+    if (geometry.kind == XPORT_MEMORY_REF_GUEST) value = r_u32(geometry.guest_address + 0x58);
+    else memcpy(&value, (uint8 *)geometry.host_pointer + 0x58, sizeof(value));
+    if (value & 1) {
+        value = r_u32(object + 0xC); w_u32(object + 0xC, value | 0x8000);
+        if (geometry.kind == XPORT_MEMORY_REF_GUEST) delta = r_s16(geometry.guest_address + 0x5E);
+        else { memcpy(&half, (uint8 *)geometry.host_pointer + 0x5E, sizeof(half)); delta = half; }
+        w_u32(object + 0x294, delta); w_u32(object + 0x290, delta);
+    }
+    state = r_u32(object + 0x388);
+    w_u32(state, index); w_u32(state + 4, resource); w_u32(state + 8, 900);
+    if (geometry.kind == XPORT_MEMORY_REF_GUEST) value = r_u32(geometry.guest_address + 0x30);
+    else memcpy(&value, (uint8 *)geometry.host_pointer + 0x30, sizeof(value));
+    value &= 8;
+    if (value) {
+        if (geometry.kind == XPORT_MEMORY_REF_GUEST) value = r_s16(geometry.guest_address + 0x36);
+        else { memcpy(&half, (uint8 *)geometry.host_pointer + 0x36, sizeof(half)); value = half; }
+    } else value = 0xFFFFFFFF;
+    w_u32(state + 0xC, value);
+    callback = r_u32(row + 0xC);
+    level_pickup_initializer_refs_native(callback, object, mode, geometry, state);
     return object;
+}
+
+uint32 sub_800833A0(uint32 geometry, uint32 identity, uint32 resource, uint32 mode)
+{
+    FUNCTION_MARKER(0x800833A0, "LEVEL.BIN");
+    return level_pickup_construct_native(xport_guest_ref(geometry), identity, resource, mode);
 }
 
 uint32 level_sub_80083960(uint32 trigger, uint32 identity, uint32 resource)
@@ -1254,7 +1624,7 @@ uint32 level_sub_80083960(uint32 trigger, uint32 identity, uint32 resource)
     return level_sub_800833A0(r_u32(trigger + 4u), identity, resource, 0u);
 }
 
-void level_sub_8005FB20(void)
+void sub_8005FB20(void)
 {
     sint32 count = (sint32)r_u32(0x80098984u), excluded;
     uint32 index, slot;
@@ -1269,7 +1639,7 @@ void level_sub_8005FB20(void)
     }
 }
 
-uint32 level_sub_8005FB94(sint32 x, sint32 z, uint32 index)
+uint32 sub_8005FB94(sint32 x, sint32 z, uint32 index)
 {
     uint32 record = r_u32(0x800AB950u + index * 4u);
     sint32 minimum, maximum;
@@ -1280,72 +1650,59 @@ uint32 level_sub_8005FB94(sint32 x, sint32 z, uint32 index)
     return z < minimum || maximum < z ? 0u : record;
 }
 
-uint32 level_sub_8005FC00(uint32 point, uint32 polygon)
+uint32 sub_8005FC00(uint32 point, uint32 polygon)
 {
-    uint32 candidate = r_u32(0x800AB960u), vertices = r_u32(candidate + 28u);
-    uint32 first, second, third, normal, packed[4];
-    sint32 x, z, x1, x2, x3, z1, z2, z3, minimum, maximum;
-    FUNCTION_MARKER(0x8005FC00u, "LEVEL.BIN");
-    first = vertices + (uint32)(sint32)(sint16)r_u16(polygon) * 8u;
-    second = vertices + (uint32)(sint32)(sint16)r_u16(polygon + 2u) * 8u;
-    third = vertices + (uint32)(sint32)(sint16)r_u16(polygon + 4u) * 8u;
-    normal = r_u32(candidate + 32u) + (uint32)(sint32)(sint16)r_u16(polygon + 6u) * 8u;
-    x = (sint16)r_u16(point); z = (sint16)r_u16(point + 4u);
-    if ((sint16)r_u16(normal + 2u) > 0) return 0u;
-    x1 = (sint16)r_u16(first);
-    if (x < x1) return 0u;
-    x3 = (sint16)r_u16(third); x2 = (sint16)r_u16(second);
-    maximum = x3 > x2 ? x3 : x2;
-    if (maximum < x) return 0u;
-    z2 = (sint16)r_u16(second + 4u); z1 = (sint16)r_u16(first + 4u); z3 = (sint16)r_u16(third + 4u);
-    minimum = z1 < z2 ? z1 : z2; if (z3 < minimum) minimum = z3;
-    if (z < minimum) return 0u;
-    maximum = z1 > z2 ? z1 : z2; if (z3 > maximum) maximum = z3;
-    if (maximum < z) return 0u;
-    packed[0] = (uint32)(uint16)x | ((uint32)(uint16)z << 16);
-    packed[1] = r_u16(first) | ((uint32)r_u16(first + 4u) << 16);
-    packed[2] = r_u16(second) | ((uint32)r_u16(second + 4u) << 16);
-    xport_gte_write_data(12u, packed[1]); xport_gte_write_data(13u, packed[2]); xport_gte_write_data(14u, packed[0]);
-    xport_gte_execute(0x1400006u);
-    packed[3] = r_u16(third) | ((uint32)r_u16(third + 4u) << 16);
-    if ((sint32)xport_gte_read_data(24u) > 0) return 0u;
-    xport_gte_write_data(12u, packed[2]); xport_gte_write_data(13u, packed[3]); xport_gte_write_data(14u, packed[0]);
-    xport_gte_execute(0x1400006u);
-    if ((sint32)xport_gte_read_data(24u) > 0) return 0u;
-    xport_gte_write_data(12u, packed[3]); xport_gte_write_data(13u, packed[1]); xport_gte_write_data(14u, packed[0]);
-    xport_gte_execute(0x1400006u);
-    return (sint32)xport_gte_read_data(24u) <= 0 ? 1u : 0u;
+    uint32 group, vertices, first, second_offset;
+    sint32 index0, index1, x;
+    FUNCTION_MARKER(0x8005FC00, "LEVEL.BIN");
+    index0 = r_s16(polygon);
+    group = r_u32(0x800AB960);
+    index1 = r_s16(polygon + 2);
+    x = r_s16(point);
+    vertices = r_u32(group + 0x1C);
+    first = vertices + ((uint32)index0 << 3);
+    second_offset = (uint32)index1 << 3;
+    return sub_8005FC28(point, polygon, vertices, group, second_offset, x, first);
 }
 
-sint32 level_sub_8005FDCC(uint32 polygon, uint32 point)
+sint32 sub_8005FDCC(uint32 polygon, uint32 point)
 {
-    uint32 candidate = r_u32(0x800AB960u), vertices = r_u32(candidate + 28u);
-    uint32 normal = r_u32(candidate + 32u) + (uint32)(sint32)(sint16)r_u16(polygon + 6u) * 8u;
-    sint32 divisor = (sint16)r_u16(normal + 2u), magnitude = divisor, numerator;
-    uint32 sum;
-    FUNCTION_MARKER(0x8005FDCCu, "LEVEL.BIN");
-    if (magnitude < 0) magnitude = -magnitude;
-    if (magnitude < 257) return (sint16)r_u16(vertices + (uint32)(sint32)(sint16)r_u16(polygon) * 8u + 2u);
-    sum = (uint32)((sint16)r_u16(normal) * (sint16)r_u16(point));
-    sum += (uint32)((sint16)r_u16(normal + 4u) * (sint16)r_u16(point + 4u));
-    sum += (uint32)(sint32)(sint16)r_u16(polygon + 8u) << 15;
+    uint32 group, normal, vertex, normal_base, vertex_base, sum;
+    sint32 vertex_index, normal_index, divisor, magnitude, nx, px, nz, pz, distance, numerator;
+    FUNCTION_MARKER(0x8005FDCC, "LEVEL.BIN");
+    vertex_index = r_s16(polygon);
+    group = r_u32(0x800AB960);
+    normal_index = r_s16(polygon + 6);
+    normal_base = r_u32(group + 0x20); vertex_base = r_u32(group + 0x1C);
+    normal = normal_base + (uint32)normal_index * 8;
+    vertex = vertex_base + (uint32)vertex_index * 8;
+    divisor = r_s16(normal + 2); magnitude = divisor < 0 ? -divisor : divisor;
+    if (magnitude <= 256) return r_s16(vertex + 2);
+    nx = r_s16(normal); px = r_s16(point);
+    nz = r_s16(normal + 4); pz = r_s16(point + 4);
+    distance = r_s16(polygon + 8);
+    sum = (uint32)nx * (uint32)px + (uint32)nz * (uint32)pz + ((uint32)distance << 15);
     numerator = (sint32)(0u - sum);
+    /* magnitude admission excludes both original division traps */
     return (sint16)(numerator / divisor);
 }
 
-sint32 level_sub_8005FEA0(uint32 point, uint32 polygons, uint32 indices, sint32 count, uint32 face_out)
+sint32 ground_faces_native(uint32 image, XportMemoryRef point, uint32 polygons, uint32 indices, sint32 count, uint32 face_out)
 {
     sint32 best = -32767, selected = -1, distance = 32767, index, height, y, delta;
     uint32 polygon;
+    sint16 component;
     int selected_above = 0, selected_within = 0, above, within, replace;
-    FUNCTION_MARKER(0x8005FEA0u, "LEVEL.BIN");
+    if (image > 1) draft_fail_fast("Unknown native ground image", image);
     count = (sint16)count;
     for (index = 0; index < count; ++index, indices += 2u) {
         polygon = polygons + (uint32)(sint32)(sint16)r_u16(indices) * 10u;
-        if (!level_sub_8005FC00(point, polygon)) continue;
+        if (!ground_face_contains_native(image, point, polygon)) continue;
         polygon = polygons + (uint32)(sint32)(sint16)r_u16(indices) * 10u;
-        height = (sint16)level_sub_8005FDCC(polygon, point);
-        y = (sint16)r_u16(point + 2u); delta = height - y;
+        height = (sint16)ground_face_height_native(image, polygon, point);
+        if (point.kind == XPORT_MEMORY_REF_GUEST) y = r_s16(point.guest_address + 2u);
+        else { memcpy(&component, (const uint8 *)point.host_pointer + 2, sizeof(component)); y = component; }
+        delta = height - y;
         if (delta < 0) delta = -delta;
         above = y < height; within = !above && y <= height + 32; replace = 0;
         if (above || within) {
@@ -1361,241 +1718,456 @@ sint32 level_sub_8005FEA0(uint32 point, uint32 polygons, uint32 indices, sint32 
     return best;
 }
 
-sint32 level_sub_80060034(uint32 point, uint32 leaf_out, uint32 face_out)
+sint32 sub_8005FEA0(uint32 point, uint32 polygons, uint32 indices, sint32 count, uint32 face_out)
 {
-    uint32 candidate = r_u32(0x800AB960u), tree = r_u32(candidate + 20u), node = tree;
-    uint32 polygons = r_u32(candidate + 36u), indices;
-    sint32 x = (sint16)r_u16(point), z = (sint16)r_u16(point + 4u);
-    sint32 origin_x = (sint16)r_u16(candidate), origin_z = (sint16)r_u16(candidate + 2u);
-    sint32 left, right, split;
-    FUNCTION_MARKER(0x80060034u, "LEVEL.BIN");
-    for (;;) {
-        left = (sint16)r_u16(node);
-        if (left < 0) {
-            w_u32(leaf_out, r_u16(node + 6u));
-            candidate = r_u32(0x800AB960u);
-            indices = r_u32(candidate + 24u) + (uint32)(sint32)(sint16)r_u16(node + 2u) * 2u;
-            return level_sub_8005FEA0(point, polygons, indices, (sint16)~r_u16(node), face_out);
+    FUNCTION_MARKER(0x8005FEA0u, "LEVEL.BIN");
+    return ground_faces_native(0, xport_guest_ref(point), polygons, indices, count, face_out);
+}
+
+sint32 ground_tree_refs_native(uint32 image, XportMemoryRef point, XportMemoryRef leaf_out, uint32 face_out)
+{
+    uint32 group, tree, node, polygons, indices, origin_x, origin_z, boundary, value;
+    sint32 x, z, left, right, count;
+    sint16 component;
+    uint32 group_address;
+    if (image > 1) draft_fail_fast("Unknown native ground image", image);
+    group_address = image ? 0x800AADE8 : 0x800AB960;
+    if (point.kind == XPORT_MEMORY_REF_GUEST) x = r_s16(point.guest_address);
+    else { memcpy(&component, point.host_pointer, sizeof(component)); x = component; }
+    group = r_u32(group_address);
+    if (point.kind == XPORT_MEMORY_REF_GUEST) z = r_s16(point.guest_address + 4);
+    else { memcpy(&component, (const uint8 *)point.host_pointer + 4, sizeof(component)); z = component; }
+    origin_x = r_s16(group);
+    origin_z = r_s16(group + 2);
+    tree = r_u32(group + 20);
+    polygons = r_u32(group + 36);
+    node = tree;
+    for (;;)
+    {
+        left = r_s16(node);
+        if (left < 0)
+        {
+            value = r_u16(node + 6);
+            if (leaf_out.kind == XPORT_MEMORY_REF_GUEST) w_u32(leaf_out.guest_address, value);
+            else memcpy(leaf_out.host_pointer, &value, sizeof(value));
+            group = r_u32(group_address);
+            right = r_s16(node + 2);
+            count = (sint16)~r_u16(node);
+            indices = r_u32(group + 24) + ((uint32)right << 1);
+            return ground_faces_native(image, point, polygons, indices, count, face_out);
         }
-        right = (sint16)r_u16(node + 2u);
-        if (right >= 0) {
-            split = (sint32)((uint32)origin_x + r_u16(node + 4u));
-            if (x < split) node = tree + (uint32)left * 8u;
-            else { origin_x = split; node = tree + (uint32)right * 8u; }
+        right = r_s16(node + 2);
+        value = r_u16(node + 4);
+        if (right >= 0)
+        {
+            boundary = origin_x + value;
+            if (x < (sint32)boundary) node = tree + ((uint32)left << 3);
+            else
+            {
+                origin_x = boundary;
+                node = tree + ((uint32)right << 3);
+            }
+        }
+        else
+        {
+            boundary = origin_z + value;
+            if (z < (sint32)boundary) node = tree + ((uint32)left << 3);
+            else
+            {
+                origin_z = boundary;
+                node = tree + ((~(uint32)right) << 3);
+            }
+        }
+    }
+}
+
+sint32 ground_tree_point_native(uint32 image, const sint16 *point, uint32 leaf_out, uint32 face_out)
+{
+    return ground_tree_refs_native(image, xport_host_ref((void *)point), xport_guest_ref(leaf_out), face_out);
+}
+
+sint32 sub_80060034(uint32 point, uint32 leaf_out, uint32 face_out)
+{
+    FUNCTION_MARKER(0x80060034, "LEVEL.BIN");
+    return ground_tree_refs_native(0, xport_guest_ref(point), xport_guest_ref(leaf_out), face_out);
+}
+
+sint32 ground_candidate_refs_native(uint32 image, XportMemoryRef position, uint32 position_alias, XportMemoryRef leaf_out, XportMemoryRef normal_out)
+{
+    sint16 point[3], halfword;
+    uint16 metadata;
+    uint32 group, face, normal, face_index, first, second;
+    uint32 group_address, face_address, position_address;
+    sint32 height, normal_index, x, y, z, maximum;
+
+    if (image > 1) draft_fail_fast("Unknown native ground image", image);
+    group_address = image ? 0x800AADE8 : 0x800AB960;
+    face_address = image ? 0x800AADEC : 0x800AB964;
+    position_address = image ? 0x800AADF0 : 0x800AB968;
+    if (position.kind == XPORT_MEMORY_REF_GUEST) {
+        point[0] = r_s16(position.guest_address + 2);
+        point[1] = r_s16(position.guest_address + 6);
+        point[2] = r_s16(position.guest_address + 10);
+    } else {
+        memcpy(&point[0], (const uint8 *)position.host_pointer + 2, sizeof(point[0]));
+        memcpy(&point[1], (const uint8 *)position.host_pointer + 6, sizeof(point[1]));
+        memcpy(&point[2], (const uint8 *)position.host_pointer + 10, sizeof(point[2]));
+    }
+    w_u32(position_address, position_alias);
+    height = ground_tree_refs_native(image, xport_host_ref(point), leaf_out, face_address);
+    if (((normal_out.kind == XPORT_MEMORY_REF_GUEST && normal_out.guest_address) ||
+         (normal_out.kind == XPORT_MEMORY_REF_HOST && normal_out.host_pointer)) && height != -32767)
+    {
+        face_index = r_u32(face_address);
+        group = r_u32(group_address);
+        face = r_u32(group + 36) + face_index * 10;
+        normal_index = r_s16(face + 6);
+        normal = r_u32(group + 32) + ((uint32)normal_index << 3);
+        first = r_u32(normal);
+        second = r_u32(normal + 4);
+        if (normal_out.kind == XPORT_MEMORY_REF_GUEST) {
+            w_u32(normal_out.guest_address, first);
+            w_u32(normal_out.guest_address + 4, second);
+            y = r_s16(normal_out.guest_address + 2);
+            w_u16(normal_out.guest_address + 6, 0);
         } else {
-            split = (sint32)((uint32)origin_z + r_u16(node + 4u));
-            if (z < split) node = tree + (uint32)left * 8u;
-            else { origin_z = split; node = tree + (uint32)~right * 8u; }
+            memcpy(normal_out.host_pointer, &first, sizeof(first));
+            memcpy((uint8 *)normal_out.host_pointer + 4, &second, sizeof(second));
+            memcpy(&halfword, (const uint8 *)normal_out.host_pointer + 2, sizeof(halfword));
+            y = halfword;
+            metadata = 0;
+            memcpy((uint8 *)normal_out.host_pointer + 6, &metadata, sizeof(metadata));
         }
-    }
-}
-
-sint32 level_sub_80060138(uint32 position, uint32 leaf_out, uint32 normal_out)
-{
-    uint32 point = sub_80016718(8u), candidate, polygon, normal, first, second;
-    sint32 height, y, x, z, maximum;
-    FUNCTION_MARKER(0x80060138u, "LEVEL.BIN");
-    w_u16(point, r_u16(position + 2u)); w_u16(point + 2u, r_u16(position + 6u));
-    w_u16(point + 4u, r_u16(position + 10u)); w_u32(0x800AB968u, position);
-    height = level_sub_80060034(point, leaf_out, 0x800AB964u);
-    if (normal_out && height != -32767) {
-        candidate = r_u32(0x800AB960u);
-        polygon = r_u32(candidate + 36u) + r_u32(0x800AB964u) * 10u;
-        normal = r_u32(candidate + 32u) + (uint32)(sint32)(sint16)r_u16(polygon + 6u) * 8u;
-        first = r_u32(normal); second = r_u32(normal + 4u);
-        w_u32(normal_out, first); w_u32(normal_out + 4u, second);
-        y = (sint16)r_u16(normal_out + 2u); w_u16(normal_out + 6u, 0u);
-        if (y < 0) {
-            z = (sint16)r_u16(normal_out + 4u); x = (sint16)r_u16(normal_out);
-            if (z < 0) z = -z; if (x < 0) x = -x;
-            maximum = (sint16)(z > x ? z : x);
-            if (maximum > 0 && (-y * 16) / maximum < 28) w_u16(normal_out + 6u, 1u);
-        }
-    }
-    sub_80036E44(point); return height;
-}
-
-sint32 level_sub_8006028C(uint32 position, uint32 index_out, uint32 normal_out)
-{
-    uint32 local = sub_80016718(12u), index = 0u, candidate, first, second;
-    sint32 best = -32767, height, reference, delta;
-    int replace;
-    FUNCTION_MARKER(0x8006028Cu, "LEVEL.BIN");
-    level_sub_8005FB20();
-    while ((sint32)index < (sint32)r_u32(0x800AB940u)) {
-        candidate = level_sub_8005FB94((sint16)r_u16(position + 2u), (sint16)r_u16(position + 10u), index);
-        w_u32(0x800AB960u, candidate);
-        if (candidate) {
-            height = (sint16)level_sub_80060138(position, local + 8u, local);
-            replace = best == -32767;
-            if (!replace && height != -32767) {
-                reference = (sint32)r_u32(position + 4u);
-                if (reference < height && reference < best) replace = height < best;
+        if (y < 0)
+        {
+            if (normal_out.kind == XPORT_MEMORY_REF_GUEST) {
+                z = r_s16(normal_out.guest_address + 4);
+                x = r_s16(normal_out.guest_address);
+            } else {
+                memcpy(&halfword, (const uint8 *)normal_out.host_pointer + 4, sizeof(halfword));
+                z = halfword;
+                memcpy(&halfword, normal_out.host_pointer, sizeof(halfword));
+                x = halfword;
+            }
+            if (z < 0) z = -z;
+            if (x < 0) x = -x;
+            maximum = (sint16)(x < z ? z : x);
+            if (maximum > 0 && (-y * 16) / maximum < 28) {
+                if (normal_out.kind == XPORT_MEMORY_REF_GUEST)
+                    w_u16(normal_out.guest_address + 6, 1);
                 else {
-                    delta = (sint32)((uint32)best - (uint32)reference);
-                    if (delta < 0) delta = (sint32)(0u - (uint32)delta);
-                    replace = (sint32)((uint32)height - (uint32)reference) < delta;
+                    metadata = 1;
+                    memcpy((uint8 *)normal_out.host_pointer + 6, &metadata, sizeof(metadata));
                 }
             }
-            if (replace) {
-                if (index_out) w_u32(index_out, r_u32(local + 8u));
-                best = height;
-                if (normal_out) {
-                    /* TODO Original no-hit candidate may leave the local normal unspecified */
-                    first = r_u32(local); second = r_u32(local + 4u);
-                    w_u32(normal_out, first); w_u32(normal_out + 4u, second);
+        }
+    }
+    return height;
+}
+
+sint16 ground_candidate_native(uint32 image, uint32 position, uint32 *leaf, uint32 *normal)
+{
+    return (sint16)ground_candidate_refs_native(image, xport_guest_ref(position), position, xport_host_ref(leaf), xport_host_ref(normal));
+}
+
+sint32 sub_80060138(uint32 position, uint32 leaf_out, uint32 normal_out)
+{
+    FUNCTION_MARKER(0x80060138, "LEVEL.BIN");
+    return ground_candidate_refs_native(0, xport_guest_ref(position), position, xport_guest_ref(leaf_out), xport_guest_ref(normal_out));
+}
+
+
+
+sint32 ground_query_refs_native(uint32 image, XportMemoryRef position, uint32 position_alias, uint32 index_out, XportMemoryRef normal_out)
+{
+    uint32 index = 0, candidate, leaf, normal[2], first, second;
+    uint32 count_address, group_address;
+    sint32 best = -32767, height, x, z, reference, difference, distance;
+    sint16 component;
+    int replace;
+
+    if (image > 1) draft_fail_fast("Unknown native ground image", image);
+    count_address = image ? 0x800AADC8 : 0x800AB940;
+    group_address = image ? 0x800AADE8 : 0x800AB960;
+    if (image) sub_8005B490(); else sub_8005FB20();
+    while ((sint32)index < r_s32(count_address))
+    {
+        if (position.kind == XPORT_MEMORY_REF_GUEST) {
+            x = r_s16(position.guest_address + 2);
+            z = r_s16(position.guest_address + 10);
+        } else {
+            memcpy(&component, (const uint8 *)position.host_pointer + 2, sizeof(component)); x = component;
+            memcpy(&component, (const uint8 *)position.host_pointer + 10, sizeof(component)); z = component;
+        }
+        candidate = image ? sub_8005B504(x, z, index) : sub_8005FB94(x, z, index);
+        w_u32(group_address, candidate);
+        if (candidate)
+        {
+            height = (sint16)ground_candidate_refs_native(image, position, position_alias,
+                xport_host_ref(&leaf), xport_host_ref(normal));
+            if (height != -32767)
+            {
+                replace = best == -32767;
+                if (!replace)
+                {
+                    if (position.kind == XPORT_MEMORY_REF_GUEST) reference = r_s32(position.guest_address + 4);
+                    else memcpy(&reference, (const uint8 *)position.host_pointer + 4, sizeof(reference));
+                    /* original SUBU wraps rather than trapping signed overflow */
+                    difference = (sint32)((uint32)height - (uint32)reference);
+                    if (reference < height && reference < best)
+                        replace = height < best;
+                    else
+                    {
+                        distance = (sint32)((uint32)best - (uint32)reference);
+                        if (distance < 0) distance = (sint32)(0u - (uint32)distance);
+                        replace = difference < distance;
+                    }
+                }
+                if (replace)
+                {
+                    if (index_out) w_u32(index_out, leaf);
+                    best = height;
+                    if ((normal_out.kind == XPORT_MEMORY_REF_GUEST && normal_out.guest_address) ||
+                        (normal_out.kind == XPORT_MEMORY_REF_HOST && normal_out.host_pointer))
+                    {
+                        first = normal[0]; second = normal[1];
+                        if (normal_out.kind == XPORT_MEMORY_REF_GUEST) {
+                            w_u32(normal_out.guest_address, first);
+                            w_u32(normal_out.guest_address + 4, second);
+                        } else {
+                            memcpy(normal_out.host_pointer, &first, sizeof(first));
+                            memcpy((uint8 *)normal_out.host_pointer + 4, &second, sizeof(second));
+                        }
+                    }
                 }
             }
         }
         ++index;
     }
-    sub_80036E44(local); return best;
+    return best;
+}
+
+sint16 ground_query_position_native(uint32 image, const uint32 *position, uint32 index_out, uint32 *normal, uint32 position_alias)
+{
+    return (sint16)ground_query_refs_native(image, xport_host_ref((void *)position), position_alias,
+        index_out, xport_host_ref(normal));
+}
+
+sint32 level_sub_8006028C(uint32 position, uint32 index_out, uint32 normal_out)
+{
+    FUNCTION_MARKER(0x8006028C, "LEVEL.BIN");
+    return ground_query_refs_native(0, xport_guest_ref(position), position, index_out, xport_guest_ref(normal_out));
+}
+
+sint32 ground_owner_refs_native(uint32 image, uint32 object, XportMemoryRef normal_out)
+{
+    uint32 position[3], normal[2], index, first, second, index_address;
+    sint32 height;
+
+    if (image > 1) draft_fail_fast("Unknown native ground image", image);
+    index_address = image ? 0x800AADF4 : 0x800AB96C;
+    position[0] = r_u32(object + 0x20C);
+    position[1] = r_u32(object + 0x210);
+    position[2] = r_u32(object + 0x214);
+    w_u32(index_address, 0xFFFF);
+    /* publish the live actor origin while calculating from its captured coordinates */
+    height = ground_query_position_native(image, position, index_address, normal, object + 0x20C);
+    index = r_u32(index_address);
+    if (height != -32767)
+    {
+        first = normal[0]; second = normal[1];
+        if (normal_out.kind == XPORT_MEMORY_REF_GUEST) {
+            w_u32(normal_out.guest_address, first);
+            w_u32(normal_out.guest_address + 4, second);
+        } else {
+            memcpy(normal_out.host_pointer, &first, sizeof(first));
+            memcpy((uint8 *)normal_out.host_pointer + 4, &second, sizeof(second));
+        }
+    }
+    w_u32(object + 0x390, index);
+    return height;
+}
+
+sint32 level_ground_owner_native(uint32 object, uint32 *normal_output)
+{
+    return (sint16)ground_owner_refs_native(0, object, xport_host_ref(normal_output));
+}
+
+sint32 level2p_ground_owner_native(uint32 object, uint32 *normal_output)
+{
+    return (sint16)ground_owner_refs_native(1, object, xport_host_ref(normal_output));
 }
 
 sint32 level_sub_800603DC(uint32 object, uint32 normal_out)
 {
-    uint32 local = sub_80016718(20u), index, first, second;
-    sint32 height;
-    FUNCTION_MARKER(0x800603DCu, "LEVEL.BIN");
-    first = r_u32(object + 0x20Cu); second = r_u32(object + 0x210u); index = r_u32(object + 0x214u);
-    w_u32(local, first); w_u32(local + 4u, second); w_u32(local + 8u, index);
-    w_u32(0x800AB96Cu, 0xFFFFu);
-    height = (sint16)level_sub_8006028C(local, 0x800AB96Cu, local + 12u);
-    index = r_u32(0x800AB96Cu);
-    /* TODO Original normal output is unspecified when no surface was selected */
-    first = r_u32(local + 12u); second = r_u32(local + 16u);
-    w_u32(normal_out, first); w_u32(normal_out + 4u, second); w_u32(object + 0x390u, index);
-    sub_80036E44(local); return height;
+    FUNCTION_MARKER(0x800603DC, "LEVEL.BIN");
+    return ground_owner_refs_native(0, object, xport_guest_ref(normal_out));
 }
 
 sint32 level_sub_80060474(uint32 object, uint32 normal_out)
 {
     FUNCTION_MARKER(0x80060474u, "LEVEL.BIN");
-    /* Native ABI omits the original CPU scratchpad stack switch */
+    /* native calls omit the original CPU scratchpad stack switch */
     return (sint16)level_sub_800603DC(object, normal_out);
 }
 
 void level_sub_80088170(void)
 {
-    uint32 index, packet = 0x800B7AA0u, x, y, z;
+    uint32 index, packet = 0x800B7AA0, x, y, z;
     sint32 size;
-    FUNCTION_MARKER(0x80088170u, "LEVEL.BIN");
-    size = ((sint32)(sint16)r_u16(0x800B7AF4u) * 32) / 200;
-    for (index = 0u; index < 2u; ++index, packet += 40u) {
-        w_u8(packet + 3u, 9u); w_u8(packet + 7u, 0x2Cu);
-        w_u16(packet + 22u, 15u); w_u16(packet + 14u, 0x3FBFu);
-        w_u8(packet + 12u, 0xC0u); w_u8(packet + 13u, 0x60u);
-        w_u8(packet + 20u, 0xDFu); w_u8(packet + 21u, 0x60u);
-        w_u8(packet + 28u, 0xC0u); w_u8(packet + 29u, 0x7Fu);
-        w_u8(packet + 36u, 0xDFu); w_u8(packet + 37u, 0x7Fu);
-        w_u8(packet + 4u, 0x80u); w_u8(packet + 5u, 0x80u); w_u8(packet + 6u, 0x80u);
+    FUNCTION_MARKER(0x80088170, "LEVEL.BIN");
+    size = (r_s16(0x800B7AF4) * 32) / 200;
+    for (index = 0; index < 2; ++index, packet += 40) {
+        w_u8(packet + 3, 9); w_u8(packet + 7, 0x2C);
+        w_u16(packet + 22, 15); w_u16(packet + 14, 0x3FBF);
+        w_u8(packet + 12, 0xC0); w_u8(packet + 13, 0x60);
+        w_u8(packet + 20, 0xDF); w_u8(packet + 21, 0x60);
+        w_u8(packet + 28, 0xC0); w_u8(packet + 29, 0x7F);
+        w_u8(packet + 36, 0xDF); w_u8(packet + 37, 0x7F);
+        w_u8(packet + 4, 0x80); w_u8(packet + 5, 0x80); w_u8(packet + 6, 0x80);
     }
-    x = r_u16(0x800B7AF0u);
-    w_u16(0x800B7AF8u, (uint16)(x + ((size * 2731) >> 12)));
-    y = r_u16(0x800B7AF2u); z = r_u16(0x800B7AF4u);
-    w_u16(0x800B7AFAu, (uint16)y); w_u16(0x800B7AFCu, (uint16)z);
-    w_u16(0x800B7B00u, (uint16)x); w_u16(0x800B7B02u, (uint16)(y + size));
-    w_u16(0x800B7B04u, (uint16)z);
+    x = r_u16(0x800B7AF0);
+    w_u16(0x800B7AF8, (uint16)(x + ((size * 2731) >> 12)));
+    y = r_u16(0x800B7AF2); z = r_u16(0x800B7AF4);
+    w_u16(0x800B7AFA, y); w_u16(0x800B7AFC, z);
+    w_u16(0x800B7B00, x); w_u16(0x800B7B02, (uint16)(y + size));
+    w_u16(0x800B7B04, z);
+}
+
+void tsp_material_load_refs_native(uint32 peer_overlay, XportMemoryRef filename, uint32 filename_bytes, uint32 index)
+{
+    uint32 size = 0, buffer, data, material;
+    tsp_resource_register_native(peer_overlay, index, 0, 0, 0);
+    buffer = r_u32((peer_overlay ? 0x8009532C : 0x8009904C) + index * 4);
+    data = file_load_refs_native(peer_overlay, filename, filename_bytes, &size, buffer);
+    tsp_resource_register_native(peer_overlay, index, data, size, 0);
+    material = (peer_overlay ? 0x80094C6C : 0x8009898C) + index * 256;
+    w_u32(material + 16, data);
+    if (peer_overlay) {
+        if (!level2p_sub_8008AA78(material, index))
+            printf_no_arguments_guest(0x8003D974, 19);
+        level2p_sub_80065C9C(0x8009506C + index * 176, material, 22, 0);
+    } else {
+        if (!level_sub_8008C514(material, index))
+            printf_no_arguments_guest(0x8003D66C, 19);
+        level_sub_8006A96C(0x80098D8C + index * 176, material, 22, 0);
+    }
 }
 
 void level_sub_8008C850(uint32 filename, uint32 index)
 {
-    uint32 local = sub_80016718(8u), data, material;
-    FUNCTION_MARKER(0x8008C850u, "LEVEL.BIN");
-    data = moh_draft_missing_call(0x80049AC4u, filename, local, r_u32(0x8009904Cu + index * 4u));
-    material = 0x8009898Cu + index * 256u;
-    w_u32(material + 16u, data);
-    if (!level_sub_8008C514(material, index)) moh_draft_missing_call(0x80015B28u, 0x8003D66Cu);
-    level_sub_8006A96C(0x80098D8Cu + index * 176u, material, 22u, 0u);
-    sub_80036E44(local);
+    FUNCTION_MARKER(0x8008C850, "LEVEL.BIN");
+    tsp_material_load_refs_native(0, xport_guest_ref(filename), 0, index);
 }
 
 uint32 level_sub_8008C514(uint32 material, uint32 index)
 {
-    uint32 data = r_u32(material + 16u), animations, absp, base, cursor, entry, offset;
-    sint32 maximum = 0, value;
-    FUNCTION_MARKER(0x8008C514u, "LEVEL.BIN");
-    w_u32(material + 4u, 0u); w_u32(material + 12u, 0u); w_u32(material + 152u, 0u);
-    w_u32(material + 144u, 0u); w_u32(material + 196u, 0u); w_u32(material + 136u, 0u);
-    for (offset = 52u; offset >= 32u; offset -= 4u) w_u32(material + offset, 0u);
-    w_u16(material + 140u, 0u); w_u32(material + 136u, 0u);
-    w_u16(material + 142u, 0u); w_u32(material + 144u, 0u); w_u32(material + 24u, 0u);
-    if (!data) return 0u;
-    w_u32(material + 20u, data + r_u32(data + 8u));
-    value = (sint32)r_u32(data + 16u);
-    w_u16(material + 140u, r_u16(data + 20u));
-    w_u32(material + 136u, data + r_u32(data + 24u));
-    w_u16(material + 142u, r_u16(data + 28u));
-    w_u32(material + 144u, data + r_u32(data + 32u));
-    animations = data + (uint32)value;
-    w_u32(material + 24u, data + r_u32(data + 40u));
-    level_sub_800545D8(data + r_u32(data + 56u), r_u32(data + 52u), index);
-    absp = data + r_u32(data + 60u); base = r_u32(material + 20u);
-    cursor = base; entry = base + 24u;
+    uint32 data, animation_offset, animations, absp, base, cursor, entry, offset, count, source_offset, source_count, leaf_offset;
+    sint32 maximum = 0, first, value;
+    FUNCTION_MARKER(0x8008C514, "LEVEL.BIN");
+    data = r_u32(material + 16);
+    w_u32(material + 4, 0); w_u32(material + 12, 0); w_u32(material + 152, 0);
+    w_u32(material + 144, 0); w_u32(material + 196, 0); w_u32(material + 136, 0);
+    for (offset = 52; offset >= 32; offset -= 4) w_u32(material + offset, 0);
+    w_u16(material + 140, 0); w_u32(material + 136, 0);
+    w_u16(material + 142, 0); w_u32(material + 144, 0); w_u32(material + 24, 0);
+    if (!data) return 0;
+    w_u32(material + 20, data + r_u32(data + 8));
+    count = r_u16(data + 20);
+    animation_offset = r_u32(data + 16);
+    w_u16(material + 140, count);
+    w_u32(material + 136, data + r_u32(data + 24));
+    w_u16(material + 142, r_u16(data + 28));
+    w_u32(material + 144, data + r_u32(data + 32));
+    animations = data + animation_offset;
+    w_u32(material + 24, data + r_u32(data + 40));
+    source_offset = r_u32(data + 56);
+    source_count = r_u32(data + 52);
+    sub_800545D8(data + source_offset, source_count, index);
+    absp = data + r_u32(data + 60);
+    base = r_u32(material + 20);
+    cursor = base;
+    entry = base + 24;
     do {
-        if (!r_u32(entry - 12u)) {
-            value = (sint32)r_u32(entry); if (maximum < value) maximum = value;
-            value = (sint32)r_u32(entry + 4u); if (maximum < value) maximum = value;
-            value = (sint32)r_u32(entry + 8u); if (maximum < value) maximum = value;
-            value = (sint32)r_u32(entry); w_u32(entry, value < 0 ? 0u : base + (uint32)value);
-            value = (sint32)r_u32(entry + 8u); w_u32(entry + 8u, value < 0 ? 0u : base + (uint32)value);
-            value = (sint32)r_u32(entry + 4u); w_u32(entry + 4u, value < 0 ? 0u : base + (uint32)value);
-            entry += 36u; cursor += 36u;
+        if (!r_u32(entry - 12)) {
+            first = r_s32(entry);
+            if (maximum < first) maximum = first;
+            value = r_s32(entry + 4);
+            if (maximum < value) maximum = value;
+            value = r_s32(entry + 8);
+            if (maximum < value) maximum = value;
+            w_u32(entry, first < 0 ? 0 : base + first);
+            value = r_s32(entry + 8);
+            w_u32(entry + 8, value < 0 ? 0 : base + value);
+            value = r_s32(entry + 4);
+            w_u32(entry + 4, value < 0 ? 0 : base + value);
+            entry += 36;
+            cursor += 36;
         } else {
-            cursor += 28u; w_u32(entry, animations + r_u32(entry)); entry += 28u;
+            leaf_offset = r_u32(entry);
+            cursor += 28;
+            w_u32(entry, animations + leaf_offset);
+            entry += 28;
         }
     } while ((sint32)(cursor - base) <= maximum);
     if (!level_sub_8003F1B8(absp, index)) {
-        moh_draft_missing_call(0x80015B28u, 0x8003D5F0u); return 0u;
+        printf_no_arguments_guest(0x8003D5F0, 30);
+        return 0;
     }
-    return 1u;
+    return 1;
 }
 
-void level_sub_800545D8(uint32 records, uint32 count, uint32 index)
+void sub_800545D8(uint32 resource, uint32 count, uint32 index)
 {
-    uint32 slot, entry = 0x80099098u + index * 648u, label, value;
-    FUNCTION_MARKER(0x800545D8u, "LEVEL.BIN");
-    if (!count) { level_sub_80054554(index); return; }
-    if (index > 3u) moh_draft_missing_call(0x80089B04u, 5u, 32u);
-    w_u32(entry + 640u, count); w_u32(entry + 644u, 1u);
-    for (slot = 0u; slot < count; ++slot, entry += 20u) {
-        w_u32(entry, records); w_u32(entry + 8u, records + r_u16(records + 22u));
-        value = r_u16(records + 20u); w_u32(entry + 16u, 1u); w_u32(entry + 4u, records + value);
-        label = r_u32(records + 12u);
-        if (label < 99u) {
-            value = r_u8(0x80099AB8u + label);
-            if (value == 255u) { w_u8(0x80099AB8u + label, 0u); w_u32(entry + 12u, 0u); }
-            else {
-                w_u32(entry + 12u, r_u8(0x80099AB8u + label));
-                moh_draft_missing_call(0x80054498u, entry, index);
+    uint32 row = 0, group, entry, value, identifier, slot;
+    FUNCTION_MARKER(0x800545D8, "LEVEL.BIN");
+    if (!count) { sub_80054554(index); return; }
+    if (index >= 4) sub_80089B04(5, 0x20);
+    group = 0x80099098 + index * 0x288;
+    w_u32(group + 0x280, count); w_u32(group + 0x284, 1);
+    do
+    {
+        entry = group + row * 20; w_u32(entry, resource);
+        value = r_u16(resource + 0x16); w_u32(entry + 8, resource + value);
+        value = r_u16(resource + 0x14); w_u32(entry + 16, 1); w_u32(entry + 4, resource + value);
+        identifier = r_u32(resource + 12);
+        if (identifier < 99)
+        {
+            slot = 0x80099AB8 + identifier; value = r_u8(slot);
+            if (value == 0xFF) { w_u8(slot, 0); w_u32(entry + 12, 0); }
+            else
+            {
+                value = r_u8(slot); w_u32(entry + 12, value); sub_80054498(entry, index);
             }
-        } else w_u32(entry + 12u, 0u);
-        records += r_u32(records);
-    }
+        }
+        else w_u32(entry + 12, 0);
+        value = r_u32(resource); ++row; resource += value;
+    } while (row < count);
 }
 
 uint32 level_sub_8003EB44(uint32 data)
 {
-    uint32 output = r_u32(0x800AB8F8u), first, second, vertices, normals;
-    sint32 count;
-    FUNCTION_MARKER(0x8003EB44u, "LEVEL.BIN");
-    w_u16(output, r_u16(data)); w_u16(output + 2u, r_u16(data + 2u));
-    w_u16(output + 4u, r_u16(data + 4u)); w_u16(output + 6u, r_u16(data + 6u));
-    w_u16(output + 8u, r_u16(data + 8u));
-    count = (sint16)r_u16(output + 8u);
-    w_u16(output + 10u, r_u16(data + 10u)); w_u16(output + 14u, r_u16(data + 12u));
-    first = data + 18u; w_u16(output + 16u, r_u16(data + 14u));
-    second = first + (uint32)count * 8u;
-    count = (sint16)r_u16(output + 10u);
-    vertices = r_u16(data + 16u);
-    w_u32(output + 20u, first); w_u32(output + 24u, second);
-    first = second + (uint32)count * 2u; w_u16(output + 12u, (uint16)vertices);
-    if (first & 3u) first += 2u;
-    count = (sint16)r_u16(output + 14u); vertices = first;
-    second = (uint32)(sint32)(sint16)r_u16(output + 16u) * 8u;
-    w_u32(output + 28u, vertices); normals = vertices + (uint32)count * 8u;
-    w_u32(output + 32u, normals); w_u32(output + 36u, normals + second);
-    return 1u;
+    uint32 output, offset, nodes, indices, vertices, normals;
+    uint16 value;
+    sint32 node_count, index_count, vertex_count, normal_count;
+    FUNCTION_MARKER(0x8003EB44, "LEVEL.BIN");
+    output = r_u32(0x800AB8F8);
+    for (offset = 0; offset < 10; offset += 2) w_u16(output + offset, r_u16(data + offset));
+    value = r_u16(data + 10); node_count = r_s16(output + 8);
+    w_u16(output + 10, value);
+    value = r_u16(data + 12); nodes = data + 18; w_u16(output + 14, value);
+    value = r_u16(data + 14); w_u16(output + 16, value);
+    indices = nodes + (uint32)node_count * 8;
+    index_count = r_s16(output + 10); value = r_u16(data + 16);
+    w_u32(output + 0x14, nodes); w_u32(output + 0x18, indices);
+    vertices = indices + (uint32)index_count * 2;
+    w_u16(output + 12, value);
+    if (vertices & 3) vertices += 2;
+    vertex_count = r_s16(output + 14); normal_count = r_s16(output + 16);
+    w_u32(output + 0x1C, vertices);
+    normals = vertices + (uint32)vertex_count * 8; w_u32(output + 0x20, normals);
+    w_u32(output + 0x24, normals + (uint32)normal_count * 8);
+    return 1;
 }
 
 uint32 level_sub_8003F1B8(uint32 data, uint32 index)
@@ -1605,122 +2177,155 @@ uint32 level_sub_8003F1B8(uint32 data, uint32 index)
     return level_sub_8003EB44(data);
 }
 
-uint32 level_sub_8004F700(void)
+uint32 sub_8004F700(void)
 {
-    uint32 object = r_u32(0x8009D64Cu);
-    FUNCTION_MARKER(0x8004F700u, "LEVEL.BIN");
+    uint32 object = r_u32(0x8009D64C);
+    FUNCTION_MARKER(0x8004F700, "LEVEL.BIN");
     while (object) {
-        if (r_u32(object + 8u) == 50u) return object;
-        object = r_u32(object + 4u);
+        if (r_u32(object + 8) == 50) return object;
+        object = r_u32(object + 4);
     }
-    return 0u;
+    return 0;
 }
 
 void level_sub_8008A580(void)
 {
-    uint32 index = 0u, entry = 0x8009F88Cu, count, last, value;
+    uint32 index = 0, entry = 0x8009F88C, count, last, value;
     sint32 remaining;
-    FUNCTION_MARKER(0x8008A580u, "LEVEL.BIN");
-    if ((sint32)r_u32(0x8009F888u) <= 0) return;
+    FUNCTION_MARKER(0x8008A580, "LEVEL.BIN");
+    if ((sint32)r_u32(0x8009F888) <= 0) return;
     do {
-        remaining = (sint32)(r_u32(entry + 4u) - 1u); w_u32(entry + 4u, (uint32)remaining);
+        remaining = (sint32)(r_u32(entry + 4) - 1); w_u32(entry + 4, remaining);
         if (remaining <= 0) {
             sub_80036E44(r_u32(entry));
-            count = r_u32(0x8009F888u) - 1u; last = 0x8009F88Cu + count * 8u;
-            w_u32(entry, r_u32(last)); value = r_u32(last + 4u);
-            w_u32(0x8009F888u, count); w_u32(entry + 4u, value);
+            count = r_u32(0x8009F888) - 1; last = 0x8009F88C + count * 8;
+            w_u32(entry, r_u32(last)); value = r_u32(last + 4);
+            w_u32(0x8009F888, count); w_u32(entry + 4, value);
         }
-        ++index; entry += 8u;
-    } while ((sint32)index < (sint32)r_u32(0x8009F888u));
+        ++index; entry += 8;
+    } while ((sint32)index < (sint32)r_u32(0x8009F888));
 }
 
 void level_sub_8008EAC8(void)
 {
-    uint32 index, first = 0x800B7B08u, second = 0x800C4378u, value, minimum;
-    FUNCTION_MARKER(0x8008EAC8u, "LEVEL.BIN");
-    for (index = 0u; index < 5u; ++index, first += 0x2814u, second += 0x1308u) {
-        if (!r_u32(first + 0x2810u)) {
-            value = r_u32(first + 0x280Cu);
-            if ((sint32)value > 0) w_u32(first + 0x280Cu, value - 1u);
-            if (!r_u32(first + 0x280Cu)) {
-                value = r_u32(0x800AB8D0u);
-                w_u32(0x800AB8C8u, r_u32(0x800AB8C8u) - 1u);
-                minimum = r_u32(0x800AB8CCu);
-                w_u32(0x800AB8C8u, (sint32)value > (sint32)minimum ? value : minimum);
+    uint32 index, first = 0x800B7B08, second = 0x800C4378, value, minimum, current;
+    FUNCTION_MARKER(0x8008EAC8, "LEVEL.BIN");
+    for (index = 0; index < 5; ++index, first += 0x2814, second += 0x1308) {
+        if (!r_u32(first + 0x2810)) {
+            value = r_u32(first + 0x280C);
+            if ((sint32)value > 0) w_u32(first + 0x280C, value - 1);
+            if (!r_u32(first + 0x280C)) {
+                value = r_u32(0x800AB8D0);
+                current = r_u32(0x800AB8C8);
+                minimum = r_u32(0x800AB8CC);
+                w_u32(0x800AB8C8, current - 1);
+                w_u32(0x800AB8C8, (sint32)value > (sint32)minimum ? value : minimum);
                 level_sub_8008EDDC(index);
             }
         }
-        if (!r_u32(second + 0x1304u)) {
-            value = r_u32(second + 0x1300u);
-            if ((sint32)value > 0) w_u32(second + 0x1300u, value - 1u);
-            if (!r_u32(second + 0x1300u)) {
-                value = r_u32(0x800AB8D0u) - 1u; minimum = r_u32(0x800AB8CCu);
-                w_u32(0x800AB8D0u, value);
-                w_u32(0x800AB8C8u, (sint32)value > (sint32)minimum ? value : minimum);
-                level_sub_8008EC14(index);
+        if (!r_u32(second + 0x1304)) {
+            value = r_u32(second + 0x1300);
+            if ((sint32)value > 0) w_u32(second + 0x1300, value - 1);
+            if (!r_u32(second + 0x1300)) {
+                value = r_u32(0x800AB8D0) - 1; minimum = r_u32(0x800AB8CC);
+                w_u32(0x800AB8D0, value);
+                w_u32(0x800AB8C8, (sint32)value > (sint32)minimum ? value : minimum);
+                sub_8008EC14(index);
             }
         }
     }
 }
 
-void level_sub_8004D974(void)
+void sub_8004D974(void)
 {
-    uint32 index, offset, packet, port, kind, value, analog, state, buttons, timer, vibration;
-    FUNCTION_MARKER(0x8004D974u, "LEVEL.BIN");
-    for (index = 0u; index < 2u; ++index) {
-        offset = index * 4u; port = index * 16u; packet = 0x80093BA0u + index * 36u;
-        buttons = r_u32(0x80093B7Cu + offset); analog = r_u32(0x80093B70u + offset);
-        kind = r_u8(packet) ? 0u : r_u8(packet + 1u) >> 4;
-        w_u32(0x80093B84u + offset, buttons); w_u32(0x80093B98u + offset, analog);
-        w_u8(0x80093B94u + index, (uint8)kind); w_u8(0x80093B78u + index, 0u);
-        if (!r_u32(0x80093B68u + offset)) {
-            w_u32(0x80093B68u + offset, 1u);
-            value = moh_draft_missing_call(0x8001B728u, port, 1u, 0u);
-            moh_draft_missing_call(0x80015B28u, value ? 0x8003A310u : 0x8003A344u, index + 1u);
+    uint32 index, offset, packet, kind, status, analog, buttons, value, state;
+    uint32 timer, vibration, high, low;
+    sint32 port;
+    FUNCTION_MARKER(0x8004D974, "LEVEL.BIN");
+    for (index = 0; index < 2; ++index) {
+        offset = index * 4;
+        port = index * 16;
+        packet = 0x80093BA0 + index * 36;
+        buttons = r_u32(0x80093B7C + offset);
+        status = r_u8(packet);
+        analog = r_u32(0x80093B70 + offset);
+        kind = status ? 0 : r_u8(packet + 1) >> 4;
+        w_u32(0x80093B84 + offset, buttons);
+        w_u32(0x80093B98 + offset, analog);
+        w_u8(0x80093B94 + index, kind);
+        w_u8(0x80093B78 + index, 0);
+        if (!r_u32(0x80093B68 + offset)) {
+            w_u32(0x80093B68 + offset, 1);
+            value = PadSetMainMode(port, 1, 0);
+            /* TODO: guest printf boundary remains permitted fail-fast */
+            draft_missing_call(0x80015B28, value ? 0x8003A310 : 0x8003A344, index + 1);
         }
-        if (kind == 2u || kind == 7u) {
-            w_u32(0x80093B70u + offset, r_u32(packet + 4u)); w_u8(0x80093B78u + index, 1u);
-            value = moh_draft_missing_call(0x8001B2D8u, port, 2u, 0u);
-            w_u32(0x80093BECu + offset, value);
-            w_u32(0x80093BECu + offset, r_u32(index && value ? 0x800386C4u : 0x800386B0u));
-            state = moh_draft_missing_call(0x8001B3D8u, port);
-            if (state == 1u) { w_u32(0x80093B70u + offset, 0x80808080u); w_u32(0x80093B60u + offset, 1u); }
-            if (r_u32(0x80093B60u + offset)) {
-                moh_draft_missing_call(0x8001B888u, port, 0x80093BE8u + index * 2u, 2u);
-                if (state == 2u) { w_u32(0x80093B60u + offset, 0u); w_u32(0x80093BECu + offset, 0u); }
-                else if (state == 6u && r_u32(index ? 0x800386C4u : 0x800386B0u)) {
-                    if (moh_draft_missing_call(0x8001B5B8u, port, 0x80093B58u)) {
-                        w_u32(0x80093B60u + offset, 0u); w_u32(0x80093BECu + offset, 1u);
+        if (kind == 2 || kind == 7) {
+            value = r_u32(packet + 4);
+            w_u32(0x80093B70 + offset, value);
+            w_u8(0x80093B78 + index, 1);
+            value = PadInfoMode(port, 2, 0);
+            w_u32(0x80093BEC + offset, value);
+            value = r_u32(index && value ? 0x800386C4 : 0x800386B0);
+            w_u32(0x80093BEC + offset, value);
+            state = PadGetState(port);
+            if (state == 1) {
+                w_u32(0x80093B70 + offset, 0x80808080);
+                w_u32(0x80093B60 + offset, 1);
+            }
+            if (r_u32(0x80093B60 + offset)) {
+                vibration = 0x80093BE8 + index * 2;
+                PadSetAct(port, (uint8 *)psx_addr(vibration, 2), 2);
+                if (state == 2) {
+                    w_u32(0x80093B60 + offset, 0);
+                    w_u32(0x80093BEC + offset, 0);
+                } else if (state == 6 && r_u32(index ? 0x800386C4 : 0x800386B0)) {
+                    if (PadSetActAlign(port, (uint8 *)psx_addr(0x80093B58, 6))) {
+                        w_u32(0x80093B60 + offset, 0);
+                        w_u32(0x80093BEC + offset, 1);
                     }
                 }
             }
         }
-        if (kind == 2u || kind == 4u || kind == 7u) {
-            if (!index && r_u32(0x8009A600u)) {
-                w_u32(0x8009A600u, 0u);
-                value = moh_draft_missing_call(0x8001B728u, 0u, 1u, 0u);
-                moh_draft_missing_call(0x80015B28u, value ? 0x8003A310u : 0x8003A344u, 1u);
+        if (kind == 2 || kind == 4 || kind == 7) {
+            if (!index && r_u32(0x8009A600)) {
+                w_u32(0x8009A600, 0);
+                value = PadSetMainMode(0, 1, 0);
+                draft_missing_call(0x80015B28, value ? 0x8003A310 : 0x8003A344, 1);
             }
-            buttons = ~(((uint32)r_u8(packet + 2u) << 8) | r_u8(packet + 3u));
-            w_u32(0x80093B8Cu + offset, buttons); w_u32(0x80093B7Cu + offset, buttons);
+            high = r_u8(packet + 2);
+            low = r_u8(packet + 3);
+            buttons = ~((high << 8) | low);
+            w_u32(0x80093B8C + offset, buttons);
+            w_u32(0x80093B7C + offset, buttons);
         } else if (!kind) {
-            if (!index) w_u32(0x8009A600u, 1u);
-            w_u32(0x80093B8Cu + offset, 0u); w_u32(0x80093B7Cu + offset, 0u);
+            if (!index) w_u32(0x8009A600, 1);
+            w_u32(0x80093B8C + offset, 0);
+            w_u32(0x80093B7C + offset, 0);
         }
-        timer = r_u32(0x80093BFCu + offset); vibration = 0x80093BE8u + index * 2u;
-        if (!timer) { w_u8(vibration, 0u); w_u8(vibration + 1u, 0u); }
-        else {
-            --timer; w_u32(0x80093BFCu + offset, timer);
-            if (timer & r_u32(0x80093BF4u + offset)) w_u8(vibration + 1u, r_u8(vibration + 1u) >> 1);
+        timer = r_u32(0x80093BFC + offset);
+        vibration = 0x80093BE8 + index * 2;
+        if (!timer) {
+            w_u8(vibration, 0);
+            w_u8(vibration + 1, 0);
+        } else {
+            --timer;
+            w_u32(0x80093BFC + offset, timer);
+            value = r_u32(0x80093BF4 + offset);
+            if (timer & value) {
+                value = r_u8(vibration + 1);
+                w_u8(vibration + 1, value >> 1);
+            }
         }
     }
 }
 
-void level_sub_8004D7DC(uint32 index, uint32 buttons)
+void sub_8004D7DC(uint32 index, uint32 buttons)
 {
-    uint32 base = 0x80093C04u + index * 40u, first, second, third, fourth;
+    uint32 base, first, second, third, fourth;
     sint32 cursor = 9;
     FUNCTION_MARKER(0x8004D7DCu, "LEVEL.BIN");
+    base = 0x80093C04u + index * 40u;
     do {
         first = r_u32(base + (uint32)(cursor - 1) * 4u); second = r_u32(base + (uint32)(cursor - 2) * 4u);
         third = r_u32(base + (uint32)(cursor - 3) * 4u); fourth = r_u32(base + (uint32)(cursor - 4) * 4u);
@@ -1735,9 +2340,9 @@ void level_sub_8004D7DC(uint32 index, uint32 buttons)
 void level_sub_8004DE3C(void)
 {
     FUNCTION_MARKER(0x8004DE3Cu, "LEVEL.BIN");
-    level_sub_8004D974();
-    level_sub_8004D7DC(0u, r_u32(0x80093B7Cu));
-    level_sub_8004D7DC(1u, r_u32(0x80093B80u));
+    sub_8004D974();
+    sub_8004D7DC(0u, r_u32(0x80093B7Cu));
+    sub_8004D7DC(1u, r_u32(0x80093B80u));
 }
 
 static uint32 life_resolve_handle(uint32 handle)
@@ -1745,19 +2350,21 @@ static uint32 life_resolve_handle(uint32 handle)
     return handle ? r_u32(0x8009D678u + (handle & 0xFFFFu) * 4u) : 0u;
 }
 
-void level_sub_80052C38(void)
+void sub_80052C38(void)
 {
-    uint32 count, first, second, result = 0u;
-    FUNCTION_MARKER(0x80052C38u, "LEVEL.BIN");
-    count = r_u8(0x80098184u);
+    uint32 count, first, second, result = 0, pointer;
+    sint32 range;
+    FUNCTION_MARKER(0x80052C38, "LEVEL.BIN");
+    count = r_u8(0x80098184);
     if (!count) return;
-    first = life_resolve_handle(r_u32(0x80098178u));
-    second = life_resolve_handle(r_u32(0x80098164u + (count - 1u) * 4u));
-    if (!level_sub_8006D8AC(first) && !level_sub_8006D8AC(second))
-        result = moh_draft_missing_call(0x8005A0C8u, second, first, 0u,
-            (uint32)(sint32)(sint16)r_u16(r_u32(first + 0x38Cu) + 178u), 1u, 0u);
-    if (result) w_u32(second + 60u, r_u32(second + 60u) | 0x10000u);
-    w_u8(0x80098184u, r_u8(0x80098184u) - 1u);
+    first = life_resolve_handle(r_u32(0x80098178));
+    second = life_resolve_handle(r_u32(0x80098164 + (count - 1) * 4));
+    if (!sub_8006D8AC(first) && !sub_8006D8AC(second)) {
+        pointer = r_u32(first + 0x38C); range = r_s16(pointer + 0xB2);
+        result = level_sub_8005A0C8(second, first, 0, range, 1, 0);
+    }
+    if (result) w_u32(second + 0x3C, r_u32(second + 0x3C) | 0x10000);
+    w_u8(0x80098184, r_u8(0x80098184) - 1);
 }
 
 void level_sub_8004A828(uint32 object)
@@ -1773,102 +2380,111 @@ void level_sub_8004A828(uint32 object)
 
 void level_sub_8006BA20(uint32 object)
 {
-    uint32 pending[16], depth = 0u, next, parent, check, flags, callback, result, attachment, material;
-    uint32 local = 0u, axis, rotation[3], transformed[3], packed, delta;
+    uint32 pending[16], depth = 0, next, parent, check, flags, callback, result, attachment, material;
+    uint32 axis, rotation[3], transformed[3], packed, delta, x, y, z;
+    MATRIX matrix;
+    uint32 matrix_words[8];
+    SVECTOR angles, point = {0};
+    sint32 bone;
     sint32 relative[3];
-    FUNCTION_MARKER(0x8006BA20u, "LEVEL.BIN");
-    w_u32(0x8009D61Cu, r_u32(0x8009D61Cu) + 1u);
-    level_sub_80052C38();
+    FUNCTION_MARKER(0x8006BA20, "LEVEL.BIN");
+    w_u32(0x8009D61C, r_u32(0x8009D61C) + 1);
+    sub_80052C38();
     while (object) {
-        next = r_u32(object + 4u);
-        if (r_u32(object + 40u) != r_u32(0x8009D61Cu)) {
+        check = r_u32(0x8009D61C); next = r_u32(object + 4); flags = r_u32(object + 40);
+        if (flags != check) {
             for (;;) {
-                parent = life_resolve_handle(r_u32(object + 44u));
-                check = life_resolve_handle(r_u32(object + 44u));
-                if (!check || r_u32(parent + 40u) == r_u32(0x8009D61Cu)) break;
-                /* TODO Original sixteen-entry dependency array has no overflow guard */
-                if (depth >= 16u) moh_draft_fail_fast("Object parent dependency overflow", 0x8006BA20u);
+                parent = life_resolve_handle(r_u32(object + 44));
+                check = life_resolve_handle(r_u32(object + 44));
+                if (!check) { check = r_u32(0x8009D61C); break; }
+                flags = r_u32(parent + 40); check = r_u32(0x8009D61C);
+                if (flags == check) break;
+                /* reject unsupported depth or cycles before the original sixteen-word area overflows */
+                if (depth >= 16) draft_fail_fast("Object parent dependency overflow", 0x8006BA20);
                 pending[depth++] = object; object = parent;
             }
-            w_u32(object + 40u, r_u32(0x8009D61Cu));
+            w_u32(object + 40, check);
             level_sub_8004A828(object);
-            parent = life_resolve_handle(r_u32(object + 44u));
+            parent = life_resolve_handle(r_u32(object + 44));
             if (parent) {
-                parent = life_resolve_handle(r_u32(object + 44u)); flags = r_u32(object + 24u);
-                if (!(flags & 1u) || (r_u32(parent + 12u) & 0x80000u)) {
-                    w_u32(object + 24u, 0u); level_sub_8006D84C(object + 44u, 0u);
-                } else if (!(flags & 32u)) {
-                    parent = life_resolve_handle(r_u32(object + 44u));
-                    for (axis = 0u; axis < 3u; ++axis) {
-                        delta = r_u32(parent + 0x20Cu + axis * 4u) - r_u32(parent + 0x258u + axis * 4u);
-                        w_u32(object + 0x1F0u + axis * 4u, r_u32(object + 0x1F0u + axis * 4u) + delta);
+                parent = life_resolve_handle(r_u32(object + 44)); flags = r_u32(object + 24);
+                if (!(flags & 1) || (r_u32(parent + 12) & 0x80000)) {
+                    w_u32(object + 24, 0); level_sub_8006D84C(object + 44, 0);
+                } else if (!(flags & 32)) {
+                    parent = life_resolve_handle(r_u32(object + 44));
+                    for (axis = 0; axis < 3; ++axis) {
+                        x = r_u32(parent + 0x20C + axis * 4); y = r_u32(parent + 0x258 + axis * 4);
+                        delta = r_u32(object + 0x1F0 + axis * 4);
+                        w_u32(object + 0x1F0 + axis * 4, delta + (x - y));
                     }
-                    rotation[0] = r_u32(parent + 0x228u) - r_u32(parent + 0x264u);
-                    rotation[1] = r_u32(parent + 0x22Cu) - r_u32(parent + 0x268u);
-                    rotation[2] = r_u32(parent + 0x230u) - r_u32(parent + 0x26Cu);
+                    x = r_u32(parent + 0x228); y = r_u32(parent + 0x264);
+                    z = r_u32(parent + 0x22C); packed = r_u32(parent + 0x230);
+                    rotation[0] = x - y; x = r_u32(parent + 0x268); y = r_u32(parent + 0x26C);
+                    rotation[1] = z - x; rotation[2] = packed - y;
                     if (rotation[0] || rotation[1] || rotation[2]) {
-                        if (!local) local = sub_80016718(40u);
-                        if (!local) moh_draft_fail_fast("Missing object transform locals", 0x8006BA20u);
-                        for (axis = 0u; axis < 3u; ++axis) w_u16(local + 32u + axis * 2u, (uint16)(rotation[axis] >> 16));
-                        moh_draft_missing_call(0x8001676Cu, local + 32u, local);
-                        w_u32(local + 28u, 0u); w_u32(local + 24u, 0u); w_u32(local + 20u, 0u);
-                        for (axis = 0u; axis < 8u; ++axis) xport_gte_write_control(axis, r_u32(local + axis * 4u));
-                        for (axis = 0u; axis < 3u; ++axis) {
-                            delta = r_u32(object + 0x20Cu + axis * 4u) - r_u32(parent + 0x258u + axis * 4u);
-                            relative[axis] = (sint16)(delta >> 16);
-                            w_u16(local + 32u + axis * 2u, (uint16)relative[axis]);
+                        angles.vx = (sint16)(rotation[0] >> 16);
+                        angles.vy = (sint16)(rotation[1] >> 16);
+                        angles.vz = (sint16)(rotation[2] >> 16); angles.pad = 0;
+                        memset(&matrix, 0, sizeof(matrix));
+                        RotMatrix(&angles, &matrix);
+                        matrix.t[2] = 0; matrix.t[1] = 0; matrix.t[0] = 0;
+                        memcpy(matrix_words, &matrix, sizeof(matrix_words));
+                        for (axis = 0; axis < 8; ++axis) xport_gte_write_control(axis, matrix_words[axis]);
+                        for (axis = 0; axis < 3; ++axis) {
+                            x = r_u32(object + 0x20C + axis * 4); y = r_u32(parent + 0x258 + axis * 4);
+                            relative[axis] = (sint16)((x - y) >> 16);
                         }
-                        xport_gte_write_data(0u, r_u32(local + 32u));
-                        /* TODO The original upper vector pad is unspecified and unused by MVMVA */
-                        packed = r_u16(local + 36u); xport_gte_write_data(1u, packed);
-                        xport_gte_execute(0x486012u);
-                        for (axis = 0u; axis < 3u; ++axis) transformed[axis] = xport_gte_read_data(25u + axis);
-                        delta = r_u32(object + 0x228u); packed = r_u32(object + 0x230u);
-                        w_u32(object + 0x228u, delta + rotation[0]);
-                        delta = r_u32(object + 0x22Cu); w_u32(object + 0x230u, packed + rotation[2]);
-                        w_u32(object + 0x22Cu, delta + rotation[1]);
-                        for (axis = 0u; axis < 3u; ++axis)
-                            w_u32(object + 0x1F0u + axis * 4u, r_u32(object + 0x1F0u + axis * 4u) + ((transformed[axis] - (uint32)relative[axis]) << 16));
+                        packed = (uint16)relative[0] | ((uint32)(uint16)relative[1] << 16);
+                        xport_gte_write_data(0, packed); xport_gte_write_data(1, (uint16)relative[2]);
+                        xport_gte_execute(0x486012);
+                        for (axis = 0; axis < 3; ++axis) transformed[axis] = xport_gte_read_data(25 + axis);
+                        delta = r_u32(object + 0x228); packed = r_u32(object + 0x230);
+                        w_u32(object + 0x228, delta + rotation[0]);
+                        delta = r_u32(object + 0x22C); w_u32(object + 0x230, packed + rotation[2]);
+                        w_u32(object + 0x22C, delta + rotation[1]);
+                        for (axis = 0; axis < 3; ++axis)
+                            w_u32(object + 0x1F0 + axis * 4, r_u32(object + 0x1F0 + axis * 4) + ((transformed[axis] - relative[axis]) << 16));
                     }
-                    w_u32(object + 24u, r_u32(object + 24u) & 0xFFFFFFFBu);
+                    w_u32(object + 24, r_u32(object + 24) & 0xFFFFFFFB);
                 }
             }
-            callback = r_u32(object + 0x36Cu);
+            callback = r_u32(object + 0x36C);
             if (callback) {
-                moh_draft_indirect_call(callback, object);
-                check = r_u32(object + 48u);
-                w_u32(object + 56u, 0u); w_u32(object + 60u, 0u); w_u32(object + 64u, 0u);
+                level_object_update_native(callback, object);
+                check = r_u32(object + 48);
+                w_u32(object + 56, 0); w_u32(object + 60, 0); w_u32(object + 64, 0);
                 attachment = life_resolve_handle(check);
                 if (attachment) {
-                    attachment = life_resolve_handle(r_u32(object + 48u));
-                    if (level_sub_8006D8AC(object + 48u) || (r_u32(attachment + 12u) & 0x80000u))
-                        level_sub_8006D84C(object + 48u, 0u);
+                    attachment = life_resolve_handle(r_u32(object + 48));
+                    if (sub_8006D8AC(object + 48) || (r_u32(attachment + 12) & 0x80000))
+                        level_sub_8006D84C(object + 48, 0);
                     else {
-                        attachment = life_resolve_handle(r_u32(object + 48u));
-                        parent = life_resolve_handle(r_u32(object + 48u));
-                        delta = (uint32)(sint32)(sint8)r_u8(object + 52u); material = r_u32(attachment + 0x100u);
-                        if (!local) local = sub_80016718(40u);
-                        if (!local) moh_draft_fail_fast("Missing attachment position local", 0x8006BA20u);
-                        moh_draft_missing_call(0x8008DABCu, parent, material, delta, local, 0u, 0u);
-                        for (axis = 0u; axis < 3u; ++axis) w_u32(object + 0x20Cu + axis * 4u, (uint32)r_u16(local + axis * 2u) << 16);
+                        attachment = life_resolve_handle(r_u32(object + 48));
+                        parent = life_resolve_handle(r_u32(object + 48));
+                        bone = r_s8(object + 52); material = r_u32(attachment + 0x100);
+                        /* a null model leaves the original point output unwritten */
+                        if (!material) abort();
+                        level_attachment_point_native(parent, material, bone, xport_host_ref(&point), xport_guest_ref(0), xport_guest_ref(0));
+                        w_u32(object + 0x20C, (uint32)point.vx << 16);
+                        w_u32(object + 0x210, (uint32)point.vy << 16);
+                        w_u32(object + 0x214, (uint32)point.vz << 16);
                     }
                 }
-                attachment = life_resolve_handle(r_u32(object + 48u));
-                if (!attachment && !(r_u32(object + 12u) & 0x20000u)) {
-                    result = moh_draft_missing_call(0x8006C83Cu, object);
-                    if (r_u32(object + 12u) & 5u) moh_draft_missing_call(0x800845A8u, object);
-                    if (result && (callback = r_u32(object + 0x378u)) != 0u) moh_draft_indirect_call(callback, object, result);
+                attachment = life_resolve_handle(r_u32(object + 48));
+                if (!attachment && !(r_u32(object + 12) & 0x20000)) {
+                    result = draft_missing_call(0x8006C83C, object);
+                    if (r_u32(object + 12) & 5) draft_missing_call(0x800845A8, object);
+                    if (result && (callback = r_u32(object + 0x378)) != 0) level_object_events_native(callback, object, result);
                 }
-                if (!(r_u32(object + 12u) & 0x80000u) && r_u32(object + 0x38Cu)) moh_draft_missing_call(0x80040DF4u, object);
+                if (!(r_u32(object + 12) & 0x80000) && r_u32(object + 0x38C)) draft_missing_call(0x80040DF4, object);
             }
-            flags = r_u32(object + 24u);
-            if (!(flags & 2u)) w_u32(object + 24u, flags & 0xFFFFFFFEu);
-            level_sub_8006A76C(object);
-            if (r_u32(object + 12u) & 1u) moh_draft_missing_call(0x8007B350u, object);
-            moh_draft_missing_call(0x8004D43Cu, object);
+            flags = r_u32(object + 24);
+            if (!(flags & 2)) w_u32(object + 24, flags & 0xFFFFFFFE);
+            sub_8006A76C(object);
+            if (r_u32(object + 12) & 1) draft_missing_call(0x8007B350, object);
+            draft_missing_call(0x8004D43C, object);
         }
-        if (r_u32(object + 8u) == 2u) moh_draft_missing_call(0x8004913Cu, object);
+        if (r_u32(object + 8) == 2) draft_missing_call(0x8004913C, object);
         object = depth ? pending[--depth] : next;
     }
-    if (local) sub_80036E44(local);
 }
