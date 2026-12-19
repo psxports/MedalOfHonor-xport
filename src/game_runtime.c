@@ -37,7 +37,7 @@ static TspResourceSpan tsp_resources[2][4];
 
 uint32 native_music_enabled(void)
 {
-    const char *setting = getenv("MOH_NATIVE_MUSIC");
+    const char *setting = getenv("NATIVE_MUSIC");
     /* TODO Connect native ADPCM streaming before enabling music by default */
     return setting && strcmp(setting, "1") == 0;
 }
