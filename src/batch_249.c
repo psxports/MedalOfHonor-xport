@@ -57,7 +57,7 @@ void level2p_sub_8007D430(uint32 owner, uint32 state)
         if ((sint32)bank < 0) {
             model = r_u32(owner + 0x100); asset = r_u32(model + 8); bank = r_u16(asset + 0xC8);
         }
-        level2p_sub_800420C4((uint32)(sint32)(sint16)bank, sound, owner, 0x10000, 0, 0x8000, 0x3334, 0, 0, 0, sound_flags);
+        multiplayer_play_voice((uint32)(sint32)(sint16)bank, sound, owner, 0x10000, 0, 0x8000, 0x3334, 0, 0, 0, sound_flags);
     }
     level2p_sub_8003F764(owner, 10, 0, 0);
     w_u32(state + 0x710, 1);

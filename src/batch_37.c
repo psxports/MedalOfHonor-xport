@@ -14,7 +14,7 @@ static uint32 particle_random_offset(uint32 twice_range, uint32 center)
 {
     uint32 value = 0 - center, product;
     if (twice_range) {
-        product = sub_8001552C() * twice_range;
+        product = random_next() * twice_range;
         value += (uint32)((sint32)product >> 15);
     }
     return value;

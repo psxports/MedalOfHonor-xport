@@ -22,7 +22,7 @@ void sub_80052084(uint32 owner, uint32 state, uint32 bone, uint32 simple_effect,
     switch (mode) {
     case 1:
         setting = r_u8(0x80093A05);
-        random = sub_8001552C();
+        random = random_next();
         if (setting == 1) {
             kind = 11; duration = 25; first = 8; second = 10;
             third = (random * 10 >> 15) + 15;
@@ -39,21 +39,21 @@ void sub_80052084(uint32 owner, uint32 state, uint32 bone, uint32 simple_effect,
         w_u32(state, 0);
         return;
     case 4:
-        random = sub_8001552C(); choice = random * 100 >> 15;
-        random = sub_8001552C(); first = (random * 8 >> 15) + 6;
-        random = sub_8001552C(); second = (random * 18 >> 15) + 6;
-        random = sub_8001552C(); third = (random * 15 >> 15) + 15;
+        random = random_next(); choice = random * 100 >> 15;
+        random = random_next(); first = (random * 8 >> 15) + 6;
+        random = random_next(); second = (random * 18 >> 15) + 6;
+        random = random_next(); third = (random * 15 >> 15) + 15;
         duration = choice < 70 ? 20 : 500;
         kind = 1; scale = 0x60000;
         break;
     case 8:
-        random = sub_8001552C(); choice = random * 100 >> 15;
-        random = sub_8001552C(); third = (random * 10 >> 15) + 5;
+        random = random_next(); choice = random * 100 >> 15;
+        random = random_next(); third = (random * 10 >> 15) + 5;
         if (choice < 80) {
             duration = 15; first = 6; second = 8; kind = 5; scale = 0x10000;
         } else {
-            random = sub_8001552C(); first = (random * 8 >> 15) + 6;
-            random = sub_8001552C(); second = (random * 18 >> 15) + 6;
+            random = random_next(); first = (random * 8 >> 15) + 6;
+            random = random_next(); second = (random * 18 >> 15) + 6;
             duration = 500; kind = 1; scale = 0x60000;
         }
         break;

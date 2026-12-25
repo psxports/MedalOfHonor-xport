@@ -1,16 +1,16 @@
 #include "batch.h"
 #include "xport_trace.h"
 
-void sub_80054498(uint32 entry, uint32 group)
+void level_apply_face_frame(const TSP_ANIMATION *entry, uint32 group)
 {
-    uint32 descriptor, frame, offset, index = 0, source, indices, bank, destination, value;
+    uint32 offset, index = 0, source, indices, bank, destination, value;
     FUNCTION_MARKER(0x80054498, "LEVEL.BIN");
-    descriptor = r_u32(entry); frame = r_u32(entry + 0xC);
-    offset = frame * r_u16(descriptor + 0x12) * 10;
-    while (index < r_u16(descriptor + 0x12))
+    offset = entry->frame * entry->face_count * 10u;
+    while (index < entry->face_count)
     {
-        indices = r_u32(entry + 4); source = r_u32(entry + 8) + offset;
         bank = r_u32(0x8009899C + (group << 8));
+        indices = bank + entry->indices_offset;
+        source = bank + entry->frames_offset + offset;
         value = r_u16(indices + (index << 1));
         destination = bank + r_u32(bank + 0x10) + (value << 4);
         w_u16(destination + 6, r_u16(source));

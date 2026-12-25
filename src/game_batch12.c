@@ -89,19 +89,19 @@ uint32 contact_response_native(uint32 moving, uint32 other, uint32 peer_overlay)
         if (value & 0x4000) {
             if (peer_overlay) level2p_sub_800434E8(moving);
             else level_sub_80043140(moving);
-            value = sub_8001552C();
+            value = random_next();
             count = ((sint32)(value * 3) >> 15) + 2;
-            value = sub_8001552C();
+            value = random_next();
             smoke_count = ((sint32)(value << 2) >> 15) + 6;
             if (peer_overlay) level2p_sub_8006DF10(moving + 0x20C, 1, count, 0x1E, 0x19, 15, 100, 0x3F4, 0xE0, 0x3E0, 0xFE, 15, 0x10000, 1, smoke_count);
             else level_sub_80073BA8(moving + 0x20C, 1, count, 0x1E, 0x19, 15, 100, 0x3F4, 0xE0, 0x3E0, 0xFE, 15, 0x10000, 1, smoke_count);
         }
         value = r_u32(other + 8);
         if (value == 0x1402) {
-            value = sub_8001552C();
+            value = random_next();
             sample = ((sint32)value >> 15) + 12;
-            if (peer_overlay) level2p_sub_800420C4(0, sample, moving, 0x20000, 0, 0x10000, 0x4CCD, 0, 0, 0, 0);
-            else level_sub_80041CE8(0, sample, moving, 0x20000, 0, 0x10000, 0x4CCD, 0, 0, 0, 0);
+            if (peer_overlay) multiplayer_play_voice(0, sample, moving, 0x20000, 0, 0x10000, 0x4CCD, 0, 0, 0, 0);
+            else level_play_voice(0, sample, moving, 0x20000, 0, 0x10000, 0x4CCD, 0, 0, 0, 0);
         }
         if (peer_overlay) level2p_sub_80066C64(moving);
         else level_sub_8006B8F0(moving);
@@ -195,8 +195,8 @@ uint32 actor_reaction_native(uint32 owner, uint32 events, uint32 peer_overlay)
                 w_u32(owner + 0x214, z << 16); w_u32(owner + 0x210, y << 16);
             }
             if (!(r_u16(data + 0x38) & 0x200)) {
-                value = sub_8001552C(); count = ((sint32)(value * 3) >> 15) + 2;
-                value = sub_8001552C(); smoke_count = ((sint32)(value << 2) >> 15) + 6;
+                value = random_next(); count = ((sint32)(value * 3) >> 15) + 2;
+                value = random_next(); smoke_count = ((sint32)(value << 2) >> 15) + 6;
                 if (peer_overlay) level2p_sub_8006DF10(owner + 0x20C, 1, count, 0x1E, 0x19, 15, 100, 0x3F4, 0xE0, 0x3E0, 0xFE, 15, 0x10000, 1, smoke_count);
                 else level_sub_80073BA8(owner + 0x20C, 1, count, 0x1E, 0x19, 15, 100, 0x3F4, 0xE0, 0x3E0, 0xFE, 15, 0x10000, 1, smoke_count);
             }
@@ -235,15 +235,15 @@ uint32 actor_reaction_native(uint32 owner, uint32 events, uint32 peer_overlay)
             }
         }
         kind = r_u32(owner + 8);
-        value = sub_8001552C();
+        value = random_next();
         if (kind == 0x13F3) {
             sample = ((sint32)(value << 1) >> 15) + 7;
-            if (peer_overlay) level2p_sub_800420C4(1, sample, owner, 0x40000, 0, 0x10000, 0x40AC, 0, 0, 0, 0);
-            else level_sub_80041CE8(1, sample, owner, 0x40000, 0, 0x10000, 0x40AC, 0, 0, 0, 0);
+            if (peer_overlay) multiplayer_play_voice(1, sample, owner, 0x40000, 0, 0x10000, 0x40AC, 0, 0, 0, 0);
+            else level_play_voice(1, sample, owner, 0x40000, 0, 0x10000, 0x40AC, 0, 0, 0, 0);
         } else {
             sample = (sint32)(value * 7) >> 15;
-            if (peer_overlay) level2p_sub_800420C4(0, sample, owner, 0x30000, 0, 0x10000, 0x7FFF, 0, 0, 3, 0);
-            else level_sub_80041CE8(0, sample, owner, 0x30000, 0, 0x10000, 0x7FFF, 0, 0, 3, 0);
+            if (peer_overlay) multiplayer_play_voice(0, sample, owner, 0x30000, 0, 0x10000, 0x7FFF, 0, 0, 3, 0);
+            else level_play_voice(0, sample, owner, 0x30000, 0, 0x10000, 0x7FFF, 0, 0, 3, 0);
         }
         if (!(r_u16(data + 0x38) & 0x800)) {
             w_u32(data + 0x34, 0xA0000);
@@ -351,7 +351,7 @@ finish:
     if (flags & 0x100) {
         if (peer_overlay) level2p_sub_8006CD4C(owner, 10, 12, 0x82, 0x10000, 0x1000, 0x40000, 5, 0);
         else sub_800719C0(owner, 10, 12, 0x82, 0x10000, 0x1000, 0x40000, 5, 0);
-        value = sub_8001552C(); count = ((sint32)(value * 5) >> 15) + 15;
+        value = random_next(); count = ((sint32)(value * 5) >> 15) + 15;
         if (peer_overlay) level2p_sub_8006DF10(owner + 0x20C, 5, count, 0x28, 0x19, 0x50, 0x1E, 0x3FF, 0x3F, 0x3E0, 0xFF, 1, 0x17FFF, 0, 0);
         else level_sub_80073BA8(owner + 0x20C, 5, count, 0x28, 0x19, 0x50, 0x1E, 0x3FF, 0x3F, 0x3E0, 0xFF, 1, 0x17FFF, 0, 0);
         if (peer_overlay) level2p_sub_800431A0(owner);
@@ -360,7 +360,7 @@ finish:
         if (peer_overlay) level2p_sub_800434E8(owner);
         else level_sub_80043140(owner);
     }
-    value = sub_8001552C();
+    value = random_next();
     value = (((value & 0x3FF) - 0x200) << 16) + 0x8000000;
     first = r_u32(owner + 0x22C);
     value += first;
@@ -537,7 +537,7 @@ uint32 sub_8004F0BC(uint32 vector, uint32 output)
     uint32 vertex_x, vertex_y, vertex_z;
     sint32 x, y, z, maximum;
     FUNCTION_MARKER(0x8004F0BC, "LEVEL2P.BIN");
-    value = sub_8001552C();
+    value = random_next();
     radius = (uint32)((sint32)(value << 2) >> 15) + 5;
     z = r_s16(vector + 12);
     y = r_s16(vector + 10);
@@ -1207,7 +1207,7 @@ void level2p_sub_8008CD00(void)
         }
         if (phase == 2 || phase == 3)
         {
-            sub_8006145C(); sub_80053DF4();
+            sub_8006145C(); multiplayer_update_compartments();
         }
         w_u32(0x800AAC28, 0xFFFFFFFF);
     }
@@ -1317,37 +1317,40 @@ void level2p_sub_80068C40(void)
     } while (last);
 }
 
-uint32 sub_80053B20(uint32 texture)
+uint32 multiplayer_has_compartment(uint32 texture)
 {
     uint32 index;
     FUNCTION_MARKER(0x80053B20, "LEVEL2P.BIN");
-    for (index = 0; index < 4; ++index)
-        if (r_u32(0x80094C50 + (index << 2)) == texture) return 1;
+    for (index = 0; index < 4; ++index) {
+        if (compartments.loaded[index] == texture) return 1;
+    }
     return 0;
 }
 
-void sub_80053B58(void)
+void multiplayer_find_missing_compartments(void)
 {
     uint32 index, count = 0, resource, texture;
     FUNCTION_MARKER(0x80053B58, "LEVEL2P.BIN");
-    for (index = 4; index; --index) w_u32(0x80095354 + ((index - 1) << 2), 0xFFFFFFFF);
+    for (index = 4; index; --index) {
+        compartments.missing[index - 1] = 0xFFFFFFFFu;
+    }
     resource = r_u32(0x80095350);
     if (!resource) return;
     for (index = 0; index < 4; ++index)
     {
         if (index) resource = r_u32(0x80095350);
         texture = (uint32)r_s16(resource + 0x30 + (index << 1));
-        if (!sub_80053B20(texture))
+        if (!multiplayer_has_compartment(texture))
         {
             resource = r_u32(0x80095350);
             texture = (uint32)r_s16(resource + 0x30 + (index << 1));
-            w_u32(0x80095354 + (count << 2), texture); ++count;
+            compartments.missing[count] = texture; ++count;
         }
     }
-    w_u32(0x80094C44, count);
+    compartments.missing_count = count;
 }
 
-uint32 sub_80053C90(uint32 texture)
+uint32 multiplayer_compartment_not_requested(uint32 texture)
 {
     uint32 current, index;
     FUNCTION_MARKER(0x80053C90, "LEVEL2P.BIN");
@@ -1357,20 +1360,22 @@ uint32 sub_80053C90(uint32 texture)
     return 1;
 }
 
-void level2p_sub_80053CF0(void)
+void multiplayer_find_replaceable_compartments(void)
 {
     uint32 index, resource, count;
     FUNCTION_MARKER(0x80053CF0, "LEVEL2P.BIN");
-    w_u32(0x80094C48, 0);
-    for (index = 4; index; --index) w_u32(0x80095364 + ((index - 1) << 2), 0xFFFFFFFF);
+    compartments.replaceable_count = 0;
+    for (index = 4; index; --index) {
+        compartments.replaceable[index - 1] = 0xFFFFFFFFu;
+    }
     if (!r_u32(0x80095350)) return;
     for (index = 0; index < 4; ++index)
     {
-        resource = r_u32(0x80094C50 + (index << 2));
-        if (resource != 0xFFFFFFFF && sub_80053C90(resource))
+        resource = compartments.loaded[index];
+        if (resource != 0xFFFFFFFF && multiplayer_compartment_not_requested(resource))
         {
-            count = r_u32(0x80094C48);
-            w_u32(0x80095364 + (count << 2), index); w_u32(0x80094C48, count + 1);
+            count = compartments.replaceable_count;
+            compartments.replaceable[count] = index; compartments.replaceable_count = count + 1;
         }
     }
 }
@@ -1390,31 +1395,31 @@ void level2p_sub_8008AC7C(uint32 filename, uint32 index)
     tsp_stream_load_refs_native(1, xport_guest_ref(filename), 0, index);
 }
 
-void sub_80053DF4(void)
+void multiplayer_update_compartments(void)
 {
     char *filename;
     uint32 index, resource, count, available, identifier;
     FUNCTION_MARKER(0x80053DF4, "LEVEL2P.BIN");
-    index = r_u32(0x800A94C8);
+    index = compartments.reading;
     if (index != 0xFFFFFFFF)
     {
-        resource = r_u32(0x80094C50 + (index << 2));
-        if (!sub_80053C90(resource)) return;
+        resource = compartments.loaded[index];
+        if (!multiplayer_compartment_not_requested(resource)) return;
         printf("I am about to interrupt a compartment load \n");
     }
     resource = r_u32(0x80095350); w_u32(0x80094C4C, resource);
-    sub_80053B58(); level2p_sub_80053CF0();
-    count = r_u32(0x80094C44);
+    multiplayer_find_missing_compartments(); multiplayer_find_replaceable_compartments();
+    count = compartments.missing_count;
     if (!count) return;
-    available = r_u32(0x80094C48);
+    available = compartments.replaceable_count;
     if (count != available) level2p_sub_800885B8(5, 0x20);
-    index = r_u32(0x80095364); level2p_sub_8008AE58(index);
-    resource = r_u32(0x80098FB0); identifier = r_u32(0x80095354);
+    index = compartments.replaceable[0]; level2p_sub_8008AE58(index);
+    resource = r_u32(0x80098FB0); identifier = compartments.missing[0];
     filename = tsp_filename_native(resource, (sint32)identifier);
     tsp_stream_load_refs_native(1, xport_host_ref(filename), (uint32)strlen(filename) + 1, index);
     free(filename);
-    identifier = r_u32(0x80095354);
-    w_u32(0x80094C50 + (index << 2), identifier);
+    identifier = compartments.missing[0];
+    compartments.loaded[index] = identifier;
 }
 
 void sub_8005134C(void)
@@ -1629,21 +1634,20 @@ uint32 level2p_sub_8006888C(uint32 owner, uint32 other)
 
 uint32 level2p_sub_8005C1A8(uint32 owner, uint32 channel, uint32 ordering_table, uint32 buffer)
 {
+    uint32 saved_transform[8];
     VECTOR translation = {0};
     MATRIX matrix = {0};
     SVECTOR point;
-    uint32 stack, saved, index, packet, other, value, first, second;
+    uint32 index, packet, other, value, first, second;
     uint32 delta, mac_x, mac_z, screen_x, screen_y, color;
     sint32 distance, scaled, height;
     FUNCTION_MARKER(0x8005C1A8, "LEVEL2P.BIN");
-    stack = r_u32(0x80099100); saved = 0x80099104 + stack;
     for (index = 0; index < 8; index += 2)
     {
         first = xport_gte_read_control(index); second = xport_gte_read_control(index + 1);
-        w_u32(saved + index * 4, first); w_u32(saved + index * 4 + 4, second);
+        saved_transform[index] = first; saved_transform[index + 1] = second;
     }
     packet = 0x800AB9F8 + (channel << 7) + (buffer << 6);
-    w_u32(0x80099100, stack + 32);
     for (index = 0; index < 2; ++index)
     {
         first = r_u32(packet); second = r_u32(ordering_table);
@@ -1701,12 +1705,11 @@ uint32 level2p_sub_8005C1A8(uint32 owner, uint32 channel, uint32 ordering_table,
         first = r_u32(ordering_table); w_u32(ordering_table, (first & 0xFF000000) | (packet & 0xFFFFFF));
         packet += 16;
     }
-    stack = r_u32(0x80099100) - 32; saved = 0x80099104 + stack;
-    second = r_u32(saved + 4); w_u32(0x80099100, stack); first = r_u32(saved);
+    second = saved_transform[1];  first = saved_transform[0];
     xport_gte_write_control(0, first); xport_gte_write_control(1, second);
     for (index = 2; index < 8; index += 2)
     {
-        second = r_u32(saved + index * 4 + 4); first = r_u32(saved + index * 4);
+        second = saved_transform[index + 1]; first = saved_transform[index];
         xport_gte_write_control(index, first); xport_gte_write_control(index + 1, second);
     }
     return first;

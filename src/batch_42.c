@@ -5,7 +5,7 @@
 void sub_80053444(uint32 channel)
 {
     FUNCTION_MARKER(0x80053444, "LEVEL.BIN");
-    level_sub_800425C4(channel);
+    level_stop_voice(channel);
 }
 
 void sub_80053464(uint32 unused_instance, uint32 unused_owner, uint32 text_id)

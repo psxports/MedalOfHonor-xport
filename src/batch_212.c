@@ -8,10 +8,10 @@ uint32 sub_8008034C(uint32 owner)
     flags = r_u32(owner + 0xCu);
     w_u32(owner + 0xCu, flags | 0x10000000u);
     state = r_u32(owner + 0x388u);
-    total = r_u32(0x80039CB4u);
+    total = mission_stats.scripted_actions;
     count = r_u32(state + 0x14Cu);
     total += 1u;
-    w_u32(0x80039CB4u, total);
+    mission_stats.scripted_actions = total;
     w_u32(state + 0x14Cu, count + 1u);
     return total;
 }
@@ -36,7 +36,7 @@ void level_sub_80080380(uint32 owner, uint32 state)
             model = r_u32(model + 8u);
             bank = r_s16(model + 0xC8u);
         }
-        level_sub_80041CE8((uint32)bank, sample, owner, 0x10000u, 0u,
+        level_play_voice((uint32)bank, sample, owner, 0x10000u, 0u,
             0x8000u, 0x3334u, 0u, 0u, 0u, sound_flags);
     }
     level_sub_8003F454(owner, 10, 0u, 0u);
@@ -75,7 +75,7 @@ uint32 level_sub_80082E90(uint32 object, uint32 other)
         sub_8005F3E8(text, 10u, 0x46u, 0u, 0u, 0u, 1u, 0x28u, 2u,
             mask, 0x28u, 11u, 10u, 8u, 4u, 0u);
     }
-    if (sample != -1) level_sub_80041CE8(0u, sample, other, 0x20000u, 0u,
+    if (sample != -1) level_play_voice(0u, sample, other, 0x20000u, 0u,
         0x10000u, 0x3333u, 0u, 0u, 0u, 0u);
     level_sub_8006B8F0(object);
     return 1u;

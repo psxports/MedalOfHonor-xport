@@ -31,7 +31,7 @@ void level_sub_8007A32C(uint32 owner)
     if (old_mode != new_mode)
         level_sub_8007A050(owner, state, port);
     if (r_s32(owner + 0x210) > 0x13880000) {
-        sub_8004AC58(owner, 0x27100000, 0);
+        level_apply_damage(owner, 0x27100000, 0);
         draft_missing_call(0x80015B28u, 0x8003D03Cu);
     }
     if ((r_u32(owner + 0x38) & 0x4000) != 0) {

@@ -75,9 +75,9 @@ void level2p_sub_80075894(uint32 owner, uint32 state)
     }
     if (volume)
     {
-        choice = sub_8001552C();
+        choice = random_next();
         choice = ((sint32)(choice << 1) >> 15) + 0x19;
-        level2p_sub_800420C4(0, choice, owner, volume, 0,
+        multiplayer_play_voice(0, choice, owner, volume, 0,
             0x8000, 0x3333, 0, 0, 0, 0);
         flags = r_u32(state);
         w_u32(state, flags | 0x40000000);

@@ -1,47 +1,41 @@
 #include "batch.h"
 
-void sub_8006463C(uint32 mode)
+void level_show_return_screen(uint32 mode)
 {
-    PSX_RECT area, rectangle;
-    uint32 first, second, result = 0, red, green, blue;
+    PSX_RECT area = {0, 0, 512, 240}, rectangle;
+    uint32 result = 0, red, green, blue;
     FUNCTION_MARKER(0x8006463C, "LEVEL.BIN");
-    first = r_u32(0x8003C618);
-    second = r_u32(0x8003C61C);
-    area.x = (sint16)first;
-    area.y = (sint16)(first >> 16);
-    area.w = (sint16)second;
-    area.h = (sint16)(second >> 16);
     DrawSync(0);
     sub_8008B35C(512, 240, 5, 1, 0, 0);
     mode &= 0xFF;
     if (mode == 2) {
-        result = level_sub_80086728(0x8003C650);
-        w_u8(0x80039D24, 0x4F);
-        w_u8(0x80039D25, 0x4C);
-        w_u8(0x80039D26, 0x5E);
+        result = level_load_return_image("\\return.tim");
+        loading_colors.to_shell[0] = 0x4F;
+        loading_colors.to_shell[1] = 0x4C;
+        loading_colors.to_shell[2] = 0x5E;
     } else if (mode == 4) {
         if (!r_u32(0x80098624)) {
-            result = level_sub_80086728(0x8003C640);
-            w_u8(0x80039D24, 0xA3);
-            w_u8(0x80039D25, 0x3F);
-            w_u8(0x80039D26, 0x30);
+            result = level_load_return_image("\\failure.tim");
+            loading_colors.to_shell[0] = 0xA3;
+            loading_colors.to_shell[1] = 0x3F;
+            loading_colors.to_shell[2] = 0x30;
         } else if (r_u32(0x800939F4) == 9 && r_u32(0x800939F8) == 4) {
-            result = level_sub_80086728(0x8003C620);
-            w_u8(0x80039D24, 0x9B);
-            w_u8(0x80039D25, 0x60);
-            w_u8(0x80039D26, 0x27);
+            result = level_load_return_image("\\victory.tim");
+            loading_colors.to_shell[0] = 0x9B;
+            loading_colors.to_shell[1] = 0x60;
+            loading_colors.to_shell[2] = 0x27;
         } else {
-            result = level_sub_80086728(0x8003C630);
-            w_u8(0x80039D24, 0xC5);
-            w_u8(0x80039D25, 0x58);
-            w_u8(0x80039D26, 10);
+            result = level_load_return_image("\\success.tim");
+            loading_colors.to_shell[0] = 0xC5;
+            loading_colors.to_shell[1] = 0x58;
+            loading_colors.to_shell[2] = 10;
         }
     }
     if ((sint32)result <= 0)
         return;
-    red = r_u8(0x80039D24);
-    green = r_u8(0x80039D25);
-    blue = r_u8(0x80039D26);
+    red = loading_colors.to_shell[0];
+    green = loading_colors.to_shell[1];
+    blue = loading_colors.to_shell[2];
     rectangle.x = 142;
     rectangle.y = 207;
     rectangle.w = 30;

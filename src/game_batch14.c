@@ -124,7 +124,7 @@ uint32 sub_80057FB0(uint32 owner, uint32 command, uint32 flags)
     uint16 delta_first[3], delta_second[3], position[3];
     uint16 *delta;
     uint32 field, kind, identifier, target, operand, mode, value, first, second, sign, limit, check_actors;
-    uint32 data, handle, index, invalid;
+    uint32 data, index;
     FUNCTION_MARKER(0x80057FB0, "LEVEL2P.BIN");
     operand = r_u32(command + 4); field = sub_8005A984(1, flags, operand, owner);
     operand = r_u32(command + 8); kind = sub_8005A984(2, flags, operand, owner);
@@ -190,22 +190,21 @@ uint32 sub_80057FB0(uint32 owner, uint32 command, uint32 flags)
         first = (uint32)(sint32)r_s16(owner + 0x20E); position[0] = first;
         first = (uint32)(sint32)r_s16(owner + 0x212); position[1] = first;
         first = (uint32)(sint32)r_s16(owner + 0x216); position[2] = first;
-        data = 0x8008D474; handle = 0x8008D478;
-        for (index = 1; index < 24; ++index, data += 0x34, handle += 0x34)
+        for (index = 1; index < 24; ++index)
         {
-            first = r_u8(data + 0xE);
+            const LEVEL_VOICE *record = &level_audio.voices[index];
+            first = record->repeat;
             if (first) continue;
-            first = r_u8(0x8008D3B4 + index);
+            first = level_audio.key_status[index];
             if (!(first & 1)) continue;
-            first = r_u16(data + 0x28);
+            first = record->age;
             if (first >= 60) continue;
-            first = r_u32(data);
+            first = record->flags;
             if (first & 3) continue;
-            invalid = sub_80068A64(handle);
-            if (!invalid && object_handle_equals_refs_native(handle, xport_host_ref(&owner), 1)) continue;
-            first = position[0]; second = r_u16(data + 0x2C); delta_second[0] = first - second;
-            first = position[1]; second = r_u16(data + 0x2E); delta_second[1] = first - second;
-            first = position[2]; second = r_u16(data + 0x30); delta_second[2] = first - second;
+            if (!actor_handle_expired(record->owner, 1) && resolve_actor_handle(record->owner, 1) == owner) continue;
+            first = position[0]; second = record->position[0]; delta_second[0] = first - second;
+            first = position[1]; second = record->position[1]; delta_second[1] = first - second;
+            first = position[2]; second = record->position[2]; delta_second[2] = first - second;
             value = vector_magnitude_native(xport_host_ref(delta_second));
             if ((sint32)(value & 0xFFFF) < (sint32)(sint16)limit) sub_8005A1B8(owner, field, 1);
         }
@@ -1325,7 +1324,7 @@ void level2p_sub_80077BFC(void)
 {
     uint32 first, second, text, inverted;
     FUNCTION_MARKER(0x80077BFC, "LEVEL2P.BIN");
-    first = r_u32(0x800386D4); second = r_u32(0x800386D8);
+    first = game_settings.controls[0].layout; second = game_settings.controls[1].layout;
     switch (first) {
     case 1: text = 0x8003CFA8; break;
     case 2: text = 0x8003CFC4; break;
@@ -1333,7 +1332,7 @@ void level2p_sub_80077BFC(void)
     case 4: text = 0x8003CFFC; break;
     default: text = 0x8003D018; break;
     }
-    draft_missing_call(0x80015B28, text); inverted = r_u32(0x800386A8);
+    draft_missing_call(0x80015B28, text); inverted = game_settings.controls[0].invert_y;
     draft_missing_call(0x80015B28, inverted ? 0x8003D034 : 0x8003D048);
     switch (second) {
     case 1: text = 0x8003D058; break;
@@ -1342,7 +1341,7 @@ void level2p_sub_80077BFC(void)
     case 4: text = 0x8003D0AC; break;
     default: text = 0x8003D0C8; break;
     }
-    draft_missing_call(0x80015B28, text); inverted = r_u32(0x800386BC);
+    draft_missing_call(0x80015B28, text); inverted = game_settings.controls[1].invert_y;
     draft_missing_call(0x80015B28, inverted ? 0x8003D034 : 0x8003D048);
 }
 
@@ -1350,7 +1349,7 @@ void level2p_sub_8005CBB8(void)
 {
     FUNCTION_MARKER(0x8005CBB8, "LEVEL2P.BIN");
     sub_80089004(); sub_8004EB18(); level2p_sub_8005CBA8(); sub_8005CB80();
-    level2p_sub_80049DF8(); level2p_sub_80041628(); sub_8005ABD0();
+    multiplayer_initialize_files(); multiplayer_initialize_audio(); sub_8005ABD0();
     level2p_sub_8005BF8C(0); level2p_sub_8005BF8C(1); level2p_sub_80077BFC();
 }
 
@@ -1369,39 +1368,30 @@ void level2p_sub_80089030(void)
     }
 }
 
-void level2p_sub_8008ACFC(uint32 index)
+void multiplayer_finish_compartment_read(uint32 index)
 {
     uint32 material;
     sint32 id, frame;
     FUNCTION_MARKER(0x8008ACFC, "LEVEL2P.BIN");
-    id = r_s32(0x80094C50 + index * 4);
+    id = (sint32)compartments.loaded[index];
     frame = r_s32(0x800968E0);
     printf_integer_pair_guest(0x8003D944, 45, id, frame);
     material = 0x80094C6C + index * 256;
     if (!level2p_sub_8008AA78(material, index))
         printf_no_arguments_guest(0x8003D974, 19);
     level2p_sub_80065C9C(0x8009506C + index * 176, material, 22, 0);
-    w_u32(0x800A94C8, 0xFFFFFFFF);
+    compartments.reading = 0xFFFFFFFF;
 }
 
 void level2p_sub_8005CCF4(void)
 {
-    uint32 frame, gate, value, pointer, count, player, mode, timer;
+    uint32 frame, gate, value, count, player, mode, timer;
     FUNCTION_MARKER(0x8005CCF4, "LEVEL2P.BIN");
     frame = r_u32(0x800968E0); gate = r_u32(0x80099058); w_u32(0x800968E0, frame + 1);
     if (!gate) {
-        value = (uint32)(sint32)r_s8(0x8008FE10);
-        if (!value) { value = r_u32(0x800A94C8); if (value != 0xFFFFFFFF) level2p_sub_8008ACFC(value); }
-        value = r_u32(0x8009F468);
-        if (value) {
-            value = r_u8(0x8009F490);
-            if (!value) {
-                value = r_u32(0x8009F46C); pointer = r_u32(0x8009F488);
-                /* the original cursor subtraction wraps even before the buffer base */
-                w_u8(pointer + ((sint32)value < 0x5000 ? value - 15 : 0x4FF1), 3);
-            }
-            pointer = r_u32(0x8009F488); sub_8001575C(pointer, 0x5000); w_u32(0x8009F468, 0);
-        }
+        value = (uint32)(sint32)(sint8)level_files.streams[0].active;
+        if (!value) { value = compartments.reading; if (value != 0xFFFFFFFF) multiplayer_finish_compartment_read(value); }
+        if (level_audio.transfer_pending) music_upload_pending();
     }
     level2p_sub_80089030(); level2p_sub_8004EBA8(); mode = r_u32(0x800968E8);
     if (mode) {
@@ -1430,7 +1420,7 @@ void level2p_sub_8005CCF4(void)
             if (timer != 0xFFFFFFFF) { frame = r_u32(0x800968E4); if (frame >= timer) level2p_sub_8005F760(); }
         }
     }
-    sub_8005134C(); level2p_sub_80041744(); level2p_sub_80066C08();
+    sub_8005134C(); multiplayer_update_voices(); level2p_sub_80066C08();
 }
 
 void sub_8004E66C(void)
@@ -1463,7 +1453,7 @@ void sub_8004E66C(void)
             w_u8(0x8008FE58 + index, 1);
             value = PadInfoMode(port, 2, 0);
             w_u32(0x8008FECC + offset, value);
-            value = r_u32(index && value ? 0x800386C4 : 0x800386B0);
+            value = game_settings.controls[index && value].vibration;
             w_u32(0x8008FECC + offset, value);
             state = PadGetState(port);
             if (state == 1) {
@@ -1476,7 +1466,7 @@ void sub_8004E66C(void)
                 if (state == 2) {
                     w_u32(0x8008FE40 + offset, 0);
                     w_u32(0x8008FECC + offset, 0);
-                } else if (state == 6 && r_u32(index ? 0x800386C4 : 0x800386B0)) {
+                } else if (state == 6 && game_settings.controls[index != 0].vibration) {
                     if (PadSetActAlign(port, (uint8 *)psx_addr(0x8008FE38, 6))) {
                         w_u32(0x8008FE40 + offset, 0);
                         w_u32(0x8008FECC + offset, 1);
@@ -2025,7 +2015,8 @@ uint32 level2p_sub_8006FDCC(uint32 group, uint32 index)
 
 uint32 sub_8005A3E4(uint32 property, uint32 object)
 {
-    uint32 player, pointer, value, bit, node, count, result, voice, record;
+    LEVEL_VOICE *record;
+    uint32 player, pointer, value, bit, node, count, result, voice;
     uint32 first, second, forward_x, forward_z, endpoints[2][3], ignored[2], fraction;
     sint16 vector[3];
     sint32 delta, angle, initial_angle;
@@ -2081,11 +2072,11 @@ uint32 sub_8005A3E4(uint32 property, uint32 object)
     case 0x68:
         voice = r_u32(object + 0xFC);
         if (voice - 1 >= 23) return 0;
-        record = 0x8008D440 + voice * 52;
-        if (r_u8(record + 14)) return 0;
-        if (!(r_u8(0x8008D3B4 + voice) & 1)) return 0;
-        if (r_u16(record + 40) >= 120) return 0;
-        return (r_u32(record) & 1) == 0;
+        record = &level_audio.voices[voice];
+        if (record->repeat) return 0;
+        if (!(level_audio.key_status[voice] & 1)) return 0;
+        if (record->age >= 120) return 0;
+        return (record->flags & 1) == 0;
     case 0x69: return r_u32(0x800942C0);
     case 0x6B:
         player = r_u32(0x8009943C);

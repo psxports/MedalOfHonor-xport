@@ -115,7 +115,7 @@ void sub_8008FDF8(uint32 owner)
         lifetime = 0;
         for (index = 0; index < 40; ++index, particle += 60) {
             sub_8008F7E4(group, particle, owner, lifetime);
-            random = sub_8001552C();
+            random = random_next();
             lifetime += (random * 2) >> 15;
         }
         camera = r_u32(0x8009D638);
@@ -140,7 +140,7 @@ void sub_8008FDF8(uint32 owner)
         lifetime = 0;
         for (index = 0; index < 40; ++index, particle += 60) {
             sub_8008F7E4(group, particle, owner, lifetime);
-            random = sub_8001552C();
+            random = random_next();
             lifetime += (random * 2) >> 15;
         }
         camera = r_u32(0x8009D638);
@@ -169,12 +169,12 @@ void sub_8008FDF8(uint32 owner)
         value = r_u16(state + 0x38);
         w_u32(light + 0x214, value << 16);
         if (!r_s16(state)) {
-            random = sub_8001552C();
+            random = random_next();
             value = (random * 20) >> 15;
             w_u8(0x800AA188, value + 70);
             w_u8(0x800AA189, value + 30);
             w_u8(0x800AA18A, value);
-            random = sub_8001552C();
+            random = random_next();
             value = r_u16(state + 0x18);
             bits = value * 4 - 50 + ((random * 100) >> 15);
             square_radius = (sint16)bits;
@@ -205,12 +205,12 @@ void sub_8008FDF8(uint32 owner)
             }
         } else {
             if (!r_s16(state + 0x20)) return;
-            random = sub_8001552C();
+            random = random_next();
             value = (random * 20) >> 15;
             w_u8(0x800AA188, value + 70);
             w_u8(0x800AA189, value + 30);
             w_u8(0x800AA18A, value);
-            random = sub_8001552C();
+            random = random_next();
             bits = ((random * 50) >> 15) + 475;
             square_radius = (sint16)bits;
             w_u16(0x800AA18C, bits);
@@ -225,7 +225,7 @@ void sub_8008FDF8(uint32 owner)
         base = r_s16(state + 0x24);
         spread = -radius;
         if (radius) {
-            random = sub_8001552C();
+            random = random_next();
             radius = r_s16(state + 0x22);
             spread = (((sint32)random * (radius * 2)) >> 15) - radius;
         }

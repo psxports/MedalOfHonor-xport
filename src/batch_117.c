@@ -103,7 +103,7 @@ uint32 sub_800719C0(uint32 parent, sint32 fire_count, sint32 smoke_count, uint32
             position = r_u32(result + 0x20C + axis * 4);
             offset = (0 - radius) << 16;
             if (radius2) {
-                random = sub_8001552C();
+                random = random_next();
                 signed_product = random * radius2;
                 offset = (0 - radius + (signed_product >> 15)) << 16;
             }
@@ -112,23 +112,23 @@ uint32 sub_800719C0(uint32 parent, sint32 fire_count, sint32 smoke_count, uint32
         w_u32(item + 0x30, 0);
         w_u32(item + 0x34, 0);
         w_u32(item + 0x38, 0);
-        random = sub_8001552C();
+        random = random_next();
         w_u16(item + 8, (random * 50 >> 15) - 25);
-        random = sub_8001552C();
+        random = random_next();
         w_u16(item + 0xA, random >> 3);
         w_u32(item + 0x10, 0x140000);
         w_u32(item + 0x18, 0x400000);
         w_u32(item + 0x14, 0x400000);
         w_u8(item + 2, 5);
         w_u8(item + 1, 5);
-        random = sub_8001552C();
+        random = random_next();
         w_u32(item + 0x1C, ((random * 2 >> 15) + 3) << 16);
-        random = sub_8001552C();
+        random = random_next();
         w_u16(item + 0xC, ((random * 100 >> 15) + 35) * 2);
-        random = sub_8001552C();
+        random = random_next();
         w_u16(item + 0xE, ((random * 100 >> 15) + 35) * 2);
         w_u16(item + 6, sequence);
-        random = sub_8001552C();
+        random = random_next();
         sequence += random >> 15;
         w_u8(item + 3, 0);
         w_u16(item + 4, 1);
@@ -155,7 +155,7 @@ uint32 sub_800719C0(uint32 parent, sint32 fire_count, sint32 smoke_count, uint32
             position = r_u32(result + 0x20C + axis * 4);
             offset = (0 - radius) << 16;
             if (radius2) {
-                random = sub_8001552C();
+                random = random_next();
                 signed_product = random * radius2;
                 offset = (0 - radius + (signed_product >> 15)) << 16;
             }
@@ -164,12 +164,12 @@ uint32 sub_800719C0(uint32 parent, sint32 fire_count, sint32 smoke_count, uint32
         w_u32(item + 0x30, 0);
         w_u32(item + 0x34, 0);
         w_u32(item + 0x38, 0);
-        random = sub_8001552C();
+        random = random_next();
         w_u16(item + 8, random * 3 >> 13);
-        random = sub_8001552C();
+        random = random_next();
         w_u16(item + 0xA, random >> 3);
         w_u32(item + 0x10, 0x50000);
-        random = sub_8001552C();
+        random = random_next();
         value = ((random * 10 >> 15) + 20) << 16;
         w_u8(item + 2, 45);
         w_u8(item + 1, 45);
@@ -178,7 +178,7 @@ uint32 sub_800719C0(uint32 parent, sint32 fire_count, sint32 smoke_count, uint32
         w_u32(item + 0x1C, 0x50000);
         w_u16(item + 0xC, 120);
         w_u16(item + 0xE, 120);
-        random = sub_8001552C();
+        random = random_next();
         w_u16(item + 6, (random * 20 >> 15) + 8);
         w_u8(item + 3, 0);
         w_u16(item + 4, 2);

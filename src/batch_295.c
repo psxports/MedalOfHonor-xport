@@ -13,7 +13,7 @@ void sub_80072EEC(uint32 particle)
     width = r_u8(particle + 0x70u);
     height = r_u8(particle + 0x71u);
     angles.vx = 0x400;
-    angles.vy = (sint16)(sub_8001552C() >> 3);
+    angles.vy = (sint16)(random_next() >> 3);
 
     translation.vx = r_s16(particle + 0x36u);
     w_u16(particle + 0x6Cu, 0u);

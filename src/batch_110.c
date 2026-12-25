@@ -30,7 +30,7 @@ uint32 rocket_create_point_refs_native(uint32 owner, uint32 first_bone, uint32 s
         5u, 5u, 5u, 0x50000u, 0x190000u, 6u, 8u, 0u, 0xFFFFE000u, 0u, 0x50000u,
         0x230000u, 0u, 0u, 1u, 2u, 40u);
     sub_80070704(r_u32(data), 0x278u, 0x1ECu, 31u, 19u, 400u, 0x1F5u, 2u);
-    if ((r_u32(owner + 0xCu) & 1u) && (r_u32(0x800386A4u) & 0x20u))
+    if ((r_u32(owner + 0xCu) & 1u) && (player_progress.active_cheats & 0x20u))
         w_u16(data + 0x38u, r_u16(data + 0x38u) | 0xA40u);
     level_sub_8003F454(object, 0u, 1u, 0u);
     w_u8(0x800AA188u, 180u);

@@ -6,13 +6,15 @@
 #include <stdlib.h>
 #include <string.h>
 
-uint32 shell_sub_80053418(uint32 model);
+uint32 shell_step_lighting(SHELL_MODEL *model);
 
 /* inline COP2 uses the shared GTE register bank */
-static void shell_renderer_load_vector(uint32 vertex, uint32 slot)
+static void shell_renderer_load_vector(const SVECTOR *vertex, uint32 slot)
 {
-    xport_gte_write_data(slot * 2u, r_u32(vertex));
-    xport_gte_write_data(slot * 2u + 1u, r_u32(vertex + 4u));
+    uint32 words[2];
+    memcpy(words, vertex, sizeof(words));
+    xport_gte_write_data(slot * 2u, words[0]);
+    xport_gte_write_data(slot * 2u + 1u, words[1]);
 }
 
 static uint32 shell_renderer_flag(void)
@@ -20,10 +22,11 @@ static uint32 shell_renderer_flag(void)
     return xport_gte_read_control(31u);
 }
 
-static uint32 shell_renderer_project(uint32 vertex, uint32 *xy, uint32 *projection, uint32 *flag)
+static uint32 shell_renderer_project(const SVECTOR *vertex, uint32 *xy, uint32 *projection, uint32 *flag)
 {
     sint32 screen, depth_cue, status;
-    sint32 depth = RotTransPers(draft_guest_pointer(vertex, 8u),
+    SVECTOR point = *vertex;
+    sint32 depth = RotTransPers(&point,
         &screen, &depth_cue, &status);
     *xy = screen;
     *projection = depth_cue;
@@ -31,76 +34,43 @@ static uint32 shell_renderer_project(uint32 vertex, uint32 *xy, uint32 *projecti
     return depth;
 }
 
-static void shell_renderer_link(uint32 packet, uint32 ordering_entry)
+static uint32 shell_renderer_outside(const XY points[3])
 {
-    uint32 header = r_u32(packet);
-    uint32 previous = r_u32(ordering_entry);
-    w_u32(packet, (header & 0xFF000000u) | (previous & 0xFFFFFFu));
-    previous = r_u32(ordering_entry);
-    w_u32(ordering_entry, (previous & 0xFF000000u) | (packet & 0xFFFFFFu));
+    return (points[0].y < 0 && points[1].y < 0 && points[2].y < 0) ||
+        (points[0].y > 239 && points[1].y > 239 && points[2].y > 239) ||
+        (points[0].x < 0 && points[1].x < 0 && points[2].x < 0) ||
+        (points[0].x > 511 && points[1].x > 511 && points[2].x > 511);
 }
 
-static uint32 shell_renderer_outside(uint32 packet, uint32 xy_stride)
+static void shell_renderer_store_rgb(RGBC *destination, uint32 color)
 {
-    sint32 first = r_s16(packet + 10u);
-    sint32 second = r_s16(packet + 10u + xy_stride);
-    sint32 third = r_s16(packet + 10u + xy_stride * 2u);
-    if (first < 0 && second < 0 && third < 0) return 1u;
-    first = r_s16(packet + 10u);
-    third = r_s16(packet + 10u + xy_stride * 2u);
-    second = r_s16(packet + 10u + xy_stride);
-    if (first > 239 && second > 239 && third > 239) return 1u;
-    first = r_s16(packet + 8u);
-    second = r_s16(packet + 8u + xy_stride);
-    third = r_s16(packet + 8u + xy_stride * 2u);
-    if (first < 0 && second < 0 && third < 0) return 1u;
-    first = r_s16(packet + 8u);
-    third = r_s16(packet + 8u + xy_stride * 2u);
-    second = r_s16(packet + 8u + xy_stride);
-    return first > 511 && second > 511 && third > 511;
+    destination->r = (uint8)color;
+    destination->g = (uint8)(color >> 8);
+    destination->b = (uint8)(color >> 16);
 }
 
-static void shell_renderer_store_rgb(uint32 destination, uint32 color)
+uint32 shell_draw_model(SHELL_MODEL *model, uint32 flags)
 {
-    w_u8(destination, color);
-    w_u8(destination + 1u, color >> 8);
-    w_u8(destination + 2u, color >> 16);
-}
-
-uint32 shell_sub_80053C8C(uint32 model, uint32 flags)
-{
-    static const uint32 fields[7] = {36u, 44u, 52u, 60u, 68u, 52u, 52u};
-    static const uint32 strides[7] = {52u, 68u, 84u, 140u, 148u, 84u, 84u};
-    static const uint32 indices[7] = {40u, 56u, 64u, 128u, 128u, 64u, 64u};
-    static const uint32 sizes[7] = {20u, 28u, 32u, 40u, 40u, 32u, 32u};
-    static const uint32 xy_strides[7] = {4u, 8u, 8u, 12u, 12u, 8u, 8u};
-    uint32 alternate, buffer, ordering = 0u, field, type, depth_bias;
-    uint32 block, vertices, normal_base = 0u, secondary = 0u;
-    uint32 sequence, frame, face, vertex, plane, packet, flag, clip, depth;
-    uint32 addresses[3], normals[3], uv[3], colors[3], entry, projection;
+    uint32 alternate, buffer, *ordering = NULL, type, depth_bias;
+    uint32 face, vertex, plane, flag, clip, depth;
+    const SVECTOR *vertices;
+    uint32 colors[3], *entry, projection;
     uint32 u_offset = 0u, v_offset = 0u;
-    sint16 vertex_index[3], normal_index[3];
     PSX_RECT disabled_window;
     FUNCTION_MARKER(0x80053C8Cu, "SHELL.BIN");
-    alternate = r_u8(model + 0x4D8u);
-    buffer = r_u8(0x8007BF90u);
+    alternate = model->alternate;
+    buffer = shell_display.page;
     if (alternate != 0u)
-        ordering = r_u32(r_u32(0x8007BF4Cu) + 0x70u);
-    if (ordering == 0u)
-        ordering = r_u32(r_u32(0x8007BF4Cu) + 0x74u);
-    for (field = 0x24u; field <= 0x44u; field += 8u) {
-        if (r_u32(model + field) != 0u) {
-            uint32 total = r_u32(0x8007BB3Cu);
-            uint32 count = r_u32(model + field + 4u);
-            w_u32(0x8007BB3Cu, total + count);
-        }
-    }
-    if (r_u8(model + 0x4ECu) == 0u) {
+        ordering = shell_display.current->secondary_ot;
+    if (!ordering)
+        ordering = shell_display.current->primary_ot;
+    if (model->packets) shell_renderer.submitted_faces += model->face_count;
+    if (model->skip_bounds == 0u) {
         for (plane = 0u; plane < 4u; ++plane) {
             uint32 visible = 0u;
             for (vertex = 0u; vertex < 8u; ++vertex) {
                 uint32 xy;
-                depth = shell_renderer_project(model + 0x88u + vertex * 8u,
+                depth = shell_renderer_project(&model->bounds[vertex],
                     &xy, &projection, &flag);
                 if (depth < 1249u && (sint32)flag >= 0) {
                     sint32 coordinate;
@@ -114,743 +84,558 @@ uint32 shell_sub_80053C8C(uint32 model, uint32 flags)
             if (visible == 0u) return 1u;
         }
     }
-    depth_bias = r_u32(model + 0x4D4u);
-    shell_sub_80053418(model);
-    type = r_u32(model + 0x14u);
+    depth_bias = model->depth_bias;
+    shell_step_lighting(model);
+    type = model->type;
     if (type <= 6u) {
-        field = fields[type];
         if (type == 4u) {
-            uint32 accumulator, delta, mask;
-            sint16 old_vertical;
             memset(&disabled_window, 0, sizeof(disabled_window));
-            accumulator = r_u32(model + 0x4Cu);
-            block = r_u32(model + 0x44u);
-            mask = r_u8(model + 0x5Cu);
-            delta = r_u32(model + 0x54u);
-            u_offset = mask & (accumulator >> 16);
-            old_vertical = r_s16(model + 0x52u);
-            w_u32(model + 0x4Cu, accumulator + delta);
-            accumulator = r_u32(model + 0x50u);
-            delta = r_u32(model + 0x58u);
-            sequence = r_u32(model + 8u);
-            w_u32(model + 0x50u, accumulator + delta);
-            frame = r_u32(sequence + 0x14u);
-            mask = r_u8(model + 0x5Du);
-            vertices = r_u32(frame + 0xCu);
-            v_offset = mask & (uint32)old_vertical;
-            normal_base = r_u32(model + 0x6Cu);
-            w_u32(model + 0x4F4u, vertices);
-            if (r_u8(model + 0x4F8u) != 0u)
-                vertices = r_u32(model + 0x4FCu);
-        } else {
-            if (type == 6u) {
-                block = r_u32(model + 0x34u);
-                sequence = r_u32(model + 8u);
-                secondary = r_u32(model + 0x84u);
-                frame = r_u32(sequence + 0x14u);
-                vertices = r_u32(frame + 0xCu);
-            } else if (type == 2u || type == 5u) {
-                sequence = r_u32(model + 8u);
-                block = r_u32(model + 0x34u);
-                frame = r_u32(sequence + 0x14u);
-                vertices = r_u32(frame + 0xCu);
-            } else {
-                sequence = r_u32(model + 8u);
-                frame = r_u32(sequence + 0x14u);
-                block = r_u32(model + field);
-                vertices = r_u32(frame + 0xCu);
-                if (type == 1u || type == 3u)
-                    normal_base = r_u32(model + 0x6Cu);
-            }
-            if (type == 3u) {
-                uint32 override = r_u8(model + 0x4F8u);
-                w_u32(model + 0x4F4u, vertices);
-                if (override != 0u) vertices = r_u32(model + 0x4FCu);
-            } else {
-                w_u32(model + 0x4F4u, vertices);
-            }
+            u_offset = model->scroll_mask[0] & (model->scroll[0] >> 16);
+            v_offset = model->scroll_mask[1] & (model->scroll[1] >> 16);
+            model->scroll[0] += model->scroll_step[0];
+            model->scroll[1] += model->scroll_step[1];
         }
-        for (face = 0u; (sint32)face < r_s32(model + field + 4u); ++face) {
-            for (vertex = 0u; vertex < 3u; ++vertex)
-                vertex_index[vertex] = r_s16(block + indices[type] + vertex * 2u);
-            if (type == 1u || type == 3u || type == 4u)
-                for (vertex = 0u; vertex < 3u; ++vertex)
-                    normal_index[vertex] = r_s16(block + indices[type] + 6u + vertex * 2u);
-            for (vertex = 0u; vertex < 3u; ++vertex) {
-                addresses[vertex] = vertices + (uint32)vertex_index[vertex] * 8u;
-                if (type == 1u || type == 3u || type == 4u)
-                    normals[vertex] = normal_base + (uint32)normal_index[vertex] * 8u;
+        model->vertices = model->current->current->vertices;
+        vertices = (type == 3 || type == 4) && model->morph ? model->morph_vertices : model->vertices;
+        for (face = 0; face < model->face_count; ++face) {
+            const SHELL_FACE *triangle = &model->faces[face];
+            SHELL_FACE_PACKETS *packets = &model->packets->faces[face];
+            XY points[3];
+            if (type == 2 && (flags & 2)) memcpy(&packets->textured.base[buffer].rgbc, model->tint, 3);
+            for (vertex = 0; vertex < 3; ++vertex) {
+                shell_renderer_load_vector(&vertices[triangle->vertex[vertex]], vertex);
             }
-            packet = block + buffer * sizes[type];
-            if (type == 3u || type == 4u) packet += 0x30u;
-            if (type == 2u && (flags & 2u) != 0u)
-                for (vertex = 0u; vertex < 3u; ++vertex)
-                    w_u8(packet + 4u + vertex, r_u8(model + 0x18u + vertex));
-            for (vertex = 0u; vertex < 3u; ++vertex)
-                shell_renderer_load_vector(addresses[vertex], vertex);
             xport_gte_execute(0x280030u);
             flag = shell_renderer_flag();
             xport_gte_execute(0x1400006u);
             clip = xport_gte_read_data(24u);
-            for (vertex = 0u; vertex < 3u; ++vertex)
-                w_u32(packet + 8u + vertex * xy_strides[type], xport_gte_read_data(12u + vertex));
+            for (vertex = 0u; vertex < 3u; ++vertex) {
+                points[vertex].xy = xport_gte_read_data(12u + vertex);
+                if (type == 0) packets->flat[buffer].p[vertex] = points[vertex];
+                else if (type == 1) packets->shaded[buffer].p[vertex].xy = points[vertex];
+                else if (type == 3 || type == 4) packets->lit.base[buffer].p[vertex].xy = points[vertex];
+                else packets->textured.base[buffer].p[vertex].xy = points[vertex];
+            }
             projection = xport_gte_read_data(8u);
             xport_gte_execute(0x158002Du);
             depth = xport_gte_read_data(7u);
             if (depth >= 1249u || (sint32)flag < 0 || (sint32)clip <= 0) goto rejected;
             if (type == 1u || type == 3u || type == 4u) {
-                for (vertex = 0u; vertex < 3u; ++vertex)
-                    shell_renderer_load_vector(normals[vertex], vertex);
-                xport_gte_write_data(6u, r_u32(model + 0x18u));
+                for (vertex = 0u; vertex < 3u; ++vertex) {
+                    shell_renderer_load_vector(&model->normals[triangle->normal[vertex]], vertex);
+                }
+                uint32 tint;
+                memcpy(&tint, model->tint, sizeof(tint));
+                xport_gte_write_data(6u, tint);
                 xport_gte_execute(0x118043Fu);
             }
-            if (shell_renderer_outside(packet, xy_strides[type]) != 0u) goto rejected;
-            entry = ordering + depth * 4u - depth_bias * 4u + 0x400u;
-            if (type == 5u || type == 6u) {
-                for (vertex = 0u; vertex < 3u; ++vertex) {
-                    sint16 index = r_s16(block + 0x4Cu + vertex * 2u);
-                    uint32 base = r_u32(model + 0x74u);
-                    uv[vertex] = base + (uint32)index * 4u;
-                }
-                if (type == 6u) {
-                    uint32 scratch = secondary + buffer * 32u;
-                    shell_renderer_link(packet, entry);
-                    for (vertex = 0u; vertex < 3u; ++vertex) {
-                        w_u16(scratch + 8u + vertex * 8u, r_u16(packet + 8u + vertex * 8u));
-                        w_u16(scratch + 10u + vertex * 8u, r_u16(packet + 10u + vertex * 8u));
+            if (shell_renderer_outside(points) != 0u) goto rejected;
+            uint32 slot = depth - depth_bias + 256;
+            if (slot >= 1536 || (type == 6 && !slot)) abort();
+            entry = &ordering[slot];
+            if (type == 0) {
+                AddPrim(entry, &packets->flat[buffer]);
+            } else if (type == 2 || type == 5 || type == 6) {
+                POLY_FT3 *poly = &packets->textured.base[buffer];
+                if (type == 6) {
+                    AddPrim(entry, poly);
+                    poly = &packets->textured.blend[buffer];
+                    for (vertex = 0; vertex < 3; ++vertex) {
+                        poly->p[vertex].xy = points[vertex];
                     }
-                    for (vertex = 0u; vertex < 3u; ++vertex) {
-                        w_u8(scratch + 12u + vertex * 8u, r_u8(uv[vertex]));
-                        w_u8(scratch + 13u + vertex * 8u, r_u8(uv[vertex] + 1u));
-                    }
-                    shell_renderer_link(scratch, entry - 4u);
-                } else {
-                    for (vertex = 0u; vertex < 3u; ++vertex) {
-                        w_u8(packet + 12u + vertex * 8u, r_u8(uv[vertex]));
-                        w_u8(packet + 13u + vertex * 8u, r_u8(uv[vertex] + 1u));
-                    }
-                    shell_renderer_link(packet, entry);
+                    --entry;
                 }
-            } else if (type == 4u) {
-                uint32 window = block + buffer * 12u;
-                SetTexWindow(draft_guest_pointer(window + 24u, 12u), &disabled_window);
-                shell_renderer_link(window + 24u, entry);
-                for (vertex = 0u; vertex < 3u; ++vertex) {
-                    w_u8(packet + 12u + vertex * 12u, r_u8(block + 140u + vertex) + u_offset);
-                    w_u8(packet + 13u + vertex * 12u, r_u8(block + 143u + vertex) + v_offset);
+                if (type != 2) {
+                    for (vertex = 0; vertex < 3; ++vertex) {
+                        const uint8 *uv = model->normal_uv[triangle->vertex[vertex]];
+                        poly->p[vertex].uv.u = uv[0];
+                        poly->p[vertex].uv.v = uv[1];
+                    }
                 }
-                shell_renderer_link(packet, entry);
-                SetTexWindow(draft_guest_pointer(window, 12u),
-                    draft_guest_pointer(model + 0x5Eu, 8u));
-                shell_renderer_link(window, entry);
-                for (vertex = 0u; vertex < 3u; ++vertex)
-                    colors[vertex] = xport_gte_read_data(20u + vertex);
-                for (vertex = 0u; vertex < 3u; ++vertex)
-                    shell_renderer_store_rgb(packet + 4u + vertex * 12u, colors[vertex]);
+                AddPrim(entry, poly);
             } else {
-                shell_renderer_link(packet, entry);
-                if (type == 1u || type == 3u) {
-                    for (vertex = 0u; vertex < 3u; ++vertex)
-                        colors[vertex] = xport_gte_read_data(20u + vertex);
-                    for (vertex = 0u; vertex < 3u; ++vertex)
-                        shell_renderer_store_rgb(packet + 4u + vertex * xy_strides[type], colors[vertex]);
+                if (type == 1) {
+                    AddPrim(entry, &packets->shaded[buffer]);
+                } else {
+                    POLY_GT3 *poly = &packets->lit.base[buffer];
+                    if (type == 4) {
+                        DR_TWIN *disable = &packets->lit.disable[buffer];
+                        SetTexWindow(disable, &disabled_window);
+                        AddPrim(entry, disable);
+                        for (vertex = 0; vertex < 3; ++vertex) {
+                            poly->p[vertex].uv.u = (uint8)(triangle->uv[vertex][0] + u_offset);
+                            poly->p[vertex].uv.v = (uint8)(triangle->uv[vertex][1] + v_offset);
+                        }
+                    }
+                    AddPrim(entry, poly);
+                    if (type == 4) {
+                        DR_TWIN *enable = &packets->lit.enable[buffer];
+                        SetTexWindow(enable, &model->window);
+                        AddPrim(entry, enable);
+                    }
+                }
+                for (vertex = 0; vertex < 3; ++vertex) {
+                    colors[vertex] = xport_gte_read_data(20u + vertex);
+                }
+                for (vertex = 0; vertex < 3; ++vertex) {
+                    RGBC *rgb = type == 1 ? &packets->shaded[buffer].p[vertex].rgbc :
+                        &packets->lit.base[buffer].p[vertex].rgbc;
+                    shell_renderer_store_rgb(rgb, colors[vertex]);
                 }
             }
-            block += strides[type];
-            if (type == 6u) secondary += 84u;
             continue;
 rejected:
-            w_u32(0x8007BB38u, r_u32(0x8007BB38u) + 1u);
-            block += strides[type];
-            if (type == 6u) secondary += 84u;
+            ++shell_renderer.rejected_faces;
         }
-        if (r_u8(0x8007BB45u) != 0u)
-            draft_missing_call(0x80055A08u, model, ordering);
+        if (shell_renderer.draw_bounds != 0u)
+            shell_draw_bounds(model, ordering);
         if (type == 1u || type == 3u || type == 4u)
-            if (r_u8(0x8007BB44u) != 0u)
-                draft_missing_call(0x80055A00u, model, ordering);
+            if (shell_renderer.draw_normals != 0u)
+                shell_draw_normals_noop();
     }
-    if (r_u8(model + 0x4F8u) == 0u) {
-        uint32 accumulator = r_u32(model + 0x4E4u);
-        uint32 step = r_u32(model + 0x4E8u);
-        sint32 limit;
-        accumulator += step;
-        w_u32(model + 0x4E4u, accumulator);
-        limit = r_s32(model + 0x4DCu);
-        w_u8(model + 0x10u, 0u);
-        if (limit < (sint32)accumulator) {
-            uint32 reset = r_u32(model + 0x4E0u);
-            sequence = r_u32(model + 8u);
-            w_u32(model + 0x4E4u, reset);
-            frame = r_u32(sequence + 0x14u);
-            frame = r_u32(frame + 4u);
-            w_u32(sequence + 0x14u, frame);
-            sequence = r_u32(model + 8u);
-            if (r_u32(sequence + 0x14u) != 0u) return 0u;
-            frame = r_u32(sequence + 0xCu);
-            w_u32(sequence + 0x14u, frame);
-            w_u8(model + 0x10u, 1u);
+    if (!model->morph) {
+        model->frame_time += model->frame_step;
+        model->wrapped = 0;
+        if ((sint32)model->frame_limit < (sint32)model->frame_time) {
+            SHELL_SEQUENCE *sequence = model->current;
+            model->frame_time = model->frame_start;
+            sequence->current = sequence->current->next;
+            if (sequence->current) return 0;
+            sequence->current = sequence->first;
+            model->wrapped = 1;
         }
     }
-    return 0u;
+    return 0;
 }
 
-static uint32 shell_title_name_equal(uint32 left, uint32 right, const char *host_name)
-{
-    uint32 index = 0, equal = 1;
-    uint8 left_byte, right_byte;
-    if (left == 0 || (right == 0 && host_name == NULL)) return 0;
-    while (r_u8(left + index) != 0) {
-        left_byte = draft_missing_call(0x8001E2AC, (uint32)r_u8(left + index));
-        right_byte = draft_missing_call(0x8001E2AC,
-            host_name ? (uint32)(uint8)host_name[index] : (uint32)r_u8(right + index));
-        if (left_byte != right_byte) {
-            equal = 0;
-            break;
-        }
-        ++index;
-    }
-    right_byte = host_name ? (uint8)host_name[index] : r_u8(right + index);
-    return equal && right_byte == 0;
-}
+TITLE_MENU title_menu;
 
-uint32 shell_title_find_screen(uint32 name, const char *host_name)
+void title_menu_event(SCREEN_STATE *screen, uint32 result)
 {
-    uint32 screen = r_u32(0x8007BA6Cu);
-    while (screen) {
-        if (shell_title_name_equal(screen, name, host_name)) return screen;
-        screen = r_u32(screen + 128u);
-    }
-    return 0u;
-}
-
-static void shell_title_play_sample(uint32 sound, uint32 sample)
-{
-    uint32 voice, table, bank, left, right, rate, variation;
-    if (sound == 0) {
-        w_u32(0x8007C218, 0xFFFFFFFE);
-        return;
-    }
-    voice = shell_sub_8006349C();
-    table = r_u32(sound + 0xC);
-    w_u32(0x8007C374, voice);
-    w_u32(table + sample * 4, voice);
-    bank = (uint32)r_s16(sound);
-    left = r_u8(sound + 0x10);
-    right = r_u8(sound + 0x11);
-    rate = r_u32(sound + 4);
-    variation = r_u32(sound + 8);
-    shell_sub_80063510(bank, (sint32)sample, voice, left, right, rate, variation);
-}
-
-void shell_sub_80059030(uint32 screen, uint32 result)
-{
-    uint32 data = r_u32(screen + 0x50), item, target, selected, mission;
-    uint32 sample, saved_rate, index, pointer, count, delay_second, delay_third;
+    SHELL_GROUP *selected;
+    SCREEN_STATE *target;
+    uint32 mission;
+    uint32 sample, saved_rate, index, delay_second, delay_third;
     sint32 random_value;
     char movie_name[64];
     FUNCTION_MARKER(0x80059030, "SHELL.BIN");
-    if (r_u8(0x8007BBC4) != 0) {
-        if (r_u8(0x8007C22C + r_u32(0x8007BBCC)) != 1 || r_s32(0x8007BBC8) >= 41) {
-            w_u8(0x8007BBC4, 0);
-            draft_missing_call(0x8004DE14);
+    if (title_menu.waiting_for_voice != 0) {
+        uint32 voice = title_menu.selection_voice;
+        uint8 key = voice == (uint32)-1 ? shell_audio.available[15] : shell_audio.key_status[voice];
+        if (key != 1 || (sint32)title_menu.voice_frames >= 41) {
+            title_menu.waiting_for_voice = 0;
+            shell_fade_out();
         }
-        w_u32(0x8007BBC8, r_u32(0x8007BBC8) + 1);
+        title_menu.voice_frames = title_menu.voice_frames + 1;
     }
-    if (r_u8(0x8007BB10) == 0) return;
-    if (r_u32(0x8007BB14) == 2) {
-        uint32 voice = r_u32(0x8007BBC0);
-        w_u8(0x8007C378 + voice, 1);
+    if (screen_transition.complete == 0) return;
+    if (screen_transition.direction == 2) {
+        uint32 voice = title_menu.loop_voice;
+        if (voice == (uint32)-1) shell_audio.last_voice = (shell_audio.last_voice & 0x00FFFFFFu) | 0x01000000u;
+        else shell_audio.muted[voice] = 1;
         draft_missing_call(0x8001E42C, (uint32)(sint32)(sint16)voice, (uint32)0, (uint32)0);
-        w_u32(data + 0x14, r_u32(screen + 0x1C));
-        item = r_u32(screen + 0x34);
-        w_u8(screen + 0x75, 1);
+        screen->title_selection = screen->selected;
+        SHELL_ANIM_ITEM *item = screen->animations.first;
+        screen->leave = 1;
         while (item != 0) {
-            draft_missing_call(0x8003CA30, r_u32(item + 0x58));
-            item = r_u32(item + 0x88);
+            shell_skip_animation_frame(item->animation);
+            item = item->next;
         }
-        if (r_u8(0x8007BBB1) != 0) {
-            (void)r_u8(0x8007BBB0);
-            target = shell_title_find_screen(0x8003A7B0, NULL);
-            w_u32(0x8007BA68, target);
-            w_u8(0x8007BBB0, r_u8(0x8007BBB0) == 0);
+        if (title_menu.demo_requested != 0) {
+            target = shell_find_screen("m_movie_demo");
+            shell_screens.active = target;
+            title_menu.demo_toggle = title_menu.demo_toggle == 0;
             return;
         }
-        if (r_u8(0x8007BBB8) != 0) {
-            w_u32(0x8007BA68, shell_title_find_screen(0x8003A7C0, NULL));
+        if (title_menu.developer_requested != 0) {
+            shell_screens.active = shell_find_screen("m_dev");
             return;
         }
         memset(movie_name, 0, sizeof(movie_name));
-        selected = r_u32(screen + 0x1C);
-        index = r_u32(selected + 0x38);
+        selected = screen->selected;
+        index = selected->index;
         if (index == 3) {
-            mission = r_u32(0x80038674);
-            if (mission == 6) w_u32(0x80038674, 7);
-            mission = r_u32(0x80038674);
+            mission = player_progress.mission;
+            if (mission == 6) player_progress.mission = 7;
+            mission = player_progress.mission;
             snprintf(movie_name, sizeof(movie_name),
-                (const char *)draft_guest_pointer(0x8003A7C8, 12), (sint32)(mission + 1));
-            w_u32(0x8007BA68, shell_title_find_screen(0, movie_name));
-            w_u8(0x8007BFD0, 1);
+                "m_movie_b%d", (sint32)(mission + 1));
+            shell_screens.active = shell_find_screen(movie_name);
+            movie_route.return_to_title = 1;
             return;
         }
         if (index >= 2) {
-            w_u32(0x8007BA68, r_u32(selected + 0x3C));
+            shell_screens.active = selected->target;
             return;
         }
-        mission = r_u32(0x80038674);
-        if (r_u32(0x80038D94 + mission * 12) == 0) {
-            if (mission == 6) w_u32(0x80038674, 7);
-            mission = r_u32(0x80038674);
+        mission = player_progress.mission;
+        if (missions[mission].stage == 0) {
+            if (mission == 6) player_progress.mission = 7;
+            mission = player_progress.mission;
             snprintf(movie_name, sizeof(movie_name),
-                (const char *)draft_guest_pointer(0x8003A7C8, 12), (sint32)(mission + 1));
-            w_u32(0x8007BA68, shell_title_find_screen(0, movie_name));
-            w_u8(0x8007BFD0, 0);
+                "m_movie_b%d", (sint32)(mission + 1));
+            shell_screens.active = shell_find_screen(movie_name);
+            movie_route.return_to_title = 0;
         } else {
-            w_u32(0x8007BA68, shell_title_find_screen(0x8003A7D4, NULL));
+            shell_screens.active = shell_find_screen("m_brief");
         }
-        draft_missing_call(0x80062108, (uint32)1);
+        shell_prepare_level(1u);
         return;
     }
-    if (r_s16(0x8007BBBA) < 1) {
-        random_value = (sint32)draft_missing_call(0x8001552C);
+    if ((sint16)title_menu.sample_pair_delay < 1) {
+        random_value = (sint32)random_next();
         sample = random_value % 2 + 1;
-        shell_title_play_sample(r_u32(data), sample);
-        random_value = (sint32)draft_missing_call(0x8001552C);
-        w_u16(0x8007BBBA, random_value % 300 + 150);
-    } else if (r_s16(0x8007BBBE) < 1) {
-        random_value = (sint32)draft_missing_call(0x8001552C);
+        shell_play_sample(sample);
+        random_value = (sint32)random_next();
+        title_menu.sample_pair_delay = random_value % 300 + 150;
+    } else if ((sint16)title_menu.pitch_sample_delay < 1) {
+        random_value = (sint32)random_next();
         sample = random_value % 2 + 8;
-        saved_rate = r_u32(r_u32(data) + 4);
-        random_value = (sint32)draft_missing_call(0x8001552C);
-        w_u32(r_u32(data) + 4, random_value % 49152 + 49152);
-        shell_title_play_sample(r_u32(data), sample);
-        random_value = (sint32)draft_missing_call(0x8001552C);
-        w_u32(r_u32(data) + 4, saved_rate);
-        w_u16(0x8007BBBE, random_value % 300 + 150);
-    } else if (r_s16(0x8007BBBC) < 1) {
-        shell_title_play_sample(r_u32(data), 0);
-        random_value = (sint32)draft_missing_call(0x8001552C);
-        w_u16(0x8007BBBC, random_value % 300 + 150);
+        SHELL_SOUND_BANK *bank = shell_audio.bank;
+        saved_rate = bank ? bank->rate : 0;
+        random_value = (sint32)random_next();
+        if (bank) bank->rate = random_value % 49152 + 49152;
+        shell_play_sample(sample);
+        random_value = (sint32)random_next();
+        if (bank) bank->rate = saved_rate;
+        title_menu.pitch_sample_delay = random_value % 300 + 150;
+    } else if ((sint16)title_menu.sample_zero_delay < 1) {
+        shell_play_sample(0);
+        random_value = (sint32)random_next();
+        title_menu.sample_zero_delay = random_value % 300 + 150;
     }
-    w_u16(0x8007BBBA, r_u16(0x8007BBBA) - 1);
-    delay_second = r_u16(0x8007BBBE);
-    delay_third = r_u16(0x8007BBBC);
-    w_u16(0x8007BBBE, delay_second - 1);
-    w_u16(0x8007BBBC, delay_third - 1);
+    title_menu.sample_pair_delay = title_menu.sample_pair_delay - 1;
+    delay_second = title_menu.pitch_sample_delay;
+    delay_third = title_menu.sample_zero_delay;
+    title_menu.pitch_sample_delay = delay_second - 1;
+    title_menu.sample_zero_delay = delay_third - 1;
     if (result == 5) {
-        w_u8(0x8007BBB8, 1);
-        draft_missing_call(0x8004DE14);
+        title_menu.developer_requested = 1;
+        shell_fade_out();
     }
     if (result == 10) {
-        draft_missing_call(0x8004DE14);
+        shell_fade_out();
         return;
     }
     if (result == 2) {
-        static const uint32 names[4] = {0x8003A7DC, 0x8003A7E8, 0x8003A7F4, 0x8003A7FC};
+        static const char *const names[4] = {"m_option", "m_gallery", "m_war", "m_play"};
         static const uint32 samples[4] = {10, 25, 30, 40};
         for (index = 0; index < 4; ++index) {
-            selected = r_u32(screen + 0x1C);
-            target = r_u32(selected + 0x3C);
-            if (shell_title_name_equal(target, names[index], NULL)) break;
+            selected = screen->selected;
+            target = selected->target;
+            if (target && shell_name_equal(names[index], target->name)) break;
         }
         if (index < 4) {
-            draft_missing_call(0x8004DE14);
-            shell_title_play_sample(r_u32(data), samples[index]);
-        } else if (r_u32(r_u32(screen + 0x1C) + 0x38) == 3) {
-            random_value = (sint32)draft_missing_call(0x8001552C);
-            w_u8(0x8007BBC4, 1);
-            w_u32(0x8007BBC8, 0);
-            shell_title_play_sample(r_u32(data), random_value % 3 + 50);
-            w_u32(0x8007BBCC, r_u32(0x8007C374));
+            shell_fade_out();
+            shell_play_sample(samples[index]);
+        } else if (screen->selected->index == 3) {
+            random_value = (sint32)random_next();
+            title_menu.waiting_for_voice = 1;
+            title_menu.voice_frames = 0;
+            shell_play_sample(random_value % 3 + 50);
+            title_menu.selection_voice = shell_audio.last_voice;
         } else {
-            draft_missing_call(0x8004DE14);
-            shell_title_play_sample(r_u32(data), 6);
+            shell_fade_out();
+            shell_play_sample(6);
         }
     }
-    if ((result == 3 || result == 4) && screen != 0) {
-        uint32 head_offset = result == 3 ? 0x24 : 0x20;
-        uint32 link_offset = result == 3 ? 0xB0 : 0xB4;
-        if (r_u32(screen + head_offset) == 0) return;
-        count = r_u32(screen + 0x28);
-        selected = r_u32(screen + 0x1C);
-        index = 0;
-        if ((sint32)count <= 0) return;
-        do {
-            selected = r_u32(selected + link_offset);
-            if (selected == 0) selected = r_u32(screen + head_offset);
-            ++index;
-            if (r_u8(selected + 0x51) == 0) {
-                pointer = r_u32(screen + 0x2C);
-                w_u32(screen + 0x1C, selected);
-                if (pointer != 0) w_u32(pointer, r_u32(selected + 0x38));
-                break;
-            }
-            count = r_u32(screen + 0x28);
-        } while ((sint32)index < (sint32)count);
-    }
+    if (result == 3 || result == 4) shell_move_selection(screen, result == 4);
 }
 
-void shell_sub_80062108(uint32 mode)
+void shell_prepare_level(uint32 mode)
 {
     uint32 mission, variant, group, index;
     FUNCTION_MARKER(0x80062108u, "SHELL.BIN");
-    w_u32(0x80039D1Cu, mode);
+    shell_session.mode = mode;
     if (mode != 3u) {
         if (mode == 2u) {
-            variant = r_u32(0x80039C74);
-            w_u32(0x80038660u, 11u);
-            w_u32(0x80038664u, variant);
-            w_u32(0x80039D20u, r_u32(0x80039C58u));
+            variant = multiplayer_settings.map;
+            level_selection.mission = 11u;
+            level_selection.level = variant;
+            shell_session.previous_flow = shell_session.flow;
         } else {
-            mission = r_u32(0x80038674u);
-            if (mission == 6u) w_u32(0x80038674u, 7u);
-            mission = r_u32(0x80038674);
-            w_u32(0x80039C88u, mission);
-            variant = r_u32(0x80038D94u + mission * 12u);
-            w_u32(0x80039C84u, variant);
-            w_u32(0x80038664u, variant);
+            mission = player_progress.mission;
+            if (mission == 6u) player_progress.mission = 7u;
+            mission = player_progress.mission;
+            shell_session.mission = mission;
+            variant = missions[mission].stage;
+            shell_session.stage = variant;
+            level_selection.level = variant;
             if (mission == 7u && variant == 2u) {
-                w_u32(0x80038664u, 3u);
-                for (index = 0u; index < 32u; index += 16u) {
-                    uint32 words[4], word;
-                    for (word = 0u; word < 4u; ++word) words[word] = r_u32(0x80038C60u + index + word * 4u);
-                    for (word = 0u; word < 4u; ++word) w_u32(0x80038C84u + index + word * 4u, words[word]);
-                }
-                w_u32(0x80038CA4u, r_u32(0x80038C80u));
+                level_selection.level = 3u;
+                campaign[8].stages[3] = campaign[8].stages[2];
             }
-            mission = r_u32(0x80038674u);
-            group = r_u32(0x80038D90u + mission * 12u);
-            variant = r_u32(0x80038664u);
-            w_u32(0x80038660u, group);
-            if (r_s16(0x80038772u + group * 152u + variant * 36u) == -1)
-                w_u32(0x800386A4u, r_u32(0x800386A4u) & 3u);
+            mission = player_progress.mission;
+            group = missions[mission].record;
+            variant = level_selection.level;
+            level_selection.mission = group;
+            if (campaign[group].stages[variant].score == -1)
+                player_progress.active_cheats &= 3u;
         }
     }
     for (index = 0u; index < 13u; ++index) {
-        w_u16(0x80038D5Eu + index * 4u, 0u);
-        w_u16(0x80038D5Cu + index * 4u, 0xFFFFu);
+        mission_result.weapons[index].count = 0u;
+        mission_result.weapons[index].ammo = 0xFFFFu;
     }
-    for (index = 0u; index < 6u; ++index) w_u8(0x80038D4Cu + index, 0u);
-    w_u32(0x80038D58u, 0u);
-    w_u32(0x80038D54u, 0u);
+    mission_result.objectives = 0u;
+    mission_result.completed = 0u;
+    mission_result.success = 0u;
+    mission_result.health = 0u;
 }
 
-uint32 shell_sub_8004BAF0(uint32 screen)
+uint32 shell_release_layer_assets(SCREEN_STATE *screen)
 {
-    uint32 field, group, image, widget, texture, model;
+    SHELL_GROUP *group;
+    SHELL_IMAGE *image;
+    SHELL_TEXTURE_LIST *texture;
+    uint32 field;
+    SHELL_MODEL *model;
+    SHELL_WIDGET *widget;
     FUNCTION_MARKER(0x8004BAF0u, "SHELL.BIN");
     if (!screen) return (uint32)-2;
-    for (field = 64u; field <= 68u; field += 4u) {
-        group = r_u32(screen + field);
-        image = group ? r_u32(group + 120u) : 0u;
+    for (field = 0; field < 2; ++field) {
+        group = screen->layers[field];
+        image = group ? group->first_image : 0u;
         while (image) {
-            texture = r_u32(image + 28u);
+            texture = image->texture;
             if (texture) {
-                if (shell_sub_8003D890(texture) < 0) return (uint32)-4;
-                w_u32(image + 28u, 0u);
+                if (shell_release_textures(texture) < 0) return (uint32)-4;
+                image->texture = 0u;
             }
-            image = r_u32(image + 208u);
+            image = image->next;
         }
     }
-    for (field = 64u; field <= 68u; field += 4u) {
-        group = r_u32(screen + field);
-        widget = group ? r_u32(group + 144u) : 0u;
+    for (field = 0; field < 2; ++field) {
+        group = screen->layers[field];
+        widget = group ? group->first_widget : NULL;
         while (widget) {
-            model = r_u32(widget + 64u);
+            model = widget->model;
             if (model) {
-                /* TODO Link the model destructor supplied by the cleanup cluster */
-                draft_missing_call(0x80053358u, model);
-                w_u32(widget + 64u, 0u);
+                shell_release_model(model);
+                widget->model = 0u;
             }
-            texture = r_u32(widget + 56u);
-            if (texture) { shell_sub_8003D890(texture); w_u32(widget + 56u, 0u); }
-            texture = r_u32(widget + 60u);
-            if (texture) { shell_sub_8003D890(texture); w_u32(widget + 60u, 0u); }
-            widget = r_u32(widget + 312u);
+            texture = widget->texture;
+            if (texture) { shell_release_textures(texture); widget->texture = 0u; }
+            texture = widget->second_texture;
+            if (texture) { shell_release_textures(texture); widget->second_texture = 0u; }
+            widget = widget->next;
         }
     }
     return 0u;
 }
 
-static uint32 shell_brief_group(uint32 screen, uint32 wanted)
+static SHELL_GROUP *shell_brief_group(SCREEN_STATE *screen, uint32 wanted)
 {
-    uint32 group;
-    if (!screen || (sint32)(r_u32(screen + 40u) - 1u) < (sint32)wanted) return 0u;
-    group = r_u32(screen + 32u);
-    while (group && r_u32(group + 56u) != wanted) group = r_u32(group + 180u);
+    SHELL_GROUP *group;
+    if (!screen || (sint32)(screen->group_count - 1u) < (sint32)wanted) return NULL;
+    group = screen->first_group;
+    while (group && group->index != wanted) {
+        group = group->next;
+    }
     return group;
 }
 
-static uint32 shell_brief_image(uint32 group, uint32 wanted)
-{
-    uint32 image;
-    if (!group || (sint32)(r_u32(group + 128u) - 1u) < (sint32)wanted) return 0u;
-    image = r_u32(group + 120u);
-    while (image && r_u32(image + 216u) != wanted) image = r_u32(image + 208u);
-    return image;
-}
 
-void shell_sub_8003F068(uint32 screen)
+
+void briefing_set_image_names(SCREEN_STATE *screen)
 {
     static const uint32 image_indices[3] = {0u, 2u, 1u};
-    uint32 panel, position, group, image, mission, level, format, length;
+    static const char sides[] = "lrs";
+    SHELL_GROUP *group;
+    SHELL_IMAGE *image;
+    uint32 panel, position, mission, level, length;
     char filename[64];
     FUNCTION_MARKER(0x8003F068u, "SHELL.BIN");
     for (panel = 0u; panel < 3u; ++panel) {
         group = shell_brief_group(screen, panel);
         for (position = 0u; position < 3u; ++position) {
-            image = shell_brief_image(group, image_indices[position]);
-            mission = r_u32(0x80038674u);
-            format = 0x80039E98u + (panel * 3u + position) * 24u;
-            level = r_u32(0x80038D94u + mission * 12u);
-            snprintf(filename, sizeof(filename), (const char *)draft_guest_pointer(format, 24u),
-                (sint32)(mission + 1u), (sint32)(level + 1u));
+            image = shell_find_image(group, image_indices[position]);
+            mission = player_progress.mission;
+            level = missions[mission].stage;
+            snprintf(filename, sizeof(filename), "mbrief\\m%d\\l%d\\%u%c.tim",
+                (sint32)(mission + 1u), (sint32)(level + 1u), panel + 1u, sides[position]);
             length = (uint32)strlen(filename) + 1u;
-            if (image) memcpy(draft_guest_pointer(image, length), filename, length);
+            if (image) {
+                if (length > sizeof(image->name)) abort();
+                memcpy(image->name, filename, length);
+            }
         }
     }
 }
 
-void shell_sub_8003EF24(uint32 screen)
+void briefing_enter(SCREEN_STATE *screen)
 {
-    uint32 data, mission, level, selected;
+    SHELL_GROUP *selected;
+    uint32 mission, level;
     char filename[64];
     FUNCTION_MARKER(0x8003EF24u, "SHELL.BIN");
-    mission = r_u32(0x80038674u);
-    data = r_u32(screen + 80u);
-    if (mission == 6u) w_u32(0x80038674u, 7u);
-    mission = r_u32(0x80038674u);
-    level = r_u32(0x80038D94u + mission * 12u);
-    snprintf(filename, sizeof(filename), (const char *)draft_guest_pointer(0x80039E7Cu, 28u),
+    mission = player_progress.mission;
+    if (mission == 6u) player_progress.mission = 7u;
+    mission = player_progress.mission;
+    level = missions[mission].stage;
+    snprintf(filename, sizeof(filename), "data\\scr2\\mbrief\\m%d\\%d.rsc",
         (sint32)(mission + 1u), (sint32)(level + 1u));
-    shell_sub_8003F068(screen);
-    shell_load_screen_resource_host(data, filename);
-    w_u8(0x8007A250u, 0u);
+    briefing_set_image_names(screen);
+    shell_load_screen_resource(screen, filename, 1);
+    screen->launch_mission = 0;
     selected = shell_brief_group(screen, 0u);
-    w_u32(screen + 28u, selected);
+    screen->selected = selected;
 }
 
-void shell_sub_80060D1C(void)
+#ifdef _DEBUG
+static void shell_log_setting(const char *label, sint32 value)
 {
-    static const struct { uint32 format, value, kind; } settings[] = {
-        {0x8003AB4Cu, 0x800385DBu, 1u}, {0x8003AB64u, 0x800386DCu, 2u},
-        {0x8003AB74u, 0x8003864Cu, 0u}, {0x8003AB88u, 0x80038650u, 0u},
-        {0x8003ABA0u, 0x80038654u, 0u}, {0x8003ABB8u, 0x80038660u, 0u},
-        {0x8003ABC8u, 0x80038664u, 0u}, {0x8003ABD4u, 0x80038668u, 0u},
-        {0x8003ABE0u, 0x800386A8u, 0u}, {0x8003ABFCu, 0x800386ACu, 0u},
-        {0x8003AC14u, 0x800386B0u, 0u}, {0x8003AC2Cu, 0x800386BCu, 0u},
-        {0x8003AC48u, 0x800386C0u, 0u}, {0x8003AC60u, 0x800386C4u, 0u},
-        {0x8003AC78u, 0x800386D0u, 0u}, {0x8003AC8Cu, 0x800386D4u, 0u},
-        {0x8003ACACu, 0x800386D8u, 0u}, {0x8003ACCCu, 0x800386DFu, 1u},
-        {0x8003ACE8u, 0x800386E0u, 1u}, {0x8003AD08u, 0x800386E1u, 1u},
-        {0x8003AD28u, 0x800386E2u, 1u}, {0x8003AD4Cu, 0x800386E3u, 1u},
-        {0x8003AD70u, 0x800386E6u, 1u}, {0x8003AD94u, 0x800386E7u, 1u},
-        {0x8003ADB8u, 0x800386EAu, 1u}, {0x8003ADD8u, 0x800386EBu, 1u},
-        {0x8003ADF8u, 0x800386ECu, 1u}, {0x8003AE1Cu, 0x800386EDu, 1u},
-        {0x8003AE40u, 0x800386F0u, 1u}, {0x8003AE64u, 0x800386F1u, 1u},
-        {0x8003AE88u, 0x800386F4u, 1u}, {0x8003AEA4u, 0x800386F5u, 1u},
-        {0x8003AEC4u, 0x800386F6u, 1u}, {0x8003AEE4u, 0x800386F7u, 1u},
-        {0x8003AF08u, 0x800386F8u, 1u}, {0x8003AF2Cu, 0x800386FBu, 1u},
-        {0x8003AF50u, 0x800386FCu, 1u}, {0x8003AF74u, 0x800386FFu, 1u},
-        {0x8003AF94u, 0x80038700u, 1u}, {0x8003AFB4u, 0x80038701u, 1u},
-        {0x8003AFD8u, 0x80038702u, 1u}, {0x8003AFFCu, 0x80038705u, 1u},
-        {0x8003B020u, 0x80038706u, 1u}
+    printf("\n%s: %d", label, value);
+    fflush(stdout);
+}
+#endif
+
+void shell_shutdown(void)
+{
+#ifdef _DEBUG
+    static const struct { const char *label; const uint8 *setting; } calibration[] = {
+        {"player_1_dual_shock", &pad_calibration[0].enabled},
+        {"player_1_pad_1_center_x", &pad_calibration[0].sticks[0].points[0].x},
+        {"player_1_pad_1_center_y", &pad_calibration[0].sticks[0].points[0].y},
+        {"player_1_pad_1_upper_left_x", &pad_calibration[0].sticks[0].points[1].x},
+        {"player_1_pad_1_upper_left_y", &pad_calibration[0].sticks[0].points[1].y},
+        {"player_1_pad_1_lower_right_x", &pad_calibration[0].sticks[0].points[3].x},
+        {"player_1_pad_1_lower_right_y", &pad_calibration[0].sticks[0].points[3].y},
+        {"player_1_pad_2_center_x", &pad_calibration[0].sticks[1].points[0].x},
+        {"player_1_pad_2_center_y", &pad_calibration[0].sticks[1].points[0].y},
+        {"player_1_pad_2_upper_left_x", &pad_calibration[0].sticks[1].points[1].x},
+        {"player_1_pad_2_upper_left_y", &pad_calibration[0].sticks[1].points[1].y},
+        {"player_1_pad_2_lower_right_x", &pad_calibration[0].sticks[1].points[3].x},
+        {"player_1_pad_2_lower_right_y", &pad_calibration[0].sticks[1].points[3].y},
+        {"player_2_dual_shock", &pad_calibration[1].enabled},
+        {"player_2_pad_1_center_x", &pad_calibration[1].sticks[0].points[0].x},
+        {"player_2_pad_1_center_y", &pad_calibration[1].sticks[0].points[0].y},
+        {"player_2_pad_1_upper_left_x", &pad_calibration[1].sticks[0].points[1].x},
+        {"player_2_pad_1_upper_left_y", &pad_calibration[1].sticks[0].points[1].y},
+        {"player_2_pad_1_lower_right_x", &pad_calibration[1].sticks[0].points[3].x},
+        {"player_2_pad_1_lower_right_y", &pad_calibration[1].sticks[0].points[3].y},
+        {"player_2_pad_2_center_x", &pad_calibration[1].sticks[1].points[0].x},
+        {"player_2_pad_2_center_y", &pad_calibration[1].sticks[1].points[0].y},
+        {"player_2_pad_2_upper_left_x", &pad_calibration[1].sticks[1].points[1].x},
+        {"player_2_pad_2_upper_left_y", &pad_calibration[1].sticks[1].points[1].y},
+        {"player_2_pad_2_lower_right_x", &pad_calibration[1].sticks[1].points[3].x},
+        {"player_2_pad_2_lower_right_y", &pad_calibration[1].sticks[1].points[3].y},
     };
+    uint32 index;
+#endif
     PSX_RECT rectangle = {0, 0, 1024, 512};
-    uint32 index, resource;
+    SHELL_TEXTURE_LIST *resource;
     uint8 red, green, blue;
     FUNCTION_MARKER(0x80060D1Cu, "SHELL.BIN");
-    if (!r_u32(0x80038664u) || r_u32(0x80039D1Cu) == 2u) {
+    if (!level_selection.level || shell_session.mode == 2u) {
         red = 152u; green = 80u; blue = 32u;
     } else {
         red = 229u; green = 138u; blue = 65u;
     }
-    w_u8(0x8007BFD6u, red); w_u8(0x80039D27u, red);
-    w_u8(0x8007BFD7u, green); w_u8(0x80039D28u, green);
-    w_u8(0x8007BFD8u, blue); w_u8(0x80039D29u, blue);
+    shell_resources.loading.exit_color[0] = red; loading_colors.to_level[0] = red;
+    shell_resources.loading.exit_color[1] = green; loading_colors.to_level[1] = green;
+    shell_resources.loading.exit_color[2] = blue; loading_colors.to_level[2] = blue;
     ClearImage(&rectangle, 0u, 0u, 0u);
     DrawSync(0);
-    resource = r_u32(0x8007C018);
-    w_u8(0x8007C010, 0);
-    w_u32(0x8007C020, 24);
-    shell_sub_8003D890(resource);
-    shell_sub_8003D890(r_u32(0x8007C01Cu));
-    w_u32(0x8007C01Cu, 0u); w_u32(0x8007C018u, 0u);
-    shell_sub_8006118C(0u);
-    shell_sub_80063070(r_u32(0x8007BFB4));
-    draft_missing_call(0x800630CCu);
-    draft_missing_call(0x8005F5E4u, r_u32(0x8007BFBCu));
-    shell_sub_8006118C(3u);
-    draft_missing_call(0x800492D0u);
-    draft_missing_call(0x80063124u);
-    draft_missing_call(0x8001B574u);
+    resource = shell_resources.loading.images[0];
+    shell_resources.loading.initial = 0;
+    shell_resources.loading.progress = 24;
+    shell_release_textures(resource);
+    shell_release_textures(shell_resources.loading.images[1]);
+    shell_resources.loading.images[1] = 0u; shell_resources.loading.images[0] = 0u;
+    shell_update_loading(0u);
+    shell_close_sound_bank();
+    shell_free_vab_headers();
+    shell_release_shared_archive();
+    shell_update_loading(3u);
+    shell_destroy_screens();
+    shell_shutdown_audio();
+    PadStopCom();
     /* retain the GPU wait from the omitted card teardown */
     DrawSync(0);
-    draft_missing_call(0x8001D180u);
-    shell_sub_8006118C(3u);
-    shell_sub_8003D890(r_u32(0x8007C018));
-    resource = r_u32(0x8007C01C);
-    w_u32(0x8007C018, 0);
-    shell_sub_8003D890(resource);
-    w_u32(0x8007C01C, 0);
-    draft_missing_call(0x8005FB50u, 0u);
-    draft_missing_call(0x8003D03Cu);
-    draft_missing_call(0x80045234u);
-    draft_missing_call(0x80015B28, (uint32)0x8003AAF4);
-    draft_missing_call(0x80015B28, (uint32)0x8003AB20);
-    for (index = 0u; index < sizeof(settings) / sizeof(settings[0]); ++index) {
-        sint32 value;
-        if (settings[index].kind == 0) value = r_s32(settings[index].value);
-        else if (settings[index].kind == 1) value = r_u8(settings[index].value);
-        else value = r_s8(settings[index].value);
-        draft_missing_call(0x80015B28, settings[index].format, value);
+    sub_8001D180();
+    shell_update_loading(3u);
+    shell_release_textures(shell_resources.loading.images[0]);
+    resource = shell_resources.loading.images[1];
+    shell_resources.loading.images[0] = 0;
+    shell_release_textures(resource);
+    shell_resources.loading.images[1] = 0;
+    shell_release_display(0u);
+    shell_release_work_buffer();
+    shell_release_arena();
+#ifdef _DEBUG
+    printf("\n\nShell game settings after shell quits...");
+    fflush(stdout);
+    printf("\n========================================");
+    fflush(stdout);
+    shell_log_setting("game_player_mode", (sint32)player_progress.player_mode);
+    shell_log_setting("difficulty", (sint32)(sint8)level_selection.difficulty);
+    shell_log_setting("music_volume", (sint32)game_settings.music_volume);
+    shell_log_setting("sound_fx_status", (sint32)game_settings.sound_mode);
+    shell_log_setting("sound_fx_volume", (sint32)game_settings.effects_volume);
+    shell_log_setting("mission", (sint32)level_selection.mission);
+    shell_log_setting("level", (sint32)level_selection.level);
+    shell_log_setting("lives", (sint32)level_selection.lives);
+    shell_log_setting("player_1_invert_y_axis", (sint32)game_settings.controls[0].invert_y);
+    shell_log_setting("player_1_auto_aim", (sint32)game_settings.controls[0].auto_aim);
+    shell_log_setting("player_1_vibration", (sint32)game_settings.controls[0].vibration);
+    shell_log_setting("player_2_invert_y_axis", (sint32)game_settings.controls[1].invert_y);
+    shell_log_setting("player_2_auto_aim", (sint32)game_settings.controls[1].auto_aim);
+    shell_log_setting("player_2_vibration", (sint32)game_settings.controls[1].vibration);
+    shell_log_setting("current_player", (sint32)game_settings.current_player);
+    shell_log_setting("player_1_control_config", (sint32)game_settings.controls[0].layout);
+    shell_log_setting("player_2_control_config", (sint32)game_settings.controls[1].layout);
+    for (index = 0; index < sizeof(calibration) / sizeof(calibration[0]); ++index)
+    {
+        shell_log_setting(calibration[index].label, (sint32)*calibration[index].setting);
     }
+#endif
 }
 
-uint32 shell_sub_800496A0(uint32 group)
+static sint32 shell_remove_group_children(SHELL_GROUP *group)
 {
-    uint32 owner, callback, child, object, previous, next;
-    FUNCTION_MARKER(0x800496A0u, "SHELL.BIN");
-    if (!group) return (uint32)-2;
-    callback = r_u32(group + 68u);
-    owner = r_u32(group + 184u);
-    if (callback) draft_indirect_call(callback, group);
-    while (r_u32(group + 100u)) {
-        child = r_u32(group + 100u);
-        if ((sint32)draft_missing_call(0x80049A6Cu, child) < 0) return (uint32)-4;
+    while (group->first_item) {
+        if (shell_remove_group_item(group, group->first_item) < 0) return -4;
     }
-    while (r_u32(group + 120u)) {
-        child = r_u32(group + 120u);
-        if ((sint32)draft_missing_call(0x80049B54u, child) < 0) return (uint32)-4;
+    while (group->first_image) {
+        if ((sint32)shell_remove_image(group, group->first_image) < 0) return -4;
     }
-    while (r_u32(group + 144u)) {
-        child = r_u32(group + 144u);
-        if ((sint32)draft_missing_call(0x80049C60u, child) < 0) return (uint32)-4;
+    while (group->first_widget) {
+        if ((sint32)shell_remove_widget(group, group->first_widget) < 0) return -4;
     }
-    object = r_u32(group + 112u);
-    if (object) {
-        child = r_u32(object + 28u);
-        if (child) shell_sub_8003D890(child);
-        shell_sub_80045328(r_u32(group + 112u));
-        w_u32(group + 112u, 0u);
-    }
-    object = r_u32(group + 136u);
-    if (object) {
-        child = r_u32(object + 64u);
-        if (child) shell_sub_80053358(child);
-        object = r_u32(group + 136u);
-        child = r_u32(object + 56u);
-        if (child) { shell_sub_8003D890(child); object = r_u32(group + 136u); }
-        child = r_u32(object + 60u);
-        if (child) shell_sub_8003D890(child);
-        shell_sub_80045328(r_u32(group + 136u));
-        w_u32(group + 136u, 0u);
-    }
-    previous = r_u32(group + 180u);
-    if (previous) {
-        w_u32(previous + 176u, r_u32(group + 176u));
-        next = r_u32(group + 176u);
-        if (!next) goto update_owner;
-        w_u32(next + 180u, r_u32(group + 180u));
-    }
-    next = r_u32(group + 176u);
-    if (next) {
-        w_u32(next + 180u, r_u32(group + 180u));
-        previous = r_u32(group + 180u);
-        if (previous) w_u32(previous + 176u, r_u32(group + 176u));
-    }
-update_owner:
-    if (r_u32(owner + 32u) == group) w_u32(owner + 32u, r_u32(group + 180u));
-    if (r_u32(owner + 36u) == group) w_u32(owner + 36u, r_u32(group + 176u));
-    shell_sub_80045328(group);
-    w_u32(owner + 40u, r_u32(owner + 40u) - 1u);
-    return 0u;
-}
-
-uint32 shell_sub_800498E8(uint32 item)
-{
-    uint32 owner, object, previous, next;
-    FUNCTION_MARKER(0x800498E8u, "SHELL.BIN");
-    if (!item) return (uint32)-2;
-    object = r_u32(item + 100u);
-    owner = r_u32(item + 140u);
-    if (object) {
-        if (shell_sub_8003D890(object) < 0) return (uint32)-4;
-        w_u32(item + 100u, 0u);
-    }
-    object = r_u32(item + 104u);
-    if (object) {
-        if (shell_sub_8003D890(object) < 0) return (uint32)-4;
-        w_u32(item + 104u, 0u);
-    }
-    object = r_u32(item + 92u);
-    if (object) {
-        if ((sint32)shell_sub_80053358(object) < 0) return (uint32)-4;
-        w_u32(item + 92u, 0u);
-    }
-    object = r_u32(item + 88u);
-    if (object) {
-        /* TODO Link the animation destructor through the native dispatcher */
-        if ((sint32)draft_missing_call(0x8003BE8Cu, object) < 0) return (uint32)-4;
-        w_u32(item + 88u, 0u);
-    }
-    previous = r_u32(item + 136u);
-    if (previous) {
-        w_u32(previous + 132u, r_u32(item + 132u));
-        next = r_u32(item + 132u);
-        if (!next) goto update_owner;
-        w_u32(next + 136u, r_u32(item + 136u));
-    }
-    next = r_u32(item + 132u);
-    if (next) {
-        w_u32(next + 136u, r_u32(item + 136u));
-        previous = r_u32(item + 136u);
-        if (previous) w_u32(previous + 132u, r_u32(item + 132u));
-    }
-update_owner:
-    if (r_u32(owner + 52u) == item) w_u32(owner + 52u, r_u32(item + 136u));
-    if (r_u32(owner + 56u) == item) w_u32(owner + 56u, r_u32(item + 132u));
-    shell_sub_80045328(item);
-    w_u32(owner + 60u, r_u32(owner + 60u) - 1u);
-    return 0u;
-}
-
-sint32 shell_sub_8003C028(uint32 frame)
-{
-    uint32 owner, next, previous;
-    FUNCTION_MARKER(0x8003C028, "SHELL.BIN");
-    if (!frame) return -2;
-    next = r_u32(frame + 0x4);
-    owner = r_u32(frame + 0xc);
-    if (next) {
-        w_u32(next + 0x8, r_u32(frame + 0x8));
-        previous = r_u32(frame + 0x8);
-        if (!previous) goto update_owner;
-        w_u32(previous + 0x4, r_u32(frame + 0x4));
-    }
-    previous = r_u32(frame + 0x8);
-    if (previous) {
-        w_u32(previous + 0x4, r_u32(frame + 0x4));
-        next = r_u32(frame + 0x4);
-        if (next) w_u32(next + 0x8, r_u32(frame + 0x8));
-    }
-update_owner:
-    if (r_u32(owner + 0x40) == frame)
-        w_u32(owner + 0x40, r_u32(frame + 0x4));
-    if (r_u32(owner + 0x44) == frame)
-        w_u32(owner + 0x44, r_u32(frame + 0x8));
-    shell_sub_80045328(frame);
-    w_u32(owner + 0x4c, r_u32(owner + 0x4c) - 1);
     return 0;
 }
 
-sint32 shell_sub_8003BE8C(uint32 animation)
+uint32 shell_remove_group(SHELL_GROUP *group)
 {
-    uint32 node;
-    FUNCTION_MARKER(0x8003BE8C, "SHELL.BIN");
-    if (!animation) return -2;
-    while ((node = r_u32(animation + 0x40)) != 0)
-        if (shell_sub_8003C028(node) < 0) return -4;
-    shell_sub_80045328(animation);
+    FUNCTION_MARKER(0x800496A0u, "SHELL.BIN");
+    if (!group) return (uint32)-2;
+    SCREEN_STATE *state = group->owner;
+    if (shell_remove_group_children(group) < 0) return (uint32)-4;
+    SHELL_IMAGE *image = group->single_image;
+    if (image) {
+        SHELL_TEXTURE_LIST *texture = image->texture;
+        if (texture) shell_release_textures(texture);
+        free(image);
+    }
+    SHELL_WIDGET *widget = group->single_widget;
+    if (widget) {
+        SHELL_MODEL *model = widget->model;
+        if (model) shell_release_model(model);
+        SHELL_TEXTURE_LIST *texture = widget->texture;
+        if (texture) shell_release_textures(texture);
+        texture = widget->second_texture;
+        if (texture) shell_release_textures(texture);
+        free(widget);
+    }
+    if (group->next) group->next->previous = group->previous;
+    if (group->previous) group->previous->next = group->next;
+    if (state->first_group == group) state->first_group = group->next;
+    if (state->last_group == group) state->last_group = group->previous;
+    if (state->selected == group) state->selected = NULL;
+    if (state->title_selection == group) state->title_selection = NULL;
+    free(group->single_item);
+    free(group);
+    --state->group_count;
     return 0;
 }

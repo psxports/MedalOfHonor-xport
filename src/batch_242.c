@@ -122,7 +122,7 @@ movement_ready:
         }
         if (r_u32(state + 0x72C) & 0x8000)
         {
-            level2p_sub_800420C4(0, 0x35, owner, 0x10000, 0, 0x8000, 0x1999, 0, 0, 0, 0);
+            multiplayer_play_voice(0, 0x35, owner, 0x10000, 0, 0x8000, 0x1999, 0, 0, 0, 0);
             level2p_sub_8006F9B8(owner);
         }
         level2p_sub_80083618(owner);
@@ -191,7 +191,7 @@ movement_ready:
         w_u32(owner + 0x21C, 0xFFE60000);
         if (r_u32(state + 0x72C) & 0x100)
         {
-            level2p_sub_800420C4(0, 0x2E, owner, 0x20000, 0, 0x8000, 0x1999, 0, 0, 0, 0);
+            multiplayer_play_voice(0, 0x2E, owner, 0x20000, 0, 0x8000, 0x1999, 0, 0, 0, 0);
             value = r_u32(owner + 0x21C); w_u32(owner + 0x21C, (sint32)value >> 2);
         }
     }

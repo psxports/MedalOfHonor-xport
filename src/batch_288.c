@@ -2,13 +2,14 @@
 
 uint32 sub_8006EAC0(uint32 owner)
 {
+    uint32 saved_transform[8];
     sint16 vector[3], normalized[3];
     uint32 direction[3], transformed[3];
     SVECTOR vector_input, vector_output;
     VECTOR vector_direction, vector_transformed;
     sint32 transform_flags;
     uint32 active = 0, index, record, flags, life, x, y, z, vx, vy, vz, value, other;
-    uint32 metric, first, second, third, limit, damping, magnitude, axis, field, stack, save;
+    uint32 metric, first, second, third, limit, damping, magnitude, axis, field;
     uint32 count, cursor, emitted, random, spread, base, centered, factor;
     sint32 threshold, budget;
     FUNCTION_MARKER(0x8006EAC0, "LEVEL.BIN");
@@ -107,13 +108,11 @@ uint32 sub_8006EAC0(uint32 owner)
     }
     if (r_u32(owner) & 0x20)
     {
-        stack = r_u32(0x8009D320); save = 0x8009D324 + stack;
         for (index = 0; index < 8; index += 2)
         {
             first = xport_gte_read_control(index); second = xport_gte_read_control(index + 1);
-            w_u32(save + index * 4, first); w_u32(save + (index + 1) * 4, second);
+            saved_transform[index] = first; saved_transform[index + 1] = second;
         }
-        w_u32(0x8009D320, stack + 32);
         bone_install_controls(owner + 0x1C);
     }
     budget = r_s16(owner + 0x504);
@@ -130,7 +129,7 @@ uint32 sub_8006EAC0(uint32 owner)
             cursor = 0;
             if (spread)
             {
-                random = sub_8001552C(); spread = r_u16(owner + 0x4A2);
+                random = random_next(); spread = r_u16(owner + 0x4A2);
                 count += (uint32)((sint32)(random * spread) >> 15);
             }
             for (emitted = 0; (sint32)emitted < (sint32)count; ++emitted)
@@ -150,7 +149,7 @@ uint32 sub_8006EAC0(uint32 owner)
                         value = centered ? 0 - (uint32)((sint32)(sint16)spread >> 1) : 0;
                         if ((sint16)spread)
                         {
-                            random = sub_8001552C(); spread = (uint32)(sint32)r_s16(field);
+                            random = random_next(); spread = (uint32)(sint32)r_s16(field);
                             if (centered) value += (uint32)((sint32)(random * spread) >> 15);
                             else value = (random * spread) >> 15;
                         }
@@ -175,7 +174,7 @@ uint32 sub_8006EAC0(uint32 owner)
                         spread = (uint32)(sint32)r_s16(field); base = r_u16(owner + 0x4A4 + axis * 2);
                         if (spread)
                         {
-                            random = sub_8001552C(); spread = (uint32)(sint32)r_s16(field);
+                            random = random_next(); spread = (uint32)(sint32)r_s16(field);
                             base += (uint32)((sint32)(random * spread) >> 15);
                         }
                         vector[axis] = (sint16)base;
@@ -192,7 +191,7 @@ uint32 sub_8006EAC0(uint32 owner)
                         spread = (uint32)(sint32)r_s16(field);
                         if (spread)
                         {
-                            random = sub_8001552C(); spread = (uint32)(sint32)r_s16(field);
+                            random = random_next(); spread = (uint32)(sint32)r_s16(field);
                             base = (uint32)(sint32)r_s16(owner + 6 + axis * 4);
                             value = (uint32)((sint32)(random * spread) >> 15);
                             if (centered) base -= (uint32)((sint32)spread >> 1);
@@ -209,7 +208,7 @@ uint32 sub_8006EAC0(uint32 owner)
                         spread = (uint32)(sint32)r_s16(field);
                         if (spread)
                         {
-                            random = sub_8001552C(); spread = (uint32)(sint32)r_s16(field);
+                            random = random_next(); spread = (uint32)(sint32)r_s16(field);
                             base = (uint32)(sint32)r_s16(owner + 0x4A4 + axis * 2);
                             direction[axis] = base + (uint32)((sint32)(random * spread) >> 15);
                         }
@@ -223,7 +222,7 @@ uint32 sub_8006EAC0(uint32 owner)
                 spread = (uint32)(sint32)r_s16(owner + 0x4CE);
                 if (spread)
                 {
-                    random = sub_8001552C(); spread = (uint32)(sint32)r_s16(owner + 0x4CE);
+                    random = random_next(); spread = (uint32)(sint32)r_s16(owner + 0x4CE);
                     base = (uint32)(sint32)r_s16(owner + 0x4CA);
                     value = base + (uint32)((sint32)(random * spread) >> 15);
                 }
@@ -234,21 +233,21 @@ uint32 sub_8006EAC0(uint32 owner)
                 spread = r_u16(owner + 0x4D2);
                 if (spread)
                 {
-                    random = sub_8001552C(); spread = r_u16(owner + 0x4D2); base = r_u16(owner + 0x4D0);
+                    random = random_next(); spread = r_u16(owner + 0x4D2); base = r_u16(owner + 0x4D0);
                     value = base + (uint32)((sint32)(random * spread) >> 15);
                 }
                 else value = r_u16(owner + 0x4D0);
                 w_u32(record + 0x28, value);
                 if (r_s32(owner + 0x4D8) > 0)
                 {
-                    base = r_u32(owner + 0x4D4); random = sub_8001552C(); spread = r_u32(owner + 0x4D8);
+                    base = r_u32(owner + 0x4D4); random = random_next(); spread = r_u32(owner + 0x4D8);
                     w_u32(record + 0x30, base + (uint32)((sint32)(random * spread) >> 15));
                 }
                 if (r_u32(owner) & 2) w_u16(owner + 0x504, r_u16(owner + 0x504) - 1);
                 spread = r_u16(owner + 0x49E); base = r_u16(owner + 0x49C);
                 if (spread)
                 {
-                    random = sub_8001552C(); spread = r_u16(owner + 0x49E);
+                    random = random_next(); spread = r_u16(owner + 0x49E);
                     base += (uint32)((sint32)(random * spread) >> 15);
                 }
                 w_u16(owner + 0x502, base);
@@ -257,12 +256,11 @@ uint32 sub_8006EAC0(uint32 owner)
     }
     if (r_u32(owner) & 0x20)
     {
-        stack = r_u32(0x8009D320) - 32; save = 0x8009D324 + stack;
-        second = r_u32(save + 4); w_u32(0x8009D320, stack); first = r_u32(save);
+        second = saved_transform[1];  first = saved_transform[0];
         xport_gte_write_control(0, first); xport_gte_write_control(1, second);
         for (index = 2; index < 8; index += 2)
         {
-            second = r_u32(save + (index + 1) * 4); first = r_u32(save + index * 4);
+            second = saved_transform[index + 1]; first = saved_transform[index];
             xport_gte_write_control(index, first); xport_gte_write_control(index + 1, second);
         }
     }

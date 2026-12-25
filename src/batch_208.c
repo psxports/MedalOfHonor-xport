@@ -104,12 +104,12 @@ uint32 level2p_sub_80078D50(uint32 owner, uint32 damage, uint32 other, uint32 de
     cursor = reference ? r_u32(0x80099460u + (reference & 0xFFFFu) * 4u) : 0u;
     level2p_sub_80046E98(cursor, 20u, 10u);
 
-    first = sub_8001552C() * 100u;
+    first = random_next() * 100u;
     if (((sint32)first >> 15) < 30) {
-        second = sub_8001552C() * 3u;
+        second = random_next() * 3u;
         choice = (uint32)((sint32)second >> 15);
         port = r_u8(state + 0x726u);
-        level2p_sub_800420C4(port + 4u, choice, owner, 0x10000u, 0u,
+        multiplayer_play_voice(port + 4u, choice, owner, 0x10000u, 0u,
             0x8000u, 0x1999u, 0u, 0u, 0u, 0u);
     }
     flags = r_u32(other + 0xCu);
@@ -119,11 +119,11 @@ uint32 level2p_sub_80078D50(uint32 owner, uint32 damage, uint32 other, uint32 de
         choice = 34u;
         variation = 0x3333u;
     } else {
-        first = sub_8001552C() * 100u;
+        first = random_next() * 100u;
         choice = ((sint32)first >> 15) < 50 ? 12u : 13u;
         variation = 0x7FFFu;
     }
-    level2p_sub_800420C4(0u, choice, owner, 0x20000u, 0u,
+    multiplayer_play_voice(0u, choice, owner, 0x20000u, 0u,
         0x10000u, variation, 0u, 0u, 0u, 0u);
     port = r_u8(state + 0x726u);
     sub_8004E5D4(port, 1u, 0xFFu, 2u, 0u);

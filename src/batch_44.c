@@ -37,13 +37,13 @@ void sub_800538B0(uint32 id)
 void sub_8005390C(uint32 id)
 {
     FUNCTION_MARKER(0x8005390C, "LEVEL.BIN");
-    sub_80054740(id);
+    level_advance_face_animation(id);
 }
 
 void sub_8005392C(uint32 first, uint32 second)
 {
     FUNCTION_MARKER(0x8005392C, "LEVEL.BIN");
-    sub_80054990(first, second);
+    level_set_face_frame(first, second);
 }
 
 uint32 sub_8005394C(uint32 id)

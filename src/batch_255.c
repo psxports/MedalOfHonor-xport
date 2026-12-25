@@ -76,7 +76,7 @@ uint32 level2p_sub_80081C10(uint32 unused_target, uint32 record, uint32 mode)
     case 14:
         value = r_u16(record + 0x24); w_u16(entry + 0x734, value);
         flags = r_u32(state + 0x72C); w_u32(state + 0x72C, flags | 0x4000);
-        value = sub_8001552C();
+        value = random_next();
         level2p_sub_80068974((value & 3) + 2);
         strcpy_guest(entry + 0x738, 0x8003D2B0);
         break;

@@ -1,63 +1,55 @@
 #include "batch.h"
 
-void sub_8006D370(uint32 screen)
+void dwiemp_menu_leave(SCREEN_STATE *screen)
 {
-    uint32 data;
     FUNCTION_MARKER(0x8006D370, "SHELL.BIN");
-    data = r_u32(screen + 0x50);
-    shell_sub_8004E16C(data);
+    shell_release_screen_resources(screen);
 }
 
-void sub_8006D394(uint32 screen)
+void dwiemp_menu_release(SCREEN_STATE *screen)
 {
-    uint32 data;
     FUNCTION_MARKER(0x8006D394, "SHELL.BIN");
-    sub_8006D370(screen);
-    data = r_u32(screen + 0x50);
-    shell_sub_80045328(data);
+    dwiemp_menu_leave(screen);
 }
 
-void sub_8006D3C4(uint32 screen, uint32 event)
+void dwiemp_menu_event(SCREEN_STATE *screen, uint32 event)
 {
     uint8 active;
-    uint32 data, mode, selected;
+    SCREEN_STATE *selected;
+    uint32 mode;
     FUNCTION_MARKER(0x8006D3C4, "SHELL.BIN");
-    active = r_u8(0x8007BB10);
-    data = r_u32(screen + 0x50);
+    active = screen_transition.complete;
     if (!active) return;
-    if (r_u32(0x8007BB14) == 2) {
-        w_u8(screen + 0x75, 1);
-        if (!r_u8(data + 0x18)) {
-            mode = r_u32(0x8007E874);
-            if ((mode != 0 || r_s32(0x8007E870) < 18) &&
-                (mode != 3 || r_s32(0x8007E870) < 22) && mode != 1 && mode != 2) {
-                selected = r_u32(screen + 0x1C);
-                selected = r_u32(selected + 0x3C);
-                w_u32(0x8007BA68, selected);
+    if (screen_transition.direction == 2) {
+        screen->leave = 1;
+        if (!screen->back_requested) {
+            mode = shell_screens.slides.bonus_mode;
+            if ((mode != 0 || (sint32)shell_screens.slides.bonus_page < 18) &&
+                (mode != 3 || (sint32)shell_screens.slides.bonus_page < 22) && mode != 1 && mode != 2) {
+                selected = screen->selected->target;
+                shell_screens.active = selected;
                 return;
             }
         }
-        selected = shell_title_find_screen(0x8003B6FC, NULL);
-        w_u32(0x8007BA68, selected);
-        w_u32(0x8007E870, 1);
-        w_u32(0x8007E874, 0);
+        selected = shell_find_screen("m_title");
+        shell_screens.active = selected;
+        shell_screens.slides.bonus_page = 1;
+        shell_screens.slides.bonus_mode = 0;
         return;
     }
     if (event == 2) {
-        uint32 page = r_u32(0x8007E870);
-        w_u32(0x8007E870, page + 1);
+        uint32 page = shell_screens.slides.bonus_page;
+        shell_screens.slides.bonus_page = page + 1;
     } else if (event == 3) {
-        w_u8(data + 0x18, 1);
+        screen->back_requested = 1;
     } else {
         return;
     }
-    shell_sub_8004DE14();
+    shell_fade_out();
 }
 
-void sub_8006D5DC(uint32 screen)
+void dwiemp_menu_draw(SCREEN_STATE *screen)
 {
-    uint32 data;
     FUNCTION_MARKER(0x8006D5DC, "SHELL.BIN");
-    data = r_u32(screen + 0x50);
-    shell_sub_8004E1B8(data, 0);
+    shell_draw_screen(screen, 0);
 }

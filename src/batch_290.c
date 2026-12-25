@@ -73,10 +73,10 @@ uint32 sub_800712A0(uint32 object, uint32 group)
                 if (r_u16(record + 4) & 1)
                 {
                     w_u16(group + 6, r_u16(group + 6) - 1);
-                    random = sub_8001552C();
+                    random = random_next();
                     delta = (uint32)((sint32)(random * 20) >> 15) - 10;
                     w_u16(record + 12, r_u16(record + 12) + delta);
-                    random = sub_8001552C();
+                    random = random_next();
                     delta = (uint32)((sint32)(random * 20) >> 15) - 10;
                     w_u16(record + 14, r_u16(record + 14) + delta);
                 }
@@ -103,7 +103,7 @@ uint32 sub_800712A0(uint32 object, uint32 group)
             kind = r_u8(record);
             if (kind != 6 && kind != 5)
             {
-                random = sub_8001552C();
+                random = random_next();
                 step = (uint32)((sint32)(random << 2) >> 15) + 12;
                 value = r_u16(record + 12);
                 if (value < 170)

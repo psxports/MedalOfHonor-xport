@@ -1,7 +1,7 @@
 #include "batch.h"
 #include "psx_spu.h"
 
-void sub_800204C8(void)
+void sound_stop_sequence_clock(void)
 {
     SpuSequenceClock *clock;
     FUNCTION_MARKER(0x800204C8, "SLUS_009.74");

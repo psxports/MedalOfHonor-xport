@@ -24,13 +24,13 @@ uint32 sub_80045808(uint32 owner, uint32 identity, uint32 first_bone, uint32 sec
     w_u16(data + 0x38u, 0x4349u);
     w_u8(data + 0x41u, lifetime);
     w_u32(data + 0x34u, 0x30000u);
-    random = sub_8001552C();
+    random = random_next();
     w_u32(data + 0x68u, ((random << 12) >> 15) << 16);
     w_u32(data + 0x6Cu, 0u);
     w_u32(data + 0x70u, 0u);
-    random = sub_8001552C();
+    random = random_next();
     w_u32(data + 0x74u, ((random * 650u >> 15) + 200u) << 16);
-    random = sub_8001552C();
+    random = random_next();
     w_u32(data + 0x78u, ((random * 30u >> 15) + 10u) << 16);
     w_u32(data + 0x7Cu, 0u);
     w_u8(data + 0x42u, 120u);

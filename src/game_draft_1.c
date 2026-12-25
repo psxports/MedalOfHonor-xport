@@ -28,54 +28,6 @@ uint32 sub_80017408(uint32 environment)
     return environment;
 }
 
-uint32 sub_80023F04(uint32 a1)
-{
-    FUNCTION_MARKER(0x80023F04u, "SLUS_009.74");
-    uint32 hardware = r_u32(0x800347ACu), channel, counter, count, i, callback;
-    w_u16(hardware + 10u, 64u); w_u16(hardware + 10u, 0u); w_u16(hardware + 8u, 13u); w_u16(hardware + 14u, 136u);
-    sub_800251D8(r_u8(a1 + 232u) == 8u ? 80u : 145u);
-    channel = r_u32(0x80034774u); hardware = r_u32(0x800347ACu);
-    w_u16(hardware + 10u, channel ? 0x3003u : 0x1003u);
-    counter = 0x8003478Cu + 4u * channel;
-    if ((sint32)r_u32(counter) >= 0) {
-     while ((sint32)r_u32(0x8003478Cu + 4u * r_u32(0x80034774u)) > 0) {
-      counter = 0x8003478Cu + 4u * r_u32(0x80034774u);
-      count = r_u32(counter) - 1u; w_u32(counter, count);
-      /* TODO Resolve refill callback */
-      draft_indirect_call(r_u32(0x80034754u), r_u32(a1 + 12u) + 240u * count);
-     }
-     counter = 0x8003478Cu + 4u * r_u32(0x80034774u);
-     if (!r_u32(counter)) {
-      callback = r_u32(0x80034754u);
-      w_u32(counter, 0xFFFFFFFFu);
-      draft_indirect_call(callback, a1);
-      draft_indirect_call(r_u32(0x80034758u), a1);
-     }
-    }
-    hardware = r_u32(0x800347ACu);
-    if (!(r_u16(hardware + 4u) & 512u)) goto command_done;
-    w_u16(hardware + 10u, r_u16(hardware + 10u) | 16u);
-    if (!(r_u16(hardware + 4u) & 512u)) {
-     w_u32(r_u32(0x800347A8u), 0xFFFFFF7Fu); goto command_done;
-    }
-    while (!sub_800251F8()) {}
-    w_u8(r_u32(0x800347ACu), 1u); sub_800251D8(2000u);
-    if (!sub_800247C8()) return 0u;
-    /* TODO Callee outside selected set */
-    draft_missing_call(0x80024858u);
-    r_u8(r_u32(0x800347ACu)); sub_800251D8(430u);
-    for (i = 0u; i < 2u; ++i) {
-     while (!(r_u32(r_u32(0x800347A8u)) & 128u)) if (sub_800251F8()) return 0u;
-     w_u8(r_u32(0x800347ACu), i ? 1u : 66u); sub_800251D8(60u);
-     if (!sub_800247C8()) return 0u;
-     draft_missing_call(0x80024858u);
-     r_u8(r_u32(0x800347ACu));
-     if (!i) sub_800251D8(430u);
-    }
-    return 0u;
-    command_done:
-    return r_u8(a1 + 80u) ? r_u8(a1 + 55u) == 0u : 1u;
-}
 
 sint32 sub_80018830(uint32 callback, uint32 data, sint32 copy_bytes, uint32 argument)
 {
@@ -157,43 +109,6 @@ uint32 sub_8001827C(uint32 a1, uint32 a2)
     return 0u;
 }
 
-uint32 sub_80024328(uint32 a1, uint32 a2)
-{
-    FUNCTION_MARKER(0x80024328u, "SLUS_009.74");
-    uint32 io, prior, threshold, buffer, output, timer, mode, serial_status, irq, index, count;
-    if ((sint32)a2 < 0) {
-     io = r_u32(0x800347ACu); output = r_u32(a1 + 64u); prior = r_u8(io);
-     w_u8(a1 + 68u, 255u); w_u8(a1 + 69u, 1u); w_u8(output, ~a2);
-     io = r_u32(0x800347ACu);
-     while (!(r_u16(io + 4u) & 1u)) {}
-     while (!sub_800251F8()) {}
-     w_u8(r_u32(0x800347ACu), ~a2); return prior;
-    }
-    threshold = 136u;
-    if ((r_u8(r_u32(a1 + 60u)) >> 4) == 8u && r_u8(a1 + 68u) >= 9u) threshold = 34u;
-    timer = r_u16(0x1F801120u);
-    io = r_u32(0x800347ACu);
-    mode = r_u16(0x1F801124u);
-    serial_status = r_u16(io + 4u);
-    w_u32(0x800D0A94u, 430u); w_u32(0x800D0A90u, timer); w_u32(0x800D0A98u, mode);
-    while (!(serial_status & 2u)) serial_status = r_u16(io + 4u);
-    io = r_u32(0x800347ACu); irq = r_u32(0x800347A8u);
-    prior = r_u8(io); w_u16(io + 14u, threshold);
-    serial_status = r_u32(irq);
-    while (!(serial_status & 128u)) {
-     if (sub_800251F8()) return 0xFFFFFFECu;
-     serial_status = r_u32(r_u32(0x800347A8u));
-    }
-    w_u8(r_u32(0x800347ACu), a2);
-    if (threshold == 34u) {
-     irq = r_u32(0x800347A8u); io = r_u32(0x800347ACu);
-     w_u32(irq, 0xFFFFFF7Fu);
-     w_u16(io + 10u, r_u16(io + 10u) | 16u);
-    }
-    count = r_u8(a1 + 69u); index = r_u8(a1 + 68u); buffer = r_u32(a1 + 60u) + index;
-    w_u8(a1 + 69u, count + 1u); w_u8(buffer, prior); w_u8(a1 + 68u, r_u8(a1 + 68u) + 1u);
-    return prior;
-}
 
 /* original sha256: adee3d7db3fb4fe4210f3339cc2a9fc790def6a13c081588b8915ed8f45888de */
 sint32 sub_80027BDC(void)
@@ -360,45 +275,9 @@ uint32 sub_800233D4(uint32 a1, uint32 a2)
     return 33u;
 }
 
-uint32 sub_80024238(uint32 a1)
-{
-    FUNCTION_MARKER(0x80024238u, "SLUS_009.74");
-    uint32 index = r_u32(0x80034778u), callback = r_u32(0x800347BCu + index * 4u);
-    sint32 value;
-    w_u32(0x80034778u, index + 1u);
-    /* TODO Resolve callback signatures and preserved incoming context */
-    value = (sint32)draft_indirect_call(callback, a1);
-    if (value < 0) return draft_indirect_call(r_u32(0x80034734u), (uint32)value);
-    index = r_u32(0x80034778u);
-    if (index) {
-     if (index != 3u || r_u8(r_u32(a1 + 60u)) != 128u) {
-      sub_800251D8(60u);
-      if (!sub_800247C8()) draft_indirect_call(r_u32(0x80034734u), 0xFFFFFFFDu);
-     }
-     index = r_u32(0x80034778u);
-    }
-    if ((sint32)index >= 5) w_u32(0x80034778u, index - 1u);
-    return index - 1u;
-}
 
 
 
-uint32 sub_800252E0(uint32 a1)
-{
-    FUNCTION_MARKER(0x800252E0u, "SLUS_009.74");
-    uint32 mode;
-    /* TODO Resolve stored callbacks */
-    if (r_u32(0x80034774u) == r_u32(0x80034784u) && r_u32(0x80034770u)) {
-     draft_indirect_call(r_u32(0x80034764u));
-     draft_indirect_call(r_u32(0x80034760u));
-    }
-    if (r_u32(0x800347B4u)) {
-     draft_indirect_call(r_u32(0x8003474Cu), r_u32(a1 + 12u));
-     draft_indirect_call(r_u32(0x8003474Cu), r_u32(a1 + 12u) + 240u);
-    }
-    mode = r_u8(a1 + 55u);
-    return sub_8002454C(a1, mode ? mode : 66u);
-}
 
 uint32 sub_80036B20(uint32 start, uint32 size)
 {
@@ -544,17 +423,6 @@ uint32 sub_80023B80(void)
     return result;
 }
 
-uint32 sub_80023D0C(void)
-{
-    FUNCTION_MARKER(0x80023D0Cu, "SLUS_009.74");
-    uint32 io = r_u32(0x800347A8u);
-    uint32 callback;
-    if (!(r_u32(io + 4u) & 1u) || !(r_u32(io) & 1u)) return 0u;
-    callback = r_u32(0x8003475Cu);
-    /* TODO Resolve optional callback */
-    if (callback) draft_indirect_call(callback);
-    return 1u;
-}
 
 uint32 sub_8001F55C(uint32 a1, uint32 a2, uint32 a3)
 {
@@ -622,10 +490,25 @@ void sub_80018FB8(void)
         draft_fail_fast("Unbound GPU timeout profile", 0x80018FB8);
 }
 
-uint32 sub_8001CAA8(uint32 index, uint32 callback)
+PsxInterruptCallback set_interrupt_callback(uint32 index, PsxInterruptCallback callback)
 {
+    PsxInterruptCallback previous;
     FUNCTION_MARKER(0x8001CAA8u, "SLUS_009.74");
-    return irq_callback_image_guest(index, callback, NULL);
+#if !defined(XPORT_NATIVE_CALLBACK_BOOTSTRAP) || !XPORT_NATIVE_CALLBACK_BOOTSTRAP
+    draft_fail_fast("IRQ callback requires native bootstrap profile", index);
+#endif
+    if (!psx_callback_driver.initialized || index >= 11u)
+        draft_fail_fast("Invalid IRQ callback registration", index);
+    if (index == 9u) return sound_set_irq_callback(callback);
+    if (callback && !(index == 0u && callback == trapIntrVSync) &&
+        !(index == 3u && callback == sub_80026754))
+        draft_fail_fast("Unsupported interrupt callback", index);
+    previous = InterruptCallback((sint32)index, callback);
+    if (previous && previous != trapIntrVSync && previous != sub_80026754) {
+        InterruptCallback((sint32)index, previous);
+        draft_fail_fast("Unknown previous interrupt callback", index);
+    }
+    return previous;
 }
 
 uint32 sub_8001CB3C(uint32 slot, uint32 callback)
@@ -673,7 +556,7 @@ void sub_800203F8(void)
     sub_80021B80(0);
 }
 
-void sub_8001FC58(void)
+void sound_enable_reverb(void)
 {
     FUNCTION_MARKER(0x8001FC58u, "SLUS_009.74");
     if (SpuSetReverb(1) < 0)

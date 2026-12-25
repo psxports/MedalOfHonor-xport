@@ -16,7 +16,7 @@ void sub_80061600(void)
     printf("Closing resource files...\n");
     libds_reset_native();
     sub_8004DE10();
-    sub_8001D160();
+    sound_quit_vm();
     VSync(0);
     VSync(0);
     printf("Done shutting down.\n");

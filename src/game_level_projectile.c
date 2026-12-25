@@ -407,7 +407,7 @@ void level_sub_80044BE4(uint32 object)
     }
     channel = r_u32(data + 0x30);
     w_u32(data + 0x2C, 1);
-    if ((sint32)channel > 0) { level_sub_800425C4(channel); w_u32(data + 0x30, 0); }
+    if ((sint32)channel > 0) { level_stop_voice(channel); w_u32(data + 0x30, 0); }
     if (r_u16(data + 0x38) & 0x80) sub_8006A318(object);
     else sub_8006A37C(object);
     if (r_u32(0x8009D650) == object) w_u32(0x8009D650, 0);
@@ -457,13 +457,13 @@ uint32 fixed_particle_direction_refs_native(uint32 peer_overlay, uint32 x, uint3
     offset = 0x10;
     for (index = 0; index < count; ++index, offset += 36) {
         record = data + offset;
-        random = sub_8001552C();
+        random = random_next();
         w_u32(record + 4, x + (((random & 15) - 8) << 16));
         w_u32(record + 8, y + ((((random >> 4) & 15) - 8) << 16));
         w_u32(record + 0xC, z + ((((random >> 8) & 15) - 8) << 16));
-        random = sub_8001552C();
+        random = random_next();
         scale = (random & 0x4B) + 0x10;
-        random = sub_8001552C();
+        random = random_next();
         vector.vx = ((sint32)(random & 31) - 16) * 32;
         vector.vy = ((sint32)((random >> 5) & 31) - 16) * 32;
         vector.vz = ((sint32)((random >> 10) & 31) - 16) * 32;
@@ -564,8 +564,8 @@ void level_sub_80043140(uint32 object)
     uint32 random;
     sint32 sample;
     FUNCTION_MARKER(0x80043140, "LEVEL.BIN");
-    random = sub_8001552C(); sample = (sint32)(random * 7) >> 15;
-    level_sub_80041CE8(0, sample, object, 0x30000, 0, 0x10000, 0x7FFF, 0, 0, 3, 0);
+    random = random_next(); sample = (sint32)(random * 7) >> 15;
+    level_play_voice(0, sample, object, 0x30000, 0, 0x10000, 0x7FFF, 0, 0, 3, 0);
     fixed_particle_burst_refs_native(0, object + 0x20C, object + 0x364, 0xC00,
         xport_host_ref(first), xport_host_ref(second));
 }
@@ -628,13 +628,13 @@ uint32 level_sub_80073BA8(uint32 position, uint32 spread, sint32 count, uint32 v
     for (index = 0; index < count; ++index, item += 52) {
         w_u8(item, 1);
         w_u8(item + 1, 0);
-        random = sub_8001552C();
+        random = random_next();
         w_u8(item + 2, (random * 10 >> 15) + 25);
         for (axis = 0; axis < 3; ++axis) {
             base = r_u32(owner + 0x20C + axis * 4);
             offset = (0 - spread) << 16;
             if (spread2) {
-                random = sub_8001552C();
+                random = random_next();
                 signed_product = random * spread2;
                 offset = (0 - spread + (signed_product >> 15)) << 16;
             }
@@ -643,34 +643,34 @@ uint32 level_sub_80073BA8(uint32 position, uint32 spread, sint32 count, uint32 v
         for (axis = 0; axis < 3; ++axis) {
             offset = (0 - velocity_base) << 16;
             if (velocity2) {
-                random = sub_8001552C();
+                random = random_next();
                 signed_product = random * velocity2;
                 offset = (0 - velocity_base + (signed_product >> 15)) << 16;
             }
             w_u32(item + 0x10 + axis * 4, offset);
         }
-        random = sub_8001552C();
+        random = random_next();
         w_u16(item + 0x1C, random >> 3);
-        random = sub_8001552C();
+        random = random_next();
         w_u16(item + 0x1E, random >> 3);
-        random = sub_8001552C();
+        random = random_next();
         w_u16(item + 0x20, random >> 3);
         w_u16(item + 0x24, 150);
         w_u16(item + 0x26, 100);
         w_u16(item + 0x28, 200);
         value = color & 255;
         if (color_range & 255) {
-            random = sub_8001552C();
+            random = random_next();
             value += random * (color_range & 255) >> 15;
         }
         w_u8(item + 0x2E, value);
         w_u8(item + 0x2D, value);
         w_u8(item + 0x2C, value);
-        random = sub_8001552C();
+        random = random_next();
         w_u8(item + 3, (random * 100 >> 15) >= 51);
-        random = sub_8001552C();
+        random = random_next();
         w_u16(item + 0x30, (random * 7 >> 15) + 5);
-        random = sub_8001552C();
+        random = random_next();
         w_u16(item + 0x32, (random * 7 >> 15) + 5);
     }
     if (!smoke_enabled) {
@@ -696,14 +696,14 @@ uint32 level_sub_80073BA8(uint32 position, uint32 spread, sint32 count, uint32 v
         for (index = 0; index < smoke_count; ++index, item += 52) {
             w_u8(item, 1);
             w_u8(item + 1, index);
-            random = sub_8001552C();
+            random = random_next();
             w_u8(item + 2, (random * 2 >> 15) + 20);
             w_u32(item + 4, r_u32(owner + 0x20C));
             w_u32(item + 8, r_u32(owner + 0x210));
             value = r_u32(owner + 0x214);
             w_u32(item + 0x10, 0);
             w_u32(item + 0xC, value);
-            random = sub_8001552C();
+            random = random_next();
             signed_product = -random * 2;
             offset = (signed_product >> 15) - 2;
             w_u32(item + 0x14, offset << 16);
@@ -884,7 +884,7 @@ uint32 sub_8004E354(uint32 vector, uint32 output)
     uint32 vertex_x, vertex_y, vertex_z;
     sint32 x, y, z, maximum;
     FUNCTION_MARKER(0x8004E354, "LEVEL.BIN");
-    value = sub_8001552C();
+    value = random_next();
     radius = (uint32)((sint32)(value << 2) >> 15) + 5;
     z = r_s16(vector + 12);
     y = r_s16(vector + 10);

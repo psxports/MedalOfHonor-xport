@@ -66,7 +66,7 @@ uint32 level2p_sub_80080E90(uint32 pickup, uint32 target)
     sint32 count, value;
     FUNCTION_MARKER(0x80080E90, "LEVEL2P.BIN");
     if (!level2p_sub_80080830(pickup, target)) return 0;
-    flags = r_u32(0x800386A4);
+    flags = player_progress.active_cheats;
     data = r_u32(pickup + 0x388);
     selected = target;
     if (flags & 1) {

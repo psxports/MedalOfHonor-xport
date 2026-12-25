@@ -16,7 +16,7 @@ uint32 sub_8005EA54(uint32 kind, sint32 identifier, uint32 type, uint32 paramete
     w_u32(owner + 0x374, 0);
     w_u32(owner + 0x378, 0);
     w_u32(owner + 16, flags | 0x200);
-    flags = r_u32(0x800386A4);
+    flags = player_progress.active_cheats;
     state = r_u32(owner + 0x388);
     if (flags & 4) {
         for (index = 0; index < 12; ++index) {
@@ -25,9 +25,9 @@ uint32 sub_8005EA54(uint32 kind, sint32 identifier, uint32 type, uint32 paramete
             choices[index * 2 + 1] = word >> 16;
         }
         choices[24] = r_s16(0x8003C310);
-        random = sub_8001552C();
+        random = random_next();
         index = random % 25;
-        parity = sub_8001552C() % 2;
+        parity = random_next() % 2;
         kind = choices[index];
         identifier = 0;
         if (index >= 20) {
@@ -42,7 +42,7 @@ uint32 sub_8005EA54(uint32 kind, sint32 identifier, uint32 type, uint32 paramete
                 if (word == 2) small = 1;
                 else small = r_u32(0x800939F8) == 1;
             }
-            random = sub_8001552C();
+            random = random_next();
             if (small) parameter7 = ((random * 12000) >> 15) + 0x2000;
             else parameter7 = ((random * 20000) >> 15) + 0x4000;
         }
@@ -81,7 +81,7 @@ uint32 sub_8005EA54(uint32 kind, sint32 identifier, uint32 type, uint32 paramete
     w_u32(state, parameter9);
     flags = r_u32(owner + 12);
     w_u32(owner + 12, flags | 0x40000000);
-    level_sub_80041CE8(0, 0x13, owner, 0x10000, 0, 0x10000, 0x3333, 0, 0, 0, 0);
+    level_play_voice(0, 0x13, owner, 0x10000, 0, 0x10000, 0x3333, 0, 0, 0, 0);
     return owner;
 }
 
@@ -115,7 +115,8 @@ void sub_8005EDF8(uint32 owner)
     flags = r_s8(state + 0x28);
     if (!(flags & 0x80)) {
         voice = r_s8(state + 0x26);
-        if (voice == -1 || r_u8(0x800910D0 + (uint32)voice) != 1) {
+        if (voice != -1 && (uint32)voice >= 24) draft_fail_fast("Invalid sound voice", (uint32)voice);
+        if (voice == -1 || level_audio.key_status[(uint32)voice] != 1) {
             flags = r_u8(state + 0x28);
             voice = r_s8(state + 0x26);
             w_u32(state + 8, now);
@@ -125,7 +126,7 @@ void sub_8005EDF8(uint32 owner)
                 divisor = r_s32(state + 16);
                 w_u32(state + 8, now + value);
                 if (divisor > 0) {
-                    random = sub_8001552C();
+                    random = random_next();
                     divisor = r_s32(state + 16);
                     if (!divisor) {
                         draft_fail_fast("original division BREAK 0x1c00", 0x8005EF44);
@@ -152,7 +153,7 @@ void sub_8005EDF8(uint32 owner)
     pitch = r_u32(state + 28);
     pitch_random = r_u32(state + 32);
     volume = r_u32(state + 20);
-    voice_result = level_sub_80041CE8(bank, sample, owner, volume, volume_random, pitch, pitch_random, 0, 0, 0, 0);
+    voice_result = level_play_voice(bank, sample, owner, volume, volume_random, pitch, pitch_random, 0, 0, 0, 0);
     flags = r_u8(state + 0x28);
     w_u8(state + 0x26, voice_result);
     w_u8(state + 0x28, flags ^ 0x80);
@@ -165,7 +166,7 @@ void sub_8005F008(uint32 owner)
     FUNCTION_MARKER(0x8005F008, "LEVEL.BIN");
     state = r_u32(owner + 0x388);
     voice = r_s8(state + 0x26);
-    if (voice > 0) level_sub_800425C4(voice);
+    if (voice > 0) level_stop_voice(voice);
     w_u32(0x80097FE0, 0xFFFFFFFF);
     w_u32(0x80097FE4, 0);
     w_u32(owner + 0x36C, 0);

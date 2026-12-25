@@ -5,53 +5,38 @@
 #include <stdlib.h>
 #include <string.h>
 
+static uint8 movie_volume;
+static sint32 movie_error;
+
 void native_movie_initialize(void)
 {
     CdlATV volume = {127, 127, 127, 127};
     uint8 response[8];
-    w_u32(0x8007BB94, 0);
-    w_u32(0x8007BB98, 0);
-    w_u32(0x8007BB8C, 0);
+    shell_resources.movie_buffers[0] = NULL;
+    shell_resources.movie_buffers[1] = NULL;
+    movie_volume = 110;
+    movie_error = 0;
     CdControl(CdlDemute, NULL, response);
     CdMix(&volume);
 }
 
-void native_render_movie_screen(uint32 screen)
+void native_render_movie_screen(SCREEN_STATE *screen)
 {
-    uint32 volume, group, item, descriptor;
-    volume = r_u32(0x80038654) << 5;
+    uint32 volume = game_settings.effects_volume << 5;
     if ((volume & 0xFFE0) >= 128) volume = 127;
-    group = r_u32(screen + 0x40);
-    if (screen && group)
-    {
-        item = r_u32(group + 0xA4);
-        while (item)
-        {
-            /* shared playback owns clearing, without copying private padding */
-            descriptor = item + 0x24;
-            w_u16(descriptor, 0);
-            w_u16(descriptor + 4, 320);
-            w_u16(descriptor + 6, 0);
-            w_u16(descriptor + 8, 0);
-            w_u16(descriptor + 0x0A, 320);
-            w_u16(descriptor + 0x0C, 240);
-            w_u32(descriptor + 0x10, 0x7FFFFFFF);
-            w_u32(descriptor + 0x14, 0x00020400);
-            w_u16(descriptor + 0x18, volume);
-            w_u32(descriptor + 0x1C, 0x80042BAC);
-            w_u8(descriptor + 0x20, 0);
-            w_u16(descriptor + 0x22, 512);
-            w_u16(descriptor + 0x24, 0);
-            item = r_u32(item + 0x54);
-        }
-    }
-    sub_80063188(127, r_u32(0x80038650) == 1);
-    w_u8(0x8007BB58, 127);
-    if ((sint32)shell_sub_8004BDB4(screen) < 0)
-        draft_fail_fast("Movie screen service failed", screen);
+    MOVIE_SETTINGS settings = {
+        .width = 320, .image_width = 320, .image_height = 240,
+        .final_frame = 0x7FFFFFFF, .stream_parameter = 0x20400,
+        .volume = (uint16)volume, .poll_input = movie_poll_skip, .export_x = 512
+    };
+    shell_configure_movie(screen, &settings);
+    shell_mix_cd_audio(127, game_settings.sound_mode == 1);
+    movie_volume = 127;
+    if ((sint32)shell_draw_background(screen) < 0)
+        draft_fail_fast("Movie screen service failed", 0x800429A0u);
 }
 
-static sint32 movie_run(uint32 media, uint32 last_frame,
+static sint32 movie_run(const char *media, uint32 last_frame,
     const XportFmvPlayback *playback, sint32 serial_volume)
 {
     char path[260];
@@ -64,11 +49,11 @@ static sint32 movie_run(uint32 media, uint32 last_frame,
 #if !defined(AP_WEB)
     size_t movie_bytes;
 #endif
-    if (media == 0u) return -3;
-    while (r_u8(media) == 0x5Cu || r_u8(media) == '/') ++media;
+    if (!media) return -3;
+    while (*media == 0x5Cu || *media == '/') ++media;
     memcpy(path, "DATA/", 5u);
     for (i = 0u; i < sizeof(path) - 5u; ++i) {
-        uint8 byte = r_u8(media + i);
+        uint8 byte = (uint8)media[i];
         if (byte == 0u || byte == ';') break;
         if (byte >= 'a' && byte <= 'z') byte -= 'a' - 'A';
         path[i + 5u] = byte == 0x5Cu ? '/' : byte;
@@ -101,7 +86,7 @@ static sint32 movie_run(uint32 media, uint32 last_frame,
     if (serial_volume < 0) {
         movie_audio.mask = saved_audio.mask;
         movie_audio.cd.volume.left = movie_audio.cd.volume.right =
-            (sint16)(r_u32(0x80038654u) >= 4u ? 0x3FFFu : r_u32(0x80038654u) * 4096u);
+            (sint16)(game_settings.effects_volume >= 4u ? 0x3FFFu : game_settings.effects_volume * 4096u);
         movie_audio.cd.mix = 1;
         SpuSetCommonAttr(&movie_audio);
     } else {
@@ -121,22 +106,20 @@ typedef struct
 {
     uint32 mode, width, x, y, image_width, image_height;
     uint32 pending, overlay, number;
+    uint32 (*poll_input)(void);
     uint32 *border;
 } MovieContext;
 
 static sint32 movie_frame(void *opaque, uint32 number)
 {
     MovieContext *context = opaque;
-    uint32 callback = r_u32(0x8007BB8Cu);
     PSX_RECT source = {512, 0, 320, 240};
     context->number = number;
     context->pending = 1u;
-    context->overlay = callback != 0u;
-    if (callback == 0u) return 1;
-    /* TODO add adapters for other original movie overlay callbacks */
-    if (callback != 0x80042A88u || context->mode != 0u || context->width != 320u ||
-        context->x != 0u || context->y != 0u || context->image_width != 320u || context->image_height != 240u)
-        draft_fail_fast("Missing movie overlay adapter", callback);
+    if (!context->overlay) return 1;
+    if (context->mode != 0u || context->width != 320u || context->x != 0u || context->y != 0u ||
+        context->image_width != 320u || context->image_height != 240u)
+        draft_fail_fast("Unsupported movie border geometry", context->width);
     if (context->border == NULL) context->border = malloc(320u * 240u * sizeof(uint16));
     if (context->border == NULL) return -1;
     StoreImage(&source, context->border);
@@ -172,35 +155,36 @@ static sint32 movie_strip(void *opaque, uint32 word_x, uint8 *rgb, uint32 rows)
 static uint32 movie_buttons(void *opaque, sint32 controller)
 {
     MovieContext *context = opaque;
-    uint32 callback, result;
+    uint32 result;
 
     if (context->pending == 0u || !xport_fmv_ready()) return 0u;
     context->pending = 0u;
-    callback = r_u32(0x8007BB78u);
-    if (callback == 0u) return 0u;
-    result = callback == 0x80042BACu ? shell_sub_80042BAC() : draft_indirect_call(callback);
+    if (!context->poll_input) return 0u;
+    result = context->poll_input();
     return result == 2u ? PADRdown : 0u;
 }
 
 
 
-sint32 native_play_movie_original(uint32 media)
+sint32 shell_play_movie(const SHELL_MOVIE *movie)
 {
     MovieContext context = {0};
     XportFmvPresentation presentation = {0};
     XportFmvPlayback playback = {0};
     uint32 final_frame;
     sint32 volume, result;
-    w_u32(0x8007BB84u, 0u);
-    context.mode = r_u16(0x8007BB5Cu);
-    context.width = r_u16(0x8007BB60u);
-    context.x = r_u16(0x8007BB62u);
-    context.y = r_u16(0x8007BB64u);
-    context.image_width = r_u16(0x8007BB66u);
-    context.image_height = r_u16(0x8007BB68u);
-    final_frame = r_u32(0x8007BB6Cu);
-    /* TODO add the bounded final-frame export adapter when requested */
-    if (r_u8(0x8007BB7Cu) != 0u) draft_fail_fast("Missing movie final-frame export adapter", media);
+    const MOVIE_SETTINGS *settings = &movie->settings;
+    movie_error = 0;
+    context.mode = settings->mode;
+    context.width = settings->width;
+    context.x = settings->x;
+    context.y = settings->y;
+    context.image_width = settings->image_width;
+    context.image_height = settings->image_height;
+    context.overlay = movie->framed;
+    context.poll_input = settings->poll_input;
+    final_frame = movie->last_frame;
+    if (settings->export_frame) draft_fail_fast("Unsupported movie frame export", final_frame);
     if (context.mode > 1u || context.width == 0u || context.width > 640u || (context.width & 15u) ||
         context.x > context.width || context.y >= 240u || context.image_width == 0u ||
         context.image_width > context.width - context.x || (context.image_width & 15u) ||
@@ -222,15 +206,15 @@ sint32 native_play_movie_original(uint32 media)
     playback.page_stride = 240u;
     playback.skip_after_present = 1;
     playback.preserve_volume = 1;
-    volume = r_u8(0x8007BB58u);
-    result = movie_run(media, final_frame, &playback, volume);
+    volume = movie_volume;
+    result = movie_run(movie->path, final_frame, &playback, volume);
     free(context.border);
     if (result < 0) {
-        if (result == -3) w_u32(0x8007BB84u, 0xFFFFFFFDu);
+        if (result == -3) movie_error = -3;
         return result;
     }
-    if (r_u32(0x8007BB94u) != 0u) w_u32(0x8007BB94u, 0u);
-    if (r_u32(0x8007BB98u) != 0u) w_u32(0x8007BB98u, 0u);
+    shell_resources.movie_buffers[0] = NULL;
+    shell_resources.movie_buffers[1] = NULL;
     return 0;
 }
 

@@ -7,7 +7,7 @@ uint32 sub_8005989C(uint32 owner, uint32 command, uint32 flags)
     value = r_u8(command + 1);
     value = sub_8005D148(4, flags, value, owner);
     divisor = value * 480;
-    random = sub_8001552C();
+    random = random_next();
     if (!divisor) draft_fail_fast("Original unsigned division by zero BREAK", 0x8005989C);
     if (random % divisor < 16)
     {
@@ -17,7 +17,7 @@ uint32 sub_8005989C(uint32 owner, uint32 command, uint32 flags)
         high = sub_8005D148(3, flags, value, owner);
         value = r_u8(command);
         field = sub_8005D148(1, flags, value, owner);
-        random = sub_8001552C();
+        random = random_next();
         width = high - low + 1;
         if (!width || (width == 0xFFFFFFFF && random == 0x80000000))
             draft_fail_fast("Original signed range division BREAK", 0x8005989C);

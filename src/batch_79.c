@@ -163,7 +163,7 @@ void sub_8005DA24(uint32 owner)
                     second = r_u32(created + 16);
                     w_u32(created + 12, first | 0x2000);
                     w_u32(created + 16, second | 0x20);
-                    value = sub_8001552C();
+                    value = random_next();
                     product = value * 100;
                     if (((sint32)product >> 15) >= 51) level_sub_80088040(owner, owner + 0x20C, 0xCCCC);
                 }
@@ -173,8 +173,8 @@ void sub_8005DA24(uint32 owner)
                 handle = r_u32(state + 0xA0);
                 target = handle ? r_u32(0x8009D678 + ((handle & 0xFFFF) << 2)) : 0;
                 sub_80046C50(target, 5, 3);
-                value = r_u32(0x80039CA8);
-                w_u32(0x80039CA8, value + 1);
+                value = mission_stats.shots;
+                mission_stats.shots = value + 1;
             } else {
                 node = r_u32(0x8009D654);
                 aim[0] = r_s16(node + 0x20E);
@@ -192,15 +192,15 @@ void sub_8005DA24(uint32 owner)
             }
             effect = r_u32(owner + 0x388);
             level_sub_8006DCA0(effect);
-            value = sub_8001552C();
+            value = random_next();
             product = value * 20;
             value = ((sint32)product >> 15) - 10;
             w_u32(owner + 0x78, value);
-            value = sub_8001552C();
+            value = random_next();
             product = value * 66;
             value = ((sint32)product >> 15) - 33;
             w_u32(owner + 0x7C, value);
-            value = sub_8001552C();
+            value = random_next();
             product = value * 40;
             value = ((sint32)product >> 15) - 20;
             first = r_u32(owner + 0x7C);
@@ -213,7 +213,7 @@ void sub_8005DA24(uint32 owner)
                 second = r_u32(created + 0x22C);
                 w_u32(created + 0x22C, second + (first << 16));
             }
-            level_sub_80041CE8(1, 0xB, owner, 0x20000, 0, 0x10000, 0x1800, 0, 0, 2, 0);
+            level_play_voice(1, 0xB, owner, 0x20000, 0, 0x10000, 0x1800, 0, 0, 2, 0);
             w_u32(owner + 0x64, 2);
             goto finish;
         }

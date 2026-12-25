@@ -400,7 +400,7 @@
     <ClCompile Include="..\..\batch_24.c" />
     <ClCompile Include="..\..\batch_25.c" />
     <ClCompile Include="..\..\batch_26.c" />
-    <ClCompile Include="..\..\batch_27.c" />
+    <ClCompile Include="..\..\level_damage.c" />
     <ClCompile Include="..\..\batch_28.c" />
     <ClCompile Include="..\..\batch_29.c" />
     <ClCompile Include="..\..\batch_30.c" />
@@ -460,7 +460,7 @@
     <ClCompile Include="..\..\batch_84.c" />
     <ClCompile Include="..\..\batch_85.c" />
     <ClCompile Include="..\..\batch_86.c" />
-    <ClCompile Include="..\..\batch_87.c" />
+    <ClCompile Include="..\..\level_exit.c" />
     <ClCompile Include="..\..\batch_88.c" />
     <ClCompile Include="..\..\batch_89.c" />
     <ClCompile Include="..\..\batch_90.c" />
@@ -491,7 +491,7 @@
     <ClCompile Include="..\..\batch_115.c" />
     <ClCompile Include="..\..\batch_116.c" />
     <ClCompile Include="..\..\batch_117.c" />
-    <ClCompile Include="..\..\batch_118.c" />
+    <ClCompile Include="..\..\audio_menu.c" />
     <ClCompile Include="..\..\batch_119.c" />
     <ClCompile Include="..\..\batch_120.c" />
     <ClCompile Include="..\..\batch_121.c" />
@@ -500,16 +500,14 @@
     <ClCompile Include="..\..\batch_124.c" />
     <ClCompile Include="..\..\batch_125.c" />
     <ClCompile Include="..\..\batch_126.c" />
-    <ClCompile Include="..\..\batch_127.c" />
+    <ClCompile Include="..\..\controls_menu.c" />
     <ClCompile Include="..\..\batch_128.c" />
-    <ClCompile Include="..\..\batch_129.c" />
-    <ClCompile Include="..\..\batch_130.c" />
-    <ClCompile Include="..\..\batch_131.c" />
-    <ClCompile Include="..\..\batch_132.c" />
+    <ClCompile Include="..\..\enigma.c" />
     <ClCompile Include="..\..\batch_133.c" />
-    <ClCompile Include="..\..\batch_134.c" />
-    <ClCompile Include="..\..\batch_135.c" />
-    <ClCompile Include="..\..\batch_136.c" />
+    <ClCompile Include="..\..\shell_animation.c" />
+    <ClCompile Include="..\..\shell_render.c" />
+    <ClCompile Include="..\..\shell_group_render.c" />
+    <ClCompile Include="..\..\shell_audio.c" />
     <ClCompile Include="..\..\batch_137.c" />
     <ClCompile Include="..\..\batch_138.c" />
     <ClCompile Include="..\..\batch_139.c" />
@@ -525,16 +523,16 @@
     <ClCompile Include="..\..\batch_149.c" />
     <ClCompile Include="..\..\batch_150.c" />
     <ClCompile Include="..\..\batch_151.c" />
-    <ClCompile Include="..\..\batch_152.c" />
-    <ClCompile Include="..\..\batch_153.c" />
-    <ClCompile Include="..\..\batch_154.c" />
+    <ClCompile Include="..\..\shell_input.c" />
+    <ClCompile Include="..\..\campaign.c" />
+    <ClCompile Include="..\..\shell_vab.c" />
     <ClCompile Include="..\..\batch_155.c" />
     <ClCompile Include="..\..\batch_156.c" />
     <ClCompile Include="..\..\batch_157.c" />
     <ClCompile Include="..\..\batch_158.c" />
     <ClCompile Include="..\..\batch_159.c" />
     <ClCompile Include="..\..\batch_160.c" />
-    <ClCompile Include="..\..\batch_161.c" />
+    <ClCompile Include="..\..\multiplayer_options.c" />
     <ClCompile Include="..\..\batch_162.c" />
     <ClCompile Include="..\..\batch_163.c" />
     <ClCompile Include="..\..\batch_164.c" />
@@ -553,10 +551,10 @@
     <ClCompile Include="..\..\batch_177.c" />
     <ClCompile Include="..\..\batch_178.c" />
     <ClCompile Include="..\..\batch_179.c" />
-    <ClCompile Include="..\..\batch_180.c" />
+    <ClCompile Include="..\..\name_entry.c" />
     <ClCompile Include="..\..\batch_181.c" />
     <ClCompile Include="..\..\batch_182.c" />
-    <ClCompile Include="..\..\batch_183.c" />
+    <ClCompile Include="..\..\shell_session.c" />
     <ClCompile Include="..\..\batch_184.c" />
     <ClCompile Include="..\..\batch_185.c" />
     <ClCompile Include="..\..\batch_186.c" />
@@ -632,7 +630,8 @@
     <ClCompile Include="..\..\batch_256.c" />
     <ClCompile Include="..\..\batch_257.c" />
     <ClCompile Include="..\..\batch_258.c" />
-    <ClCompile Include="..\..\batch_259.c" />
+    <ClCompile Include="..\..\pad_serial.c" />
+    <ClCompile Include="..\..\random.c" />
     <ClCompile Include="..\..\batch_260.c" />
     <ClCompile Include="..\..\batch_261.c" />
     <ClCompile Include="..\..\batch_262.c" />
@@ -712,7 +711,7 @@
     <ClCompile Include="..\..\batch_337.c" />
     <ClCompile Include="..\..\batch_338.c" />
     <ClCompile Include="..\..\batch_339.c" />
-    <ClCompile Include="..\..\batch_340.c" />
+    <ClCompile Include="..\..\multiplayer_maps.c" />
     <ClCompile Include="..\..\batch_341.c" />
     <ClCompile Include="..\..\batch_342.c" />
     <ClCompile Include="..\..\batch_343.c" />
@@ -738,7 +737,6 @@
     <ClCompile Include="..\..\batch_361.c" />
     <ClCompile Include="..\..\batch_362.c" />
     <ClCompile Include="..\..\batch_363.c" />
-    <ClCompile Include="..\..\batch_364.c" />
     <ClCompile Include="..\..\batch_365.c" />
     <ClCompile Include="..\..\batch_366.c" />
     <ClCompile Include="..\..\batch_367.c" />
@@ -750,7 +748,7 @@
     <ClCompile Include="..\..\batch_373.c" />
     <ClCompile Include="..\..\batch_374.c" />
     <ClCompile Include="..\..\batch_375.c" />
-    <ClCompile Include="..\..\batch_376.c" />
+    <ClCompile Include="..\..\screen_callbacks.c" />
   </ItemGroup>
   <Import Project="MOH.DebugIndex.targets" Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'" />
 </Project>

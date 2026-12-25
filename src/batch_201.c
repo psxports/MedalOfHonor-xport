@@ -3,10 +3,11 @@
 
 static void local_motion_refs_native(uint32 owner, XportMemoryRef output_x, XportMemoryRef output_y, XportMemoryRef output_z)
 {
+    uint32 saved_transform[8];
     MATRIX matrix;
     VECTOR translation;
-    uint32 offset;
-    uint32 pool;
+
+
     uint32 index;
     uint32 first;
     uint32 second;
@@ -18,13 +19,11 @@ static void local_motion_refs_native(uint32 owner, XportMemoryRef output_x, Xpor
     uint16 z;
 
     memset(&translation, 0, sizeof(translation));
-    offset = r_u32(0x80099100);
-    pool = 0x80099104 + offset;
     for (index = 0; index < 8; index += 2) {
         first = xport_gte_read_control(index);
         second = xport_gte_read_control(index + 1);
-        w_u32(pool + index * 4, first);
-        w_u32(pool + (index + 1) * 4, second);
+        saved_transform[index] = first;
+        saved_transform[index + 1] = second;
     }
     position = r_u32(owner + 0x20C);
     previous = r_u32(owner + 0x258);
@@ -37,7 +36,6 @@ static void local_motion_refs_native(uint32 owner, XportMemoryRef output_x, Xpor
     matrix.m[0][0] = 0x1000;
     z = (position - previous) >> 16;
     angle = r_u32(owner + 0x22C);
-    w_u32(0x80099100, offset + 0x20);
     RotMatrixY((sint32)(0u - angle) >> 16, &matrix);
     TransMatrix(&matrix, &translation);
     SetRotMatrix(&matrix);
@@ -67,16 +65,13 @@ static void local_motion_refs_native(uint32 owner, XportMemoryRef output_x, Xpor
         first = position - previous;
         memcpy(output_y.host_pointer, &first, sizeof(first));
     }
-    offset = r_u32(0x80099100) - 0x20;
-    pool = 0x80099104 + offset;
-    second = r_u32(pool + 4);
-    w_u32(0x80099100, offset);
-    first = r_u32(pool);
+    second = saved_transform[1];
+    first = saved_transform[0];
     xport_gte_write_control(0, first);
     xport_gte_write_control(1, second);
     for (index = 2; index < 8; index += 2) {
-        second = r_u32(pool + (index + 1) * 4);
-        first = r_u32(pool + index * 4);
+        second = saved_transform[index + 1];
+        first = saved_transform[index];
         xport_gte_write_control(index, first);
         xport_gte_write_control(index + 1, second);
     }

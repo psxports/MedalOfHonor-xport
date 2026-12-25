@@ -2,10 +2,10 @@
 #define GAME_DRAFT_SIGNATURES_H
 
 #include "xport.h"
+#include "random.h"
+#include "pad_serial.h"
 #include "psx.h"
 void sub_8001C6D8(sint32 distance, sint32 projection);
-uint32 sub_8001552C(void);
-void sub_8001555C(uint32 seed);
 uint32 sub_8001D590(uint32 value);
 uint32 sub_8001D7B0(uint32 first, uint32 second);
 uint32 sub_8001D880(uint32 first, uint32 second);
@@ -20,8 +20,6 @@ uint32 sub_8001AB5C(uint32 counter);
 uint32 sub_8001D140(uint32 callback);
 uint32 sub_80016D40(uint32 callback);
 void sub_8001CB6C(void);
-void sub_8001D160(void);
-void sub_800269C8(void);
 void native_spu_quit(void);
 uint32 sub_8001CFB4(void);
 void sub_8001AF68(void);
@@ -29,7 +27,7 @@ uint32 sub_80016D30(void);
 void sub_8001C714(uint32 value);
 void sub_8002669C(uint32 value);
 void sub_800266AC(uint32 value);
-uint32 sub_8002666C(uint32 callback);
+PsxInterruptCallback set_spu_interrupt_callback(PsxInterruptCallback callback);
 uint32 sub_80016A70(uint32 x, uint32 y, uint32 z, uint32 output);
 uint32 sub_80022E54(void);
 void sub_8001DFB0(uint32 allocation);
@@ -37,7 +35,7 @@ uint32 sub_8001716C(uint32 ordering_table, uint32 count, uint32 diagnostic_level
 
 /* Unverified draft ABI; integration is deferred */
 /* TODO Draft ABI and unresolved volatile argument carriers */
-uint32 sub_8001575C(uint32 source, uint32 bytes);
+uint32 sound_transfer_bank_body(const uint8 *source, uint32 bytes);
 /* TODO Draft ABI and unresolved volatile argument carriers */
 void sub_8001582C(void);
 /* Unverified draft ABI; TODO Refine semantic parameter names */
@@ -114,7 +112,7 @@ uint32 sub_8001B730(uint32 context, uint32 value, uint32 mode, uint32 entry_call
 uint32 sub_8001BE24(uint32 output, uint32 format, uint32 arguments);
 /* TODO Draft ABI and unresolved volatile argument carriers */
 void sub_8001CA78(void);
-uint32 sub_8001CAA8(uint32 index, uint32 callback);
+PsxInterruptCallback set_interrupt_callback(uint32 index, PsxInterruptCallback callback);
 /* Unverified draft ABI; TODO Refine semantic parameter names */
 uint32 sub_8001CAD8(uint32 argument0, uint32 argument1);
 /* Unverified draft ABI; TODO Refine semantic parameter names */
@@ -149,13 +147,9 @@ uint32 sub_8001F67C(uint32 a1, uint32 a2, uint32 a3);
 sint32 sub_8001F6EC(uint32 volume);
 /* TODO Recover nonstandard incoming t0, v1, HI and a2 at callers */
 uint32 sub_8001F740(uint32 first_high_product, uint32 first_dividend, uint32 second_high_product, uint32 second_dividend);
-void sub_8001FC58(void);
 /* Unverified draft ABI; TODO Refine semantic parameter names */
-void sub_8001FF08(uint32 a0);
 /* Unverified draft ABI; TODO Refine semantic parameter names */
-void sub_80020138(void);
 /* TODO Draft ABI and unresolved volatile argument carriers */
-void sub_800201F8(void);
 void sub_800203F8(void);
 uint32 sub_80020F48(uint32 a1);
 uint32 sub_800211C8(uint32 a1, uint32 a2);
@@ -220,31 +214,8 @@ void sub_80023C60(uint32 a1, uint32 a2);
 uint32 sub_80023CAC(uint32 a0);
 /* Unverified draft ABI; TODO Refine semantic parameter names */
 uint32 sub_80023CDC(uint32 a0);
-uint32 sub_80023D0C(void);
-/* Unverified draft ABI; TODO Refine semantic parameter names */
-uint32 sub_80023D74(void);
-uint32 sub_80023F04(uint32 a1);
-uint32 sub_80024238(uint32 a1);
-uint32 sub_80024328(uint32 a1, uint32 a2);
-/* Unverified draft ABI; TODO Refine semantic parameter names */
-uint32 sub_8002454C(uint32 a0, uint32 a1);
-/* TODO Draft ABI and unresolved volatile argument carriers */
-uint32 sub_800247C8(void);
 /* Unverified draft ABI; TODO Refine semantic parameter names */
 uint32 sub_80025130(uint32 a0, uint32 a1);
-/* TODO Draft ABI and unresolved volatile argument carriers */
-uint32 sub_800251D8(uint32 a1);
-/* TODO Draft ABI and unresolved volatile argument carriers */
-uint32 sub_800251F8(void);
-/* TODO Draft ABI and unresolved volatile argument carriers */
-uint32 sub_80025298(uint32 a1);
-uint32 sub_800252E0(uint32 a1);
-/* TODO Draft ABI and unresolved volatile argument carriers */
-uint32 sub_800253B8(uint32 a1);
-/* Unverified draft ABI; TODO Refine semantic parameter names */
-uint32 sub_80025464(uint32 a0);
-/* TODO Draft ABI and unresolved volatile argument carriers */
-uint32 sub_80025528(uint32 a1);
 /* TODO Native continuation adapter replaces guest saved-register snapshot */
 uint32 sub_800266BC(uint32 environment, uint32 (*continuation)(void));
 /* TODO Draft ABI and unresolved volatile argument carriers */
@@ -299,7 +270,7 @@ uint32 sub_80036C14(uint32 size, uint32 owner, uint32 flags);
 /* TODO Draft ABI and unresolved volatile argument carriers */
 void sub_80036E44(uint32 a1);
 /* TODO Draft ABI and unresolved volatile argument carriers */
-void sub_80037060(void);
+void game_start_modules(void);
 void sub_8001E07C(void);
 sint32 sub_80037318(uint32 filename, uint32 configuration);
 /* Unverified draft ABI; TODO Refine semantic parameter names */
@@ -373,7 +344,6 @@ uint32 sub_8001880C(uint32 callback, uint32 data, uint32 argument);
 uint32 sub_80028B60(uint32 callback);
 uint32 sub_800191D0(void);
 uint32 sub_800218B0(void);
-uint32 sub_80024858(void);
 uint32 sub_8002BA68(uint32 first, uint32 second);
 uint32 sub_8001AB90(uint32 counter);
 uint32 sub_80024B84(uint32 state);
@@ -413,6 +383,5 @@ uint32 sub_80013698(uint32 root);
 
 uint32 sub_800126A8(uint32 cursor, uint32 limit, uint32 resource, uint32 ordering_table);
 
-uint32 native_load_resource_host(const char *filename, uint8 reuse_buffer);
 
 #endif

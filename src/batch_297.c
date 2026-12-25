@@ -1,4 +1,5 @@
 #include "batch.h"
+#include "psx_spu.h"
 
 /* original: SLUS_009.74 0x8001a8dc, 4 words */
 uint32 sub_8001A8DC(void)
@@ -8,9 +9,21 @@ uint32 sub_8001A8DC(void)
 }
 
 /* original: SLUS_009.74 0x8001df40, 9 words */
-uint32 sub_8001DF40(uint32 callback)
+PsxInterruptCallback sound_set_transfer_callback(PsxInterruptCallback callback)
 {
+    PsxInterruptCallback previous;
     FUNCTION_MARKER(0x8001DF40u, "SLUS_009.74");
-    /* todo: bind the existing SDK transfer owner through the guest callback bridge */
-    return spu_transfer_callback_guest_native(callback);
+    if (callback == spu_level_transfer_callback_native)
+        require_active_level(1);
+    else if (callback == spu_level2p_transfer_callback_native)
+        require_active_level(2);
+    else if (callback)
+        draft_fail_fast("Unsupported SPU transfer callback", 0);
+    previous = SpuSetTransferCallback(callback);
+    if (previous && previous != spu_level_transfer_callback_native &&
+        previous != spu_level2p_transfer_callback_native) {
+        SpuSetTransferCallback(previous);
+        draft_fail_fast("Unknown previous SPU transfer callback", 0);
+    }
+    return previous;
 }

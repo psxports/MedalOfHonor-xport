@@ -185,10 +185,10 @@ uint32 sub_8001F740(uint32 first_high_product, uint32 first_dividend, uint32 sec
     return draft_missing_call(0x80028F40u, 0x800D1590u, second_high_product, (uint32)((sint32)second_dividend >> 31));
 }
 
-void sub_80020138(void)
+void sound_start_sequence_clock(void)
 {
     FUNCTION_MARKER(0x80020138, "SLUS_009.74");
-    sub_8001FF08(0);
+    sound_start_sequence_timer(0);
 }
 
 void sub_8001F17C(void)
@@ -575,98 +575,11 @@ uint32 sub_80017F6C(uint32 a0, uint32 a1)
     return a1;
 }
 
-uint32 sub_80025464(uint32 a0)
-{
-    uint32 skip = 0u, output, callback_mode, callback;
-    FUNCTION_MARKER(0x80025464u, "SLUS_009.74");
-    if (r_u32(0x80034780u) && (r_u8(r_u32(a0 + 60u)) >> 4) == 8u)
-        skip = r_u8(a0 + 55u) == 0u;
-    w_u32(0x800347B8u, skip);
-    if (!skip) draft_indirect_call(r_u32(0x80034740u), a0);
-    callback_mode = r_u32(0x800347B8u);
-    callback = r_u32(0x8003473Cu);
-    output = draft_indirect_call(callback, a0, callback_mode);
-    output = sub_8002454C(a0, output & 255u);
-    if (output != 90u && output && (sint32)output >= 0) return 0xFFFFFFFCu;
-    return output;
-}
-
-uint32 sub_80023D74(void)
-{
-    uint32 port = r_u32(0x800347ACu), current;
-    if (r_u16(port + 10u) & 2u) { w_u16(port + 10u, 0u); return 0u; }
-    w_u32(0x800347A4u, 1u);
-    if (r_u32(0x80034784u) && (sint32)r_u32(0x800D0A9Cu) < 150)
-        w_u32(0x800D0A9Cu, r_u32(0x800D0A9Cu) + 1u);
-    if (!r_u32(0x80034788u) && (sint32)r_u32(0x800D0AA0u) < 150)
-        w_u32(0x800D0AA0u, r_u32(0x800D0AA0u) + 1u);
-    if (r_u32(0x8003476Cu) && (sint32)r_u32(0x80034788u) >= (sint32)r_u32(0x80034784u))
-    {
-        current = r_u32(0x80034784u);
-        w_u32(0x80034778u, 0u); w_u32(0x80034774u, current);
-        if (!sub_80023F04(r_u32(0x80034768u) + 240u * current))
-            draft_indirect_call(r_u32(0x80034734u), 0xFFFFu);
-        w_u32(0x8003477Cu, 0u);
-        while ((sint32)r_u32(0x80034788u) >= (sint32)r_u32(0x80034774u))
-            sub_80024238(r_u32(0x80034768u) + 240u * r_u32(0x80034774u));
-        w_u16(r_u32(0x800347ACu) + 14u, 136u);
-    }
-    return 0u;
-}
 
 
-uint32 sub_8002454C(uint32 a0, uint32 a1)
-{
-    uint32 control = 136u, received, timer, elapsed, index, port;
-    uint32 status_port, timer_base, timer_limit;
-    if ((r_u8(r_u32(a0 + 60u)) >> 4) == 8u && r_u8(a0 + 68u) >= 9u) control = 34u;
-    port = r_u32(0x800347ACu);
-    while (!(r_u16(port + 4u) & 2u)) {}
-    sub_800251D8(400u);
-    port = r_u32(0x800347ACu);
-    received = r_u8(port);
-    w_u16(port + 14u, (uint16)((!r_u8(a0 + 68u) && (received >> 4) == 8u) ? 34u : control));
-    status_port = r_u32(0x800347A8u);
-    if (!(r_u32(status_port) & 128u))
-    {
-        timer_base = r_u32(0x800D0A90u);
-        timer_limit = r_u32(0x800D0A94u);
-        do
-        {
-            r_u16(0x1F801124u);
-            timer = r_u16(0x1F801120u);
-            if ((sint32)timer < (sint32)timer_base)
-            {
-                if (r_u16(0x1F801128u)) timer += r_u16(0x1F801128u);
-                else timer += 0x10000u;
-            }
-            index = r_u16(0x1F801124u);
-            elapsed = timer - timer_base;
-            if (!(index & 512u)) elapsed = (uint32)((sint32)elapsed >> 3);
-            if ((sint32)elapsed >= (sint32)timer_limit) return 0xFFFFFFFEu;
-        } while (!(r_u32(status_port) & 128u));
-    }
-    if (r_u8(a0 + 232u) != 8u && r_u32(0x80034778u) == 2u)
-    {
-        sub_800251D8(60u);
-        while (!sub_800251F8()) {}
-    }
-    w_u8(r_u32(0x800347ACu), (uint8)a1);
-    if (r_u32(0x80034778u) == 3u && received == 128u)
-    {
-        port = r_u32(0x800347ACu);
-        w_u32(r_u32(0x800347A8u), 0xFFFFFF7Fu);
-        w_u16(port + 10u, r_u16(port + 10u) | 16u);
-    }
-    timer = r_u8(a0 + 69u);
-    index = r_u8(a0 + 68u);
-    w_u8(a0 + 69u, (uint8)(timer + 1u));
-    if (index != 255u) w_u8(r_u32(a0 + 60u) + r_u8(a0 + 68u), (uint8)received);
-    w_u8(a0 + 68u, (uint8)(r_u8(a0 + 68u) + 1u));
-    return received;
-}
 
-void sub_8001FF08(uint32 vblank_counter)
+
+void sound_start_sequence_timer(uint32 vblank_counter)
 {
     FUNCTION_MARKER(0x8001FF08, "SLUS_009.74");
     spu_sequence_start_timer(vblank_counter);

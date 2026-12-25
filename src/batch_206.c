@@ -78,11 +78,11 @@ uint32 level_sub_8007C1D0(uint32 owner, uint32 damage, uint32 other, uint32 desc
         if (distance < 300 && r_s16(other_state + 6u) > 0)
             w_u32(cursor + 0x10u, 0x03E80000u);
         if (!damage) damage = 1u;
-        if (!(r_u32(0x800386A4u) & 0x80u))
+        if (!(player_progress.active_cheats & 0x80u))
             sub_8004C1B4(owner, (sint32)damage, other, (sint32)descriptor_index);
         cursor = r_u32(other + 0x304u) + descriptor_index * 72u;
         w_u32(cursor + 0x10u, saved_parameter);
-    } else if (!(r_u32(0x800386A4u) & 0x80u)) {
+    } else if (!(player_progress.active_cheats & 0x80u)) {
         sub_8004C1B4(owner, (sint32)damage, other, (sint32)descriptor_index);
     }
     if (previous_health == r_u32(owner + 0xF4u)) return result;
@@ -101,11 +101,11 @@ uint32 level_sub_8007C1D0(uint32 owner, uint32 damage, uint32 other, uint32 desc
     cursor = reference ? r_u32(0x8009D678u + (reference & 0xFFFFu) * 4u) : 0u;
     sub_80046C50(cursor, 20u, 10u);
 
-    first = sub_8001552C() * 100u;
+    first = random_next() * 100u;
     if (((sint32)first >> 15) < 30) {
-        second = sub_8001552C() * 100u;
+        second = random_next() * 100u;
         choice = ((sint32)second >> 15) < 51 ? 28u : 27u;
-        level_sub_80041CE8(0u, (sint32)choice, owner, 0x20000u, 0u,
+        level_play_voice(0u, (sint32)choice, owner, 0x20000u, 0u,
             0x8000u, 0x1000u, 0u, 0u, 0u, 0u);
     }
     kind = r_u32(other + 8u);
@@ -115,11 +115,11 @@ uint32 level_sub_8007C1D0(uint32 owner, uint32 damage, uint32 other, uint32 desc
         choice = 34u;
         variation = 0x3333u;
     } else {
-        first = sub_8001552C() * 100u;
+        first = random_next() * 100u;
         choice = ((sint32)first >> 15) < 50 ? 12u : 13u;
         variation = 0x7FFFu;
     }
-    level_sub_80041CE8(0u, (sint32)choice, owner, 0x20000u, 0u,
+    level_play_voice(0u, (sint32)choice, owner, 0x20000u, 0u,
         0x10000u, variation, 0u, 0u, 0u, 0u);
     port = r_u8(state + 0x152u);
     sub_8004D8DC(port, 1u, 0xFFu, 2u, 0u);

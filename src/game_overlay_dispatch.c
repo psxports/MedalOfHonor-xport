@@ -4,22 +4,22 @@ uint32 level2p_dispatch_native(uint32 address)
 {
     switch (address) {
     case 0x8003EF14: level2p_sub_8003EF14(); return 0;
-    case 0x80041628: level2p_sub_80041628(); return 0;
+    case 0x80041628: multiplayer_initialize_audio(); return 0;
     case 0x800416A8: level2p_sub_800416A8(); return 0;
-    case 0x800416E4: level2p_sub_800416E4(); return 0;
-    case 0x80041744: level2p_sub_80041744(); return 0;
-    case 0x80041E7C: return (uint32)level2p_sub_80041E7C();
+    case 0x800416E4: multiplayer_reset_sample_banks(); return 0;
+    case 0x80041744: multiplayer_update_voices(); return 0;
+    case 0x80041E7C: return (uint32)multiplayer_find_free_voice();
     case 0x8004294C: level2p_sub_8004294C(); return 0;
-    case 0x80042B88: level2p_sub_80042B88(); return 0;
+    case 0x80042B88: multiplayer_reset_bank_slots(); return 0;
     case 0x80042BC4: level2p_sub_80042BC4(); return 0;
     case 0x80046DD8: level2p_sub_80046DD8(); return 0;
     case 0x80048038: return level2p_sub_80048038();
     case 0x80049D88: level2p_sub_80049D88(); return 0;
-    case 0x80049D90: level2p_sub_80049D90(); return 0;
-    case 0x80049DF8: level2p_sub_80049DF8(); return 0;
+    case 0x80049D90: multiplayer_continue_stream(); return 0;
+    case 0x80049DF8: multiplayer_initialize_files(); return 0;
     case 0x80049E24: return level2p_sub_80049E24();
-    case 0x8004A0BC: level2p_sub_8004A0BC(); return 0;
-    case 0x8004A484: level2p_sub_8004A484(); return 0;
+    case 0x8004A0BC: multiplayer_clear_file_cache(); return 0;
+    case 0x8004A484: multiplayer_wait_for_read(); return 0;
     case 0x8004B01C: level2p_sub_8004B01C(); return 0;
     case 0x8004E66C: sub_8004E66C(); return 0;
     case 0x8004EB18: sub_8004EB18(); return 0;
@@ -32,13 +32,13 @@ uint32 level2p_dispatch_native(uint32 address)
     case 0x8005173C: sub_8005173C(); return 0;
     case 0x80053548: sub_80053548(); return 0;
     case 0x80053688: sub_80053688(); return 0;
-    case 0x80053808: sub_80053808(); return 0;
-    case 0x800538C0: return sub_800538C0();
-    case 0x80053B04: sub_80053B04(); return 0;
-    case 0x80053B58: sub_80053B58(); return 0;
-    case 0x80053CF0: level2p_sub_80053CF0(); return 0;
-    case 0x80053DF4: sub_80053DF4(); return 0;
-    case 0x80053FD8: sub_80053FD8(); return 0;
+    case 0x80053808: multiplayer_load_initial_compartments(); return 0;
+    case 0x800538C0: return multiplayer_create_compartments();
+    case 0x80053B04: multiplayer_reset_compartment_request(); return 0;
+    case 0x80053B58: multiplayer_find_missing_compartments(); return 0;
+    case 0x80053CF0: multiplayer_find_replaceable_compartments(); return 0;
+    case 0x80053DF4: multiplayer_update_compartments(); return 0;
+    case 0x80053FD8: multiplayer_reset_face_animations(); return 0;
     case 0x8005A1B0: return sub_8005A1B0();
     case 0x8005ABD0: sub_8005ABD0(); return 0;
     case 0x8005B00C: sub_8005B00C(); return 0;
@@ -52,7 +52,7 @@ uint32 level2p_dispatch_native(uint32 address)
     case 0x8005CBB8: level2p_sub_8005CBB8(); return 0;
     case 0x8005CC20: sub_8005CC20(); return 0;
     case 0x8005CCF4: level2p_sub_8005CCF4(); return 0;
-    case 0x8005CFDC: sub_8005CFDC(); return 0;
+    case 0x8005CFDC: level2p_reset_statistics(); return 0;
     case 0x8005D45C: sub_8005D45C(); return 0;
     case 0x8005D490: level2p_sub_8005D490(); return 0;
     case 0x8005D788: sub_8005D788(); return 0;
@@ -98,11 +98,11 @@ uint32 level2p_dispatch_native(uint32 address)
     case 0x80089004: sub_80089004(); return 0;
     case 0x80089030: level2p_sub_80089030(); return 0;
     case 0x800890E4: level2p_sub_800890E4(); return 0;
-    case 0x80089158: level2p_sub_80089158(); return 0;
-    case 0x80089188: level2p_sub_80089188(); return 0;
-    case 0x80089268: level2p_sub_80089268(); return 0;
-    case 0x80089494: level2p_sub_80089494(); return 0;
-    case 0x800895F8: level2p_sub_800895F8(); return 0;
+    case 0x80089158: multiplayer_reserve_music_blocks(); return 0;
+    case 0x80089188: multiplayer_music_transfer_complete(); return 0;
+    case 0x80089268: multiplayer_music_irq(); return 0;
+    case 0x80089494: multiplayer_rewind_music(); return 0;
+    case 0x800895F8: multiplayer_stop_music(); return 0;
     case 0x80089E74: level2p_sub_80089E74(); return 0;
     case 0x80089E7C: level2p_sub_80089E7C(); return 0;
     case 0x80089E84: return level2p_sub_80089E84();
@@ -147,7 +147,7 @@ void level2p_object_destroy_native(uint32 callback, uint32 owner)
     switch (callback) {
     case 0x80044FA4: level2p_sub_80044FA4(owner); return;
     case 0x80047DC8: level2p_sub_80047DC8(owner); return;
-    case 0x80053798: sub_80053798(owner); return;
+    case 0x80053798: multiplayer_release_compartments(owner); return;
     case 0x800653D8: sub_800653D8(owner); return;
     case 0x8006543C: sub_8006543C(owner); return;
     case 0x8006CCB8: level2p_sub_8006CCB8(owner); return;

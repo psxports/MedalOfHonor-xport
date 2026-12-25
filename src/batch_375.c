@@ -65,7 +65,7 @@ void level_object_destroy_native(uint32 callback, uint32 owner)
     switch (callback) {
     case 0x80044BE4: level_sub_80044BE4(owner); return;
     case 0x800475C4: sub_800475C4(owner); return;
-    case 0x80053D40: sub_80053D40(owner); return;
+    case 0x80053D40: level_release_compartments(owner); return;
     case 0x80054D70: sub_80054D70(owner); return;
     case 0x80056288: sub_80056288(owner); return;
     case 0x8005F008: sub_8005F008(owner); return;

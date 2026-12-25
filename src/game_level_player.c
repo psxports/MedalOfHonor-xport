@@ -43,7 +43,7 @@ void level_sub_80044470(uint32 object)
                         w_u16(object + 0x366, 0);
                         w_u16(object + 0x364, 0);
                         sub_800719C0(object, 8, 10, 0x55, 0x10000, 0x1000, 0x40000, 5, 0);
-                        random = sub_8001552C();
+                        random = random_next();
                         value = (random * 5u >> 15) + 15u;
                         level_sub_80073BA8(object + 0x20C, 5, value, 40, 25, 80, 30,
                             0x3FF, 0x3F, 0x3E0, 0xFF, 1, 0x10000, 0, 0);
@@ -90,8 +90,8 @@ void level_sub_80044470(uint32 object)
         {
             if (flags & 2)
             {
-                random = sub_8001552C();
-                level_sub_80041CE8(1, ((random << 1) >> 15) + 7u,
+                random = random_next();
+                level_play_voice(1, ((random << 1) >> 15) + 7u,
                     object, 0x40000, 0, 0x10000, 0x40AC, 0, 0, 0, 0);
             }
             value = r_u32(object + 0x228);
@@ -121,7 +121,7 @@ void level_sub_80044470(uint32 object)
         else channel = r_u32(data + 0x30);
         if ((sint32)channel > 0)
         {
-            level_sub_800425C4(channel);
+            level_stop_voice(channel);
             w_u32(data + 0x30, 0);
         }
     }
@@ -154,9 +154,9 @@ void level_sub_80087FA0(uint32 object)
     state = r_u32(object + 0x388);
     lifetime = r_u32(state) - 1; w_u32(state, lifetime);
     if (!lifetime) {
-        random = sub_8001552C();
+        random = random_next();
         pitch = r_u32(state + 8);
-        level_sub_80041CE8(0, (random & 1) | 0x10, object, 0xCCCC, 0, pitch, 0x199B, 0, 0, 0, 0);
+        level_play_voice(0, (random & 1) | 0x10, object, 0xCCCC, 0, pitch, 0x199B, 0, 0, 0, 0);
         w_u32(0x8009EC60, r_u32(0x8009EC60) - 1);
         level_sub_8006B8F0(object);
     }
@@ -292,7 +292,7 @@ uint32 level_sub_80088040(uint32 owner, uint32 position, uint32 kind)
     coordinate = r_u32(position + 8);
     state = r_u32(object + 0x388);
     w_u32(object + 0x214, coordinate);
-    random = sub_8001552C();
+    random = random_next();
     w_u32(state, (random & 15) + 8);
     level_sub_8006D84C(state + 4, owner);
     count = r_u32(0x8009EC60);
@@ -611,18 +611,18 @@ uint32 sub_80058420(uint32 owner, uint32 command, uint32 flags)
             value = r_u32(owner + 0x100); value = r_u32(value + 8);
             bank = value ? r_u16(value + 0xC8) : 0;
         }
-        voice = level_sub_80041CE8((uint32)(sint32)(sint16)bank, sound, owner, volume, parameter, pitch, range, 0, special, 0, 0);
+        voice = level_play_voice((uint32)(sint32)(sint16)bank, sound, owner, volume, parameter, pitch, range, 0, special, 0, 0);
         w_u32(owner + 0xFC, voice);
         return command + 0x18;
     }
-    voice = level_sub_80041CE8(0, sound, owner, volume, parameter, pitch, range, 0, special, 0, 0);
+    voice = level_play_voice(0, sound, owner, volume, parameter, pitch, range, 0, special, 0, 0);
     if (voice < 0) return command + 0x18;
     mode = r_u8(command + 1); quarter = (uint32)((sint32)volume >> 2);
     if (mode & 2) {
         left = 0;
-        if (quarter) { value = sub_8001552C(); left = (value * quarter) >> 15; }
+        if (quarter) { value = random_next(); left = (value * quarter) >> 15; }
         right = 0;
-        if (quarter) { value = sub_8001552C(); right = (value * quarter) >> 15; }
+        if (quarter) { value = random_next(); right = (value * quarter) >> 15; }
     } else { left = quarter; right = quarter; }
     gain = r_u8(0x800939FE);
     if (!gain) { left = 0; right = 0; }
@@ -1540,8 +1540,9 @@ static void player_square(const uint32 input[3], uint32 result[3])
 
 void level_sub_8007E034(uint32 object, uint32 state)
 {
+    uint32 saved_transform[8];
     uint32 camera, camera_matrix, flags, mode, first, second, third, fourth, fifth;
-    uint32 offset, pool, axis, controls[8], squares[3], words[3], origin[3], target[3];
+    uint32 axis, controls[8], squares[3], words[3], origin[3], target[3];
     uint32 near_point[3], middle[3], anchor[3], transformed[3], delta[3], relative[3];
     uint32 cursor, next, candidate, closest, length;
     uint32 squared_length, denominator, flat_target, flat_anchor, distance, angle, step;
@@ -1589,8 +1590,6 @@ void level_sub_8007E034(uint32 object, uint32 state)
     TransposeMatrix((MATRIX *)psx_addr(camera_matrix, 18u), &matrix);
     matrix.m[0][1] = (sint16)((matrix.m[0][1] * 64) / 25);
     matrix.m[1][1] = (sint16)((matrix.m[1][1] * 64) / 25);
-    offset = r_u32(0x8009D320u);
-    pool = 0x8009D324u + offset;
     matrix.m[2][1] = (sint16)((matrix.m[2][1] * 64) / 25);
     first = (uint32)(sint32)r_s16(state + 0x190u);
     second = (uint32)(sint32)r_s16(state + 0x4Eu);
@@ -1607,10 +1606,9 @@ void level_sub_8007E034(uint32 object, uint32 state)
     for (axis = 0u; axis < 8u; axis += 2u) {
         first = xport_gte_read_control(axis);
         second = xport_gte_read_control(axis + 1u);
-        w_u32(pool + axis * 4u, first);
-        w_u32(pool + axis * 4u + 4u, second);
+        saved_transform[axis] = first;
+        saved_transform[axis + 1] = second;
     }
-    w_u32(0x8009D320u, offset + 32u);
     /* control 4 ignores the initialized native padding halfword */
     memcpy(controls, &matrix, sizeof(controls));
     for (axis = 0u; axis < 8u; ++axis) xport_gte_write_control(axis, controls[axis]);
@@ -1618,16 +1616,13 @@ void level_sub_8007E034(uint32 object, uint32 state)
     xport_gte_write_data(1u, (uint16)hit.vz);
     xport_gte_execute(0x486012u);
     for (axis = 0u; axis < 3u; ++axis) transformed[axis] = xport_gte_read_data(25u + axis);
-    offset = r_u32(0x8009D320u) - 32u;
-    pool = 0x8009D324u + offset;
-    second = r_u32(pool + 4u);
-    w_u32(0x8009D320u, offset);
-    first = r_u32(pool);
+    second = saved_transform[1];
+    first = saved_transform[0];
     xport_gte_write_control(0u, first);
     xport_gte_write_control(1u, second);
     for (axis = 2u; axis < 8u; axis += 2u) {
-        second = r_u32(pool + axis * 4u + 4u);
-        first = r_u32(pool + axis * 4u);
+        second = saved_transform[axis + 1];
+        first = saved_transform[axis];
         xport_gte_write_control(axis, first);
         xport_gte_write_control(axis + 1u, second);
     }
@@ -2181,7 +2176,7 @@ void level_sub_8007A6B0(uint32 object)
     if (value != previous)
         level_sub_8007A050(object, state, controller);
     if ((sint32)r_u32(object + 0x210u) > 0x13880000) {
-        sub_8004AC58(object, 0x27100000u, 0u);
+        level_apply_damage(object, 0x27100000u, 0u);
         draft_missing_call(0x80015B28u, 0x8003D03Cu);
     }
     if (r_u32(object + 0x38u) & 0x4000u) {

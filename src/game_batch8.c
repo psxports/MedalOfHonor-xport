@@ -40,7 +40,8 @@ void bone_rotation(uint32 first, uint32 second, uint32 matrix[5])
 void level2p_attachment_point_native(uint32 owner, uint32 model, uint32 bone,
     XportMemoryRef output, XportMemoryRef offset, XportMemoryRef matrix)
 {
-    uint32 axis, base, bone_offset, animated, stack, first, second, third, value;
+    uint32 saved_transform[8];
+    uint32 axis, base, bone_offset, animated, first, second, third, value;
     uint32 related, data, rotation[5], translation[3];
     uint32 handle;
     uint16 component;
@@ -76,15 +77,13 @@ void level2p_attachment_point_native(uint32 owner, uint32 model, uint32 bone,
             }
         }
     }
-    stack = r_u32(0x80099100);
     for (axis = 0; axis < 8; axis += 2)
     {
         first = xport_gte_read_control(axis);
         second = xport_gte_read_control(axis + 1);
-        w_u32(0x80099104 + stack + axis * 4, first);
-        w_u32(0x80099104 + stack + (axis + 1) * 4, second);
+        saved_transform[axis] = first;
+        saved_transform[axis + 1] = second;
     }
-    w_u32(0x80099100, stack + 32);
     if (animated)
     {
         if ((offset.kind == XPORT_MEMORY_REF_GUEST && offset.guest_address)
@@ -213,16 +212,14 @@ void level2p_attachment_point_native(uint32 owner, uint32 model, uint32 bone,
             ? (SVECTOR *)psx_addr(output.guest_address, sizeof(SVECTOR)) : (SVECTOR *)output.host_pointer;
         RotTrans(native_point, &transformed, &flags);
     }
-    stack = r_u32(0x80099100) - 32;
-    second = r_u32(0x80099104 + stack + 4);
-    w_u32(0x80099100, stack);
-    first = r_u32(0x80099104 + stack);
+    second = saved_transform[1];
+    first = saved_transform[0];
     xport_gte_write_control(0, first);
     xport_gte_write_control(1, second);
     for (axis = 2; axis < 8; axis += 2)
     {
-        second = r_u32(0x80099104 + stack + (axis + 1) * 4);
-        first = r_u32(0x80099104 + stack + axis * 4);
+        second = saved_transform[axis + 1];
+        first = saved_transform[axis];
         xport_gte_write_control(axis, first);
         xport_gte_write_control(axis + 1, second);
     }
@@ -260,10 +257,10 @@ void sub_8005B490(void)
     uint32 index, active, count, entry = 0x8008D0B8;
     sint32 groups;
     FUNCTION_MARKER(0x8005B490, "LEVEL2P.BIN");
-    groups = r_s32(0x80094C64);
+    groups = (sint32)compartments.slot_count;
     w_u32(0x800AADC8, 0);
     if (groups <= 0) return;
-    active = r_u32(0x800A94C8);
+    active = compartments.reading;
     for (index = 0; (sint32)index < groups; index++, entry += 40)
     {
         if (index != active)
@@ -1046,10 +1043,10 @@ void level2p_sub_8003EF14(void)
     sint32 count;
     uint32 index = 0, active, destination;
     FUNCTION_MARKER(0x8003EF14, "LEVEL2P.BIN");
-    count = r_s32(0x80094C64);
+    count = (sint32)compartments.slot_count;
     w_u32(0x800AAC3C, 0);
     if (count <= 0) return;
-    active = r_u32(0x800A94C8);
+    active = compartments.reading;
     while ((sint32)index < count)
     {
         if (index != active)
@@ -1386,8 +1383,9 @@ static void model_depth_extrema(uint32 vertex, uint32 *minimum, uint32 *maximum)
 
 uint32 sub_8007E414(uint32 model, uint32 ordering, uint32 index, uint32 temporary)
 {
+    uint32 saved_transform[8];
     uint32 format, polygons, source, vertex_data, limit, packet, table, count, code, kind;
-    uint32 stack, saved, control, even, odd, group, first_base, second_base, third_base, offset1, offset2, offset3, value, scene;
+    uint32 control, even, odd, group, first_base, second_base, third_base, offset1, offset2, offset3, value, scene;
     uint32 previous, vertex, iteration, minimum = 32767, maximum = 0xFFFF8000, shift, bucket_min = 1;
     uint32 handle, related, records, first, second, third, bucket, color1, color2, color3, emitted = 0, tag;
     sint32 depth;
@@ -1407,26 +1405,20 @@ uint32 sub_8007E414(uint32 model, uint32 ordering, uint32 index, uint32 temporar
     if (table > limit) return 0;
     code = r_u32(model + 0x68) ? 0x36 : 0x34;
     if (table + r_u32(vertex_data + 4) * 16 > limit) return 0;
-    stack = r_u32(0x80099100);
-    saved = 0x80099104 + stack;
     for (control = 0; control < 8; control += 2) {
         even = xport_gte_read_control(control);
         odd = xport_gte_read_control(control + 1);
-        w_u32(saved + control * 4, even);
-        w_u32(saved + (control + 1) * 4, odd);
+        saved_transform[control] = even;
+        saved_transform[control + 1] = odd;
     }
-    w_u32(0x80099100, stack + 32);
     sub_800836C0(model, format, source, table);
-    stack = r_u32(0x80099100) - 32;
-    saved = 0x80099104 + stack;
-    odd = r_u32(saved + 4);
-    w_u32(0x80099100, stack);
-    even = r_u32(saved);
+    odd = saved_transform[1];
+    even = saved_transform[0];
     xport_gte_write_control(0, even);
     xport_gte_write_control(1, odd);
     for (control = 2; control < 8; control += 2) {
-        odd = r_u32(saved + (control + 1) * 4);
-        even = r_u32(saved + control * 4);
+        odd = saved_transform[control + 1];
+        even = saved_transform[control];
         xport_gte_write_control(control, even);
         xport_gte_write_control(control + 1, odd);
     }
@@ -1587,8 +1579,9 @@ void sub_800836C0(uint32 model, uint32 format, uint32 source, uint32 output)
 
 uint32 sub_8007EB04(uint32 model, uint32 ordering, uint32 index, uint32 temporary)
 {
+    uint32 saved_transform[8];
     uint32 format, polygons, source, vertex_data, limit, packet, table, count, code, kind;
-    uint32 stack, saved, control, even, odd, group, first_base, second_base, third_base, offset1, offset2, offset3, value, scene;
+    uint32 control, even, odd, group, first_base, second_base, third_base, offset1, offset2, offset3, value, scene;
     uint32 previous, vertex, iteration, minimum = 32767, maximum = 0xFFFF8000, shift, bucket_min = 1;
     uint32 handle, related, records, first, second, third, bucket, color1, color2, color3, emitted = 0, tag;
     uint32 factor, products[9];
@@ -1609,30 +1602,24 @@ uint32 sub_8007EB04(uint32 model, uint32 ordering, uint32 index, uint32 temporar
     if (table > limit) return 0;
     code = r_u32(model + 0x68) ? 0x36 : 0x34;
     if (table + r_u32(vertex_data + 4) * 16 > limit) return 0;
-    stack = r_u32(0x80099100);
-    saved = 0x80099104 + stack;
     for (control = 0; control < 6; control += 2) {
         even = xport_gte_read_control(control);
         odd = xport_gte_read_control(control + 1);
-        w_u32(saved + control * 4, even);
-        w_u32(saved + (control + 1) * 4, odd);
+        saved_transform[control] = even;
+        saved_transform[control + 1] = odd;
     }
     even = xport_gte_read_control(6);
     odd = xport_gte_read_control(7);
-    w_u32(saved + 28, odd);
-    w_u32(0x80099100, stack + 32);
-    w_u32(saved + 24, even);
+    saved_transform[7] = odd;
+    saved_transform[6] = even;
     sub_800836C0(model, format, source, table);
-    stack = r_u32(0x80099100) - 32;
-    saved = 0x80099104 + stack;
-    odd = r_u32(saved + 4);
-    w_u32(0x80099100, stack);
-    even = r_u32(saved);
+    odd = saved_transform[1];
+    even = saved_transform[0];
     xport_gte_write_control(0, even);
     xport_gte_write_control(1, odd);
     for (control = 2; control < 8; control += 2) {
-        odd = r_u32(saved + (control + 1) * 4);
-        even = r_u32(saved + control * 4);
+        odd = saved_transform[control + 1];
+        even = saved_transform[control];
         xport_gte_write_control(control, even);
         xport_gte_write_control(control + 1, odd);
     }

@@ -1,44 +1,43 @@
+#include <stdlib.h>
 #include "batch.h"
+#include <string.h>
 
-void level_sub_800493A8(void)
+void level_continue_stream(void)
 {
-    uint32 offset;
     FUNCTION_MARKER(0x800493A8, "LEVEL.BIN");
-    if (!r_u8(0x80093B30)) return;
-    if (!r_u32(0x800939F0)) return;
-    w_u32(0x800939F0, 0);
-    offset = r_u32(0x80093B18);
-    level_sub_8004977C(offset, 0x19000, 0);
+    LEVEL_STREAM *level = &level_files.streams[0];
+    if (!level->active || !level_files.resume_level) return;
+    level_files.resume_level = 0;
+    level_read_stream(level->offset, 0x19000, 0);
 }
 
-void level_sub_8004977C(uint32 offset, uint32 bytes, uint32 slot)
+void level_read_stream(uint32 offset, uint32 bytes, uint32 slot)
 {
     FUNCTION_MARKER(0x8004977C, "LEVEL.BIN");
     file_stream_read_native(0, offset, bytes, slot);
 }
 
-void level_sub_80049854(uint32 slot, uint32 bytes)
+void level_refill_music(uint32 slot, uint32 bytes)
 {
-    uint32 state = 0x80093B14 + slot * 32;
     FUNCTION_MARKER(0x80049854, "LEVEL.BIN");
-    w_u8(state + 0x1D, 0);
-    w_u32(state + 0x10, bytes);
-    w_u32(state + 0x14, r_u32(state + 0x18));
-    level_sub_8004977C(r_u32(state + 4), 0xA000, 1);
-    w_u32(0x800939F0, 1);
+    LEVEL_STREAM *state = &level_files.streams[slot];
+    state->failed = 0;
+    state->remaining = bytes;
+    state->written = 0;
+    level_read_stream(state->offset, 0xA000, 1);
+    level_files.resume_level = 1;
     file_read_complete_native();
 }
 
-uint32 file_stream_begin_refs_native(uint32 peer_overlay, XportMemoryRef filename, uint32 filename_bytes, uint32 slot, uint32 count, uint32 buffer)
+uint8 *file_stream_begin_refs_native(uint32 peer_overlay, XportMemoryRef filename, uint32 filename_bytes, uint32 slot, uint32 count, uint8 *buffer, uint32 *tsp_address)
 {
     char path[128];
     const char *basename = NULL;
-    uint32 record, found = 0, cursor = 0, value, state, size, capacity, path_bytes;
-    uint32 head, state_base;
+    FILE_ENTRY *record;
+    LEVEL_STREAM *state;
+    uint32 size, capacity, path_bytes;
     if (peer_overlay > 1) draft_fail_fast("Invalid file-stream overlay", peer_overlay);
-    head = peer_overlay ? 0x8008FDF0 : 0x80093B10;
-    state_base = peer_overlay ? 0x8008FDF4 : 0x80093B14;
-    record = r_u32(head);
+    record = level_files.first;
     if (filename.kind == XPORT_MEMORY_REF_GUEST)
         path_bytes = file_list_path_refs_native(xport_host_ref(path), sizeof(path), filename.guest_address);
     else if (filename.kind == XPORT_MEMORY_REF_HOST)
@@ -48,51 +47,47 @@ uint32 file_stream_begin_refs_native(uint32 peer_overlay, XportMemoryRef filenam
         draft_fail_fast("Invalid file-stream name reference", peer_overlay);
         return 0;
     }
-    while (record && !found)
-    {
-        while (path[cursor])
-        {
-            if (path[cursor] == '\\') basename = path + cursor + 1;
-            ++cursor;
-        }
-        if (basename && !strcmp_guest_native(record + 12, 16, basename,
-            path_bytes - (uint32)(basename - path))) found = 1;
-        else record = r_u32(record);
+    basename = strrchr(path, '\\');
+    if (basename) ++basename;
+    while (record && (!basename || strcmp(record->name, basename))) {
+        record = record->next;
     }
-    if (!found)
+    if (!record)
     {
         if (filename.kind == XPORT_MEMORY_REF_GUEST)
-            record = peer_overlay ? level2p_sub_80049F28(filename.guest_address) :
-                level_sub_80049540(filename.guest_address);
-        else record = file_list_add_path_native(head, r_u32(head), path, path_bytes);
+            record = peer_overlay ? multiplayer_cache_file(filename.guest_address) :
+                level_cache_file(filename.guest_address);
+        else record = file_list_add_path_native(path, path_bytes);
         if (!record) return 0;
     }
     if (slot > 1) draft_fail_fast("Invalid file stream slot", slot);
-    state = state_base + slot * 32;
-    w_u32(state, record + 4);
-    size = r_u32(record + 8);
+    state = &level_files.streams[slot];
+    size = record->size;
     if (!size || size > 0x7FFFF000u) return 0;
     capacity = slot ? 0xA000 : size;
-    if (buffer && slot == 0 && size > r_u32(peer_overlay ? 0x80094C40 : 0x80098960))
-        draft_fail_fast("TSP file exceeds its allocated input buffer", size);
-    value = buffer ? buffer : sub_80036BF0(capacity);
-    if (!value) return 0;
-    w_u32(state + 0x14, value);
-    w_u32(state + 0x18, value);
-    w_u32(state + 4, 0);
-    w_u32(state + 8, size);
-    w_u32(state + 12, 0);
-    w_u32(state + 0x10, slot ? count : size);
-    w_u8(state + 0x1C, 1);
-    w_u8(state + 0x1D, 0);
-    w_u32(peer_overlay ? 0x8008FCD0 : 0x800939F0, 0);
-    if (peer_overlay) level2p_sub_8004A164(0, slot ? 0xA000 : size, slot);
-    else level_sub_8004977C(0, slot ? 0xA000 : size, slot);
-    return r_u32(state + 0x18);
+    if (tsp_address) {
+        if (*tsp_address && size > compartments.largest_file)
+            draft_fail_fast("TSP file exceeds its allocated input buffer", size);
+        if (!*tsp_address) *tsp_address = sub_80036BF0(capacity);
+        if (!*tsp_address) return NULL;
+        buffer = psx_addr(*tsp_address, capacity);
+        if (!buffer) draft_fail_fast("Invalid TSP buffer", *tsp_address);
+    } else if (!buffer) {
+        buffer = malloc(capacity);
+        if (!buffer) return NULL;
+    }
+    *state = (LEVEL_STREAM){
+        .file_id = record->id, .size = size, .buffer = buffer, .capacity = capacity,
+        .remaining = slot ? count : size, .active = 1
+    };
+    level_files.resume_level = 0;
+    if (peer_overlay) multiplayer_read_stream(0, slot ? 0xA000 : size, slot);
+    else level_read_stream(0, slot ? 0xA000 : size, slot);
+    return state->buffer;
 }
 
-uint32 level_sub_800498B4(uint32 filename, uint32 slot, uint32 count, uint32 buffer)
+uint8 *level_begin_stream(uint32 filename, uint32 slot, uint32 count, uint8 *buffer)
 {
     FUNCTION_MARKER(0x800498B4, "LEVEL.BIN");
-    return file_stream_begin_refs_native(0, xport_guest_ref(filename), 0, slot, count, buffer);
+    return file_stream_begin_refs_native(0, xport_guest_ref(filename), 0, slot, count, buffer, NULL);
 }

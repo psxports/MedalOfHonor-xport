@@ -5,7 +5,7 @@ static sint32 particle_spawn_spread(uint32 radius_address, sint32 initial_radius
     uint32 random;
     sint32 radius;
     if (!initial_radius) return -initial_radius;
-    random = sub_8001552C();
+    random = random_next();
     radius = r_s16(radius_address);
     return (((sint32)random * (radius * 2)) >> 15) - radius;
 }
@@ -36,7 +36,7 @@ void sub_8008F5B0(uint32 unused, uint32 particle, uint32 owner)
     radius = r_s16(state + 8);
     bits = 0x10000;
     if (radius) {
-        random = sub_8001552C();
+        random = random_next();
         radius = r_s16(state + 8);
         value = (((sint32)random * radius) >> 15) + 1;
         bits = (uint32)value << 16;
@@ -45,12 +45,12 @@ void sub_8008F5B0(uint32 unused, uint32 particle, uint32 owner)
     radius = r_s16(state + 0xA);
     value = particle_spawn_spread(state + 0xA, radius);
     w_u32(particle + 0x38, (uint32)value << 16);
-    random = sub_8001552C();
+    random = random_next();
     w_u16(particle + 8, (random * 3) >> 13);
-    random = sub_8001552C();
+    random = random_next();
     w_u16(particle + 0xA, random >> 3);
     w_u32(particle + 0x10, 0x50000);
-    random = sub_8001552C();
+    random = random_next();
     bits = (((random * 10) >> 15) + 20) << 16;
     w_u8(particle + 2, 45);
     w_u8(particle + 1, 45);
@@ -59,7 +59,7 @@ void sub_8008F5B0(uint32 unused, uint32 particle, uint32 owner)
     w_u32(particle + 0x1C, 0x50000);
     w_u16(particle + 0xC, 120);
     w_u16(particle + 0xE, 120);
-    random = sub_8001552C();
+    random = random_next();
     value = ((random * 20) >> 15) + 8;
     w_u8(particle + 3, 255);
     w_u16(particle + 6, value);
@@ -92,7 +92,7 @@ void sub_8008F7E4(uint32 unused, uint32 particle, uint32 owner, uint32 lifetime)
     radius = r_s16(state + 0x14);
     bits = 0;
     if (radius) {
-        random = sub_8001552C();
+        random = random_next();
         radius = r_s16(state + 0x14);
         value = ((sint32)random * radius) >> 15;
         bits = (uint32)value << 16;
@@ -101,21 +101,21 @@ void sub_8008F7E4(uint32 unused, uint32 particle, uint32 owner, uint32 lifetime)
     radius = r_s16(state + 0x16);
     value = particle_spawn_spread(state + 0x16, radius);
     w_u32(particle + 0x38, (uint32)value << 16);
-    random = sub_8001552C();
+    random = random_next();
     value = (sint32)((random * 50) >> 15) - 25;
     w_u16(particle + 8, value);
-    random = sub_8001552C();
+    random = random_next();
     w_u16(particle + 0xA, random >> 3);
     w_u32(particle + 0x10, 0x140000);
     w_u32(particle + 0x18, 0x400000);
     w_u32(particle + 0x14, 0x400000);
     w_u8(particle + 2, 5);
     w_u8(particle + 1, 5);
-    random = sub_8001552C();
+    random = random_next();
     w_u32(particle + 0x1C, (((random * 2) >> 15) + 3) << 16);
-    random = sub_8001552C();
+    random = random_next();
     w_u16(particle + 0xC, (((random * 100) >> 15) + 35) * 2);
-    random = sub_8001552C();
+    random = random_next();
     w_u16(particle + 0xE, (((random * 100) >> 15) + 35) * 2);
     w_u16(particle + 6, lifetime);
     color = r_u8(state + 0x1C);
@@ -189,11 +189,11 @@ uint32 sub_8008FA60(uint32 owner, uint32 group)
             if (!(value & 255)) {
                 w_u8(particle, 5);
                 if (r_u16(particle + 4) & 1) {
-                    random = sub_8001552C();
+                    random = random_next();
                     offset = (sint32)((random * 20) >> 15) - 10;
                     value = r_u16(particle + 0xC);
                     w_u16(particle + 0xC, value + offset);
-                    random = sub_8001552C();
+                    random = random_next();
                     offset = (sint32)((random * 20) >> 15) - 10;
                     value = r_u16(particle + 0xE);
                     w_u16(particle + 0xE, value + offset);
@@ -227,7 +227,7 @@ uint32 sub_8008FA60(uint32 owner, uint32 group)
         if (r_u16(particle + 4) & 1) {
             phase = r_u8(particle);
             if (phase != 6 && phase != 5) {
-                random = sub_8001552C();
+                random = random_next();
                 other = ((random * 4) >> 15) + 12;
                 value = r_u16(particle + 0xC);
                 if (value < 170) w_u16(particle + 0xC, value + other);

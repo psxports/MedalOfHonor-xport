@@ -55,13 +55,13 @@ static uint32 particle_bank_direction_refs_native(uint32 peer_overlay, uint32 x,
         for (bank = 1; bank <= 2; ++bank) {
             record = r_u32(state + 0x2C);
             record += bank == 1 ? first_offset : second_offset;
-            random = sub_8001552C();
+            random = random_next();
             w_u32(record + 4, x + (((random & 15) - 8) << 16));
             w_u32(record + 8, y + ((((random >> 4) & 15) - 8) << 16));
             w_u32(record + 0xC, z + ((((random >> 8) & 15) - 8) << 16));
-            random = sub_8001552C();
+            random = random_next();
             scale = ((random & 255) + 32) * 4;
-            random = sub_8001552C();
+            random = random_next();
             vector.vx = (random & 31) << 7;
             vector.vy = (random << 2) & 0xF80;
             vector.vz = (random >> 3) & 0xF80;

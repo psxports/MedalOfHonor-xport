@@ -35,30 +35,27 @@ static uint32 aim_turn(uint32 difference, uint32 distance)
     return difference;
 }
 
-static void aim_push_controls(uint32 offset)
+static void aim_push_controls(uint32 saved_transform[8])
 {
     uint32 index, first, second;
     for (index = 0; index < 8; index += 2) {
         first = xport_gte_read_control(index);
         second = xport_gte_read_control(index + 1);
-        w_u32(0x80099104 + offset + index * 4, first);
-        w_u32(0x80099104 + offset + (index + 1) * 4, second);
+        saved_transform[index] = first;
+        saved_transform[index + 1] = second;
     }
-    w_u32(0x80099100, offset + 32);
 }
 
-static void aim_pop_controls(void)
+static void aim_pop_controls(const uint32 saved_transform[8])
 {
-    uint32 offset, index, first, second;
-    offset = r_u32(0x80099100) - 32;
-    second = r_u32(0x80099108 + offset);
-    w_u32(0x80099100, offset);
-    first = r_u32(0x80099104 + offset);
+    uint32 index, first, second;
+    second = saved_transform[1];
+    first = saved_transform[0];
     xport_gte_write_control(0, first);
     xport_gte_write_control(1, second);
     for (index = 2; index < 8; index += 2) {
-        second = r_u32(0x80099104 + offset + (index + 1) * 4);
-        first = r_u32(0x80099104 + offset + index * 4);
+        second = saved_transform[index + 1];
+        first = saved_transform[index];
         xport_gte_write_control(index, first);
         xport_gte_write_control(index + 1, second);
     }
@@ -66,12 +63,13 @@ static void aim_pop_controls(void)
 
 void level2p_sub_8007ABB4(uint32 owner, uint32 state)
 {
+    uint32 saved_transform[8];
     MATRIX inverse;
     SVECTOR point, direction, shape_start, shape_point, shape_normal, first_bone_point, second_bone_point;
     VECTOR transformed, desired_direction, bone_direction;
     uint32 origin[3], endpoint[3], near_point[3], middle_point[3], attachment[3];
     uint8 query_normal[8], query_hit[40];
-    uint32 flags, value, mode, first, second, third, base, gain, related, handle, matrix, offset;
+    uint32 flags, value, mode, first, second, third, base, gain, related, handle, matrix;
     uint32 x, y, z, dx, dy, dz, raw_dx, raw_dy, distance, nearest, squared, result, axis;
     uint32 current, next, shape_index, shape_flags, shape_best, fraction;
     uint32 model, asset, first_bone, second_bone, first_parameter, second_parameter;
@@ -113,7 +111,6 @@ void level2p_sub_8007ABB4(uint32 owner, uint32 state)
     TransposeMatrix(psx_addr(matrix, 18), &inverse);
     inverse.t[0] = 0; inverse.t[1] = 0; inverse.t[2] = 0;
     for (axis = 0; axis < 3; ++axis) inverse.m[axis][1] = (sint16)(inverse.m[axis][1] * 64 / 25);
-    offset = r_u32(0x80099100);
     x = r_s16(state + 0x80C); first = r_s16(state + 0x4E); y = r_s16(state + 0x80E);
     second = r_u32(matrix + 0x14); third = r_u32(matrix + 0x1C);
     x = ((x - 256) << 6) - second;
@@ -122,7 +119,7 @@ void level2p_sub_8007ABB4(uint32 owner, uint32 state)
     point.vx = (sint16)((sint32)x >> 2);
     y -= second; z = (z << 6) - third;
     point.vy = (sint16)((sint32)y >> 2); point.vz = (sint16)((sint32)z >> 2);
-    aim_push_controls(offset);
+    aim_push_controls(saved_transform);
     SetRotMatrix(&inverse); SetTransMatrix(&inverse);
     xport_gte_write_data(0, (uint16)point.vx | ((uint32)(uint16)point.vy << 16));
     xport_gte_write_data(1, (uint16)point.vz);
@@ -130,7 +127,7 @@ void level2p_sub_8007ABB4(uint32 owner, uint32 state)
     transformed.vx = xport_gte_read_data(25);
     transformed.vy = xport_gte_read_data(26);
     transformed.vz = xport_gte_read_data(27);
-    aim_pop_controls();
+    aim_pop_controls(saved_transform);
     origin[0] = r_u32(related + 0x20C);
     origin[1] = r_u32(related + 0x210);
     origin[2] = r_u32(related + 0x214);

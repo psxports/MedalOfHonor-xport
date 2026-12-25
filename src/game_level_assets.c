@@ -459,7 +459,7 @@ void sub_80055198(uint32 owner)
                         range = r_u32(table + 0x28);
                         if (range)
                         {
-                            random = sub_8001552C(); range = r_u32(table + 0x28);
+                            random = random_next(); range = r_u32(table + 0x28);
                             sound += (uint32)((sint32)(random * range) >> 15);
                         }
                         bank = r_u32(table + 0x2C);
@@ -468,7 +468,7 @@ void sub_80055198(uint32 owner)
                             pointer = r_u32(owner + 0x100); pointer = r_u32(pointer + 8);
                             bank = r_u16(pointer + 0xC8);
                         }
-                        level_sub_80041CE8((sint16)bank, (sint32)sound, owner,
+                        level_play_voice((sint16)bank, (sint32)sound, owner,
                             0x10000 >> (shift & 31), 0, 0x10000, 0x1800, 0, 0, 0, 0);
                     }
                 }
@@ -533,7 +533,7 @@ static uint32 enemy_firing_timer(uint32 table, uint32 range_offset, uint32 byte_
     range = r_u32(table + range_offset); base = r_u8(table + byte_offset);
     if (range)
     {
-        random = sub_8001552C(); range = r_u32(table + range_offset);
+        random = random_next(); range = r_u32(table + range_offset);
         base += (uint32)((sint32)(random * range) >> 15);
     }
     return base;
@@ -547,7 +547,7 @@ static uint32 enemy_firing_angle(uint32 angle, uint32 spread, uint32 narrow)
         delta = range >> 1;
         if (range)
         {
-            random = sub_8001552C(); delta = (-range >> 1) + (random * range >> 15);
+            random = random_next(); delta = (-range >> 1) + (random * range >> 15);
         }
     }
     else
@@ -555,7 +555,7 @@ static uint32 enemy_firing_angle(uint32 angle, uint32 spread, uint32 narrow)
         delta = -range;
         if (range)
         {
-            random = sub_8001552C(); delta = (random * (range * 2) >> 15) - range;
+            random = random_next(); delta = (random * (range * 2) >> 15) - range;
         }
     }
     return angle + ((uint32)delta << 16);
@@ -593,7 +593,7 @@ static void enemy_firing_sound(uint32 owner, uint32 table, uint32 force_special)
         pointer = r_u32(owner + 0x100); pointer = r_u32(pointer + 8); bank = r_u16(pointer + 200);
     }
     flags = force_special ? 3 : (r_u32(table + 4) == 0x1773 ? 3 : 0);
-    level_sub_80041CE8((sint16)bank, choice, owner, 0x10000, 0, 0x10000, 0x1800, 0, 0, flags, 0);
+    level_play_voice((sint16)bank, choice, owner, 0x10000, 0, 0x10000, 0x1800, 0, 0, flags, 0);
 }
 
 void sub_8005163C(uint32 owner, uint32 target, uint32 kind, uint32 model)
@@ -703,9 +703,9 @@ void sub_8005163C(uint32 owner, uint32 target, uint32 kind, uint32 model)
             pointer = r_u32(0x8009D654); pointer = r_u32(pointer + 0x388); first = r_u32(pointer);
             if (first & 2)
             {
-                value = sub_8001552C(); value = (uint32)((sint32)(value * 40) >> 15) - 20;
+                value = random_next(); value = (uint32)((sint32)(value * 40) >> 15) - 20;
                 first = r_u32(projectile + 0x228); w_u32(projectile + 0x228, first + (value << 16));
-                value = sub_8001552C(); value = (uint32)((sint32)(value * 180) >> 15) - 90;
+                value = random_next(); value = (uint32)((sint32)(value * 180) >> 15) - 90;
                 first = r_u32(projectile + 0x22C); w_u32(projectile + 0x22C, first + (value << 16));
             }
             else
@@ -879,7 +879,7 @@ uint32 sub_8005A574(uint32 owner, uint32 command, uint32 flags)
 {
     uint16 delta_first[3], delta_second[3], position[3], *delta;
     uint32 field, kind, identifier, target, operand, mode, value, first, second, sign, limit, check_actors;
-    uint32 data, handle, index, invalid;
+    uint32 data, index;
     FUNCTION_MARKER(0x8005A574, "LEVEL.BIN");
     operand = r_u32(command + 4); field = sub_8005D148(1, flags, operand, owner);
     operand = r_u32(command + 8); kind = sub_8005D148(2, flags, operand, owner);
@@ -945,22 +945,21 @@ uint32 sub_8005A574(uint32 owner, uint32 command, uint32 flags)
         position[0] = (uint16)r_s16(owner + 0x20E);
         position[1] = (uint16)r_s16(owner + 0x212);
         position[2] = (uint16)r_s16(owner + 0x216);
-        data = 0x80091190; handle = 0x80091194;
-        for (index = 1; index < 24; ++index, data += 0x34, handle += 0x34)
+        for (index = 1; index < 24; ++index)
         {
-            first = r_u8(data + 0xE);
+            const LEVEL_VOICE *record = &level_audio.voices[index];
+            first = record->repeat;
             if (first) continue;
-            first = r_u8(0x800910D0 + index);
+            first = level_audio.key_status[index];
             if (!(first & 1)) continue;
-            first = r_u16(data + 0x28);
+            first = record->age;
             if (first >= 60) continue;
-            first = r_u32(data);
+            first = record->flags;
             if (first & 3) continue;
-            invalid = sub_8006D8AC(handle);
-            if (!invalid && object_handle_equals_refs_native(handle, xport_host_ref(&owner), 0)) continue;
-            first = position[0]; second = r_u16(data + 0x2C); delta_second[0] = (uint16)(first - second);
-            first = position[1]; second = r_u16(data + 0x2E); delta_second[1] = (uint16)(first - second);
-            first = position[2]; second = r_u16(data + 0x30); delta_second[2] = (uint16)(first - second);
+            if (!actor_handle_expired(record->owner, 0) && resolve_actor_handle(record->owner, 0) == owner) continue;
+            first = position[0]; second = record->position[0]; delta_second[0] = (uint16)(first - second);
+            first = position[1]; second = record->position[1]; delta_second[1] = (uint16)(first - second);
+            first = position[2]; second = record->position[2]; delta_second[2] = (uint16)(first - second);
             value = vector_magnitude_native(xport_host_ref(delta_second));
             if ((sint32)(value & 0xFFFF) < (sint32)(sint16)limit) sub_8005C97C(owner, field, 1);
         }
@@ -1028,7 +1027,7 @@ uint32 level_sub_80045A78(uint32 owner, uint32 yaw, uint32 pitch, uint32 roll, u
 uint32 bullet_create_point_refs_native(uint32 owner, uint32 yaw, uint32 pitch, XportMemoryRef point, uint32 offset, uint32 first, uint32 second, uint32 flags, uint32 spread, uint32 damage, uint32 resource, uint32 mode, uint32 extra, uint32 final)
 {
     uint32 object, state, random, speed, object_flags, mask, midpoint, dx, dy, dz;
-    random = sub_8001552C();
+    random = random_next();
     speed = (random % 70u + 600u) << 16;
     object = projectile_create_point_refs_native(owner, resource, 0xFFFFFFFFu, speed,
         yaw, pitch, point, 0x20u, flags, 0xFu, 0u, offset, first, second, damage, mode, extra, final);
@@ -1036,19 +1035,19 @@ uint32 bullet_create_point_refs_native(uint32 owner, uint32 yaw, uint32 pitch, X
     state = r_u32(object + 0x388u);
     w_u32(object + 0x37Cu, 0x80043AD4u);
     w_u16(state + 0x38u, 0u);
-    if ((r_u32(owner + 0xCu) & 1u) && (r_u32(0x800386A4u) & 0x20u))
+    if ((r_u32(owner + 0xCu) & 1u) && (player_progress.active_cheats & 0x20u))
         w_u16(state + 0x38u, 0xA40u);
     level_sub_8004572C(object, 0xE6u, 0xB4u, 0x46u, 0x28u, 0x14u, 10u);
     object_flags = r_u32(object + 0x10u);
     w_u32(object + 0x10u, object_flags | 0x90004u);
     if (spread) {
-        random = sub_8001552C();
+        random = random_next();
         mask = (2u << (spread & 31u)) - 1u;
         midpoint = 1u << (spread & 31u);
         dx = (random & mask) - midpoint;
-        random = sub_8001552C();
+        random = random_next();
         dy = (random & mask) - midpoint;
-        random = sub_8001552C();
+        random = random_next();
         dz = (random & mask) - midpoint;
         w_u32(object + 0x228u, r_u32(object + 0x228u) + (dx << 9));
         w_u32(object + 0x22Cu, r_u32(object + 0x22Cu) + (dy << 9));
@@ -1353,16 +1352,17 @@ uint32 sub_800563F0(uint32 trigger, uint32 definition)
     return owner;
 }
 
-uint32 sub_800540C8(uint32 texture)
+uint32 level_has_compartment(uint32 texture)
 {
     uint32 index;
     FUNCTION_MARKER(0x800540C8, "LEVEL.BIN");
-    for (index = 0; index < 4; ++index)
-        if (r_u32(0x80098970 + (index << 2)) == texture) return 1;
+    for (index = 0; index < 4; ++index) {
+        if (compartments.loaded[index] == texture) return 1;
+    }
     return 0;
 }
 
-uint32 sub_80054238(uint32 texture)
+uint32 level_compartment_not_requested(uint32 texture)
 {
     uint32 current, index;
     FUNCTION_MARKER(0x80054238, "LEVEL.BIN");
@@ -1372,42 +1372,46 @@ uint32 sub_80054238(uint32 texture)
     return 1;
 }
 
-void sub_80054100(void)
+void level_find_missing_compartments(void)
 {
     uint32 index, count = 0, resource, texture;
     FUNCTION_MARKER(0x80054100, "LEVEL.BIN");
-    for (index = 4; index; --index) w_u32(0x80099074 + ((index - 1) << 2), 0xFFFFFFFF);
+    for (index = 4; index; --index) {
+        compartments.missing[index - 1] = 0xFFFFFFFFu;
+    }
     resource = r_u32(0x80099070);
     if (!resource) return;
     for (index = 0; index < 4; ++index)
     {
         if (index) resource = r_u32(0x80099070);
         texture = (uint32)r_s16(resource + 0x30 + (index << 1));
-        if (!sub_800540C8(texture))
+        if (!level_has_compartment(texture))
         {
             resource = r_u32(0x80099070);
             texture = (uint32)r_s16(resource + 0x30 + (index << 1));
-            w_u32(0x80099074 + (count << 2), texture); ++count;
+            compartments.missing[count] = texture; ++count;
         }
     }
-    w_u32(0x80098964, count);
+    compartments.missing_count = count;
 }
 
-void sub_80054298(void)
+void level_find_replaceable_compartments(void)
 {
     uint32 index, texture, count;
     FUNCTION_MARKER(0x80054298, "LEVEL.BIN");
-    w_u32(0x80098968, 0);
-    for (index = 4; index; --index) w_u32(0x80099084 + ((index - 1) << 2), 0xFFFFFFFF);
+    compartments.replaceable_count = 0;
+    for (index = 4; index; --index) {
+        compartments.replaceable[index - 1] = 0xFFFFFFFFu;
+    }
     if (!r_u32(0x80099070)) return;
     for (index = 0; index < 4; ++index)
     {
-        texture = r_u32(0x80098970 + (index << 2));
-        if (texture != 0xFFFFFFFF && sub_80054238(texture))
+        texture = compartments.loaded[index];
+        if (texture != 0xFFFFFFFF && level_compartment_not_requested(texture))
         {
-            count = r_u32(0x80098968);
-            w_u32(0x80099084 + (count << 2), index);
-            w_u32(0x80098968, count + 1);
+            count = compartments.replaceable_count;
+            compartments.replaceable[count] = index;
+            compartments.replaceable_count = count + 1;
         }
     }
 }
@@ -1498,24 +1502,19 @@ static void level_asset_inherit(uint32 material, uint32 parent)
     }
 }
 
-static void level_asset_progress(sint16 width)
-{
-    PSX_RECT rectangle = {142, 207, width, 6};
-    uint32 red, green, blue;
-    red = r_u8(0x80039D27); green = r_u8(0x80039D28); blue = r_u8(0x80039D29);
-    ClearImage(&rectangle, red, green, blue);
-    DrawSync(0);
-}
+
 
 uint32 level_sub_80087308(uint32 mission, uint32 level)
 {
+    uint8 *taf;
+    uint32 taf_bytes, banks_offset;
     char filename[128];
     const char *prefix_view;
     uint32 selected;
     static const uint32 relocation_fields[9] = {
         0x544, 0x54C, 0x554, 0x55C, 0x564, 0x56C, 0x574, 0x57C, 0x584
     };
-    uint32 file, asset, base, node, end, field, value, index;
+    uint32 asset, base, node, end, field, value, index;
     uint32 material, parent, parent_index, selected_count = 0, scene, scene_data, object;
     uint32 prefix, color[3], axis, parent_identity, material_identity;
     sint32 fog, mode;
@@ -1526,36 +1525,37 @@ uint32 level_sub_80087308(uint32 mission, uint32 level)
     if (!r_u8(prefix)) {
         mode = r_s32(0x8009A618);
         length = snprintf(filename, sizeof(filename),
-            (const char *)psx_addr(0x8003D3BC, 33),
+            "data\\msn%ld\\lvl%ld\\%ld_%ld%d.taf",
             (long)(sint32)mission, (long)(sint32)level, (long)(sint32)mission,
             (long)(sint32)level, mode);
     } else {
         prefix_view = level_resource_prefix_native(0, prefix);
         length = snprintf(filename, sizeof(filename),
-            (const char *)psx_addr(0x8003D3E0, 15),
+            "%s\\%ld_%ld.taf",
             prefix_view, (long)(sint32)mission, (long)(sint32)level);
     }
     if (length < 0 || length >= 128) abort();
-    file = resource_load_path_native(0, filename, length + 1);
-    if (file) {
-        value = level_sub_800869E0(file);
-        level_sub_80086A94(value, 0);
-        sub_80036E44(file);
+    require_active_level(1);
+    taf = read_asset_bytes(filename, &taf_bytes);
+    if (taf) {
+        banks_offset = level_upload_taf_images(taf, taf_bytes);
+        level_upload_taf_banks(taf + banks_offset, taf_bytes - banks_offset, 0);
+        free(taf);
     }
-    level_asset_progress(90);
+    level_loading_bar(90);
     if (!r_u8(prefix)) {
         length = snprintf(filename, sizeof(filename),
-            (const char *)psx_addr(0x8003D3F0, 31),
+            "data\\msn%ld\\lvl%ld\\%ld_%ld.bsd",
             (long)(sint32)mission, (long)(sint32)level, (long)(sint32)mission, (long)(sint32)level);
     } else {
         prefix_view = level_resource_prefix_native(0, prefix);
         length = snprintf(filename, sizeof(filename),
-            (const char *)psx_addr(0x8003D410, 15),
+            "%s\\%ld_%ld.bsd",
             prefix_view, (long)(sint32)mission, (long)(sint32)level);
     }
     if (length < 0 || length >= 128) abort();
     asset = bsd_load_path_native(0, filename, length + 1, &selected);
-    level_asset_progress(120);
+    level_loading_bar(120);
     w_u32(0x8009CC64, asset);
     level_sub_80087078();
     base = r_u32(0x8009CC64);
@@ -1586,7 +1586,7 @@ uint32 level_sub_80087308(uint32 mission, uint32 level)
         /* odd fields always refresh, even fields refresh after a store */
         if (index < 8 && ((index & 1) || value)) base = r_u32(0x8009CC64);
     }
-    level_asset_progress(150);
+    level_loading_bar(150);
     level_sub_80086C9C(r_u32(0x8009CC64));
     level_sub_80086D18(r_u32(0x8009CC64));
     level_sub_80086D8C(r_u32(0x8009CC64));
@@ -1622,9 +1622,9 @@ uint32 level_sub_80087308(uint32 mission, uint32 level)
             }
         }
     }
-    level_asset_progress(180);
+    level_loading_bar(180);
     w_u32(0x8009E874, selected_count);
-    scene = sub_80053E68();
+    scene = level_create_compartments();
     base = r_u32(0x8009CC64);
     scene_data = r_u32(scene + 904);
     value = r_u32(base + 1436);
@@ -1688,7 +1688,7 @@ uint32 level_sub_80087308(uint32 mission, uint32 level)
     level_sub_80087294();
     level_sub_8006B834(r_u32(0x8009D648));
     sub_80061130();
-    level_asset_progress(210);
+    level_loading_bar(210);
     level_sub_800412E0();
     w_u32(0x8009EC50, 1);
     return 0;
@@ -1728,7 +1728,7 @@ void level_sub_80086B20(uint32 mode)
         printf_no_arguments_guest(0x8003D318, 13);
         sub_80036AF8();
         printf_integer_guest(0x8003D2AC, 22, r_u32(0x80039D88) << 4);
-        sub_8006463C(mode & 255);
+        level_show_return_screen(mode & 255);
         printf_no_arguments_guest(0x8003D328, 24);
         sub_800427CC();
     }
@@ -1769,46 +1769,39 @@ uint32 level_sub_8004A300(XportMemoryRef header, uint32 count_out)
     return bsd_choose_variant_refs_native(header, xport_guest_ref(count_out));
 }
 
-sint32 level_sub_800418E4(uint32 vab, uint32 bank)
+sint32 level_upload_sample_bank(const uint8 *vab, uint32 bytes, uint32 slot)
 {
-    uint32 slot_index, field, header_bytes, total_bytes, sample_bytes, loaded;
-    uint32 transfer_address, sample_data, destination, index, output, count, result, allocation;
     FUNCTION_MARKER(0x800418E4u, "LEVEL.BIN");
-    slot_index = (uint32)(sint32)(sint16)bank;
-    header_bytes = (uint32)r_u16(vab + 0x12u) * 0x200u + 0xA20u;
-    field = 0x800910E8u + (slot_index << 2);
-    total_bytes = r_u32(vab + 12u);
-    loaded = r_u32(field + 0x40u);
-    sample_bytes = total_bytes - header_bytes;
-    if (!loaded) {
-        if ((bank & 0xFFFFu) >= 8u) return -1;
-        if (r_u32(vab) != 0x56414270u) return -1;
-        transfer_address = r_u32(0x800A0130u);
+    uint16 programs;
+    uint32 header_bytes, total_bytes, sample_bytes, magic;
+    slot = (uint16)slot;
+    if (slot >= 8 || bytes < 24) return -1;
+    LEVEL_SAMPLE_BANK *bank = &level_audio.banks[slot];
+    if (!bank->loaded) {
+        memcpy(&programs, vab + 0x12, sizeof(programs));
+        memcpy(&total_bytes, vab + 12, sizeof(total_bytes));
+        memcpy(&magic, vab, sizeof(magic));
+        header_bytes = programs * 0x200u + 0xA20u;
+        if (magic != 0x56414270u || total_bytes < header_bytes || total_bytes > bytes)
+            return -1;
+        sample_bytes = total_bytes - header_bytes;
+        uint32 transfer_address = level_audio.next_spu_address;
         if ((sint32)(transfer_address + sample_bytes) > 0x7FFFF) {
             sub_80089B04(5u, 0x10u);
             return -1;
         }
-        sample_data = vab + header_bytes;
         SpuSetTransferStartAddr(transfer_address);
-        draft_missing_call(0x8001575Cu, sample_data, sample_bytes);
+        sound_transfer_bank_body(vab + header_bytes, sample_bytes);
         SpuIsTransferCompleted(1);
-        destination = 0x8009263Cu + (slot_index << 9);
-        w_u32(field + 0x20u, destination);
-        draft_missing_call(0x800154ECu, destination, sample_data - 0x200u, 0x200u);
-        allocation = r_u32(0x800A0130u);
-        w_u32(field, allocation);
-        output = 0x8009163Cu + (slot_index << 1);
-        for (index = 0u; index < 256u; ++index) {
-            count = r_u16(vab + 0x12u);
-            result = level_sub_8004270C(index, count, vab);
-            w_u16(output, result);
-            output += 0x10u;
+        memcpy(bank->sample_units, vab + header_bytes - 0x200u, sizeof(bank->sample_units));
+        bank->spu_address = level_audio.next_spu_address;
+        for (uint32 index = 0; index < 256; ++index) {
+            bank->pitch[index] = (sint16)level_sample_pitch(index, programs, vab);
         }
-        allocation = r_u32(0x800A0130u);
-        w_u32(0x800910E8u + (slot_index << 2) + 0x40u, 1u);
-        w_u32(0x800A0130u, allocation + sample_bytes);
+        bank->loaded = 1;
+        level_audio.next_spu_address += sample_bytes;
     }
-    return r_s16(0x800910E8u + (slot_index << 1) + 0x60u);
+    return bank->result;
 }
 
 static void level_asset_fixup_word(uint32 field, uint32 base, uint32 limit)

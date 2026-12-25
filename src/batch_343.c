@@ -55,16 +55,16 @@ uint32 sub_8005D32C(uint32 object, uint32 contact)
         } else {
             damage = r_u32(contact + 0xF8);
         }
-        sub_8004AC58(object, damage, contact);
+        level_apply_damage(object, damage, contact);
         level_sub_800664A0(object, 0, 1);
         flags = r_u32(object + 0xC);
         if ((flags & 0x20000000) && !(flags & 0x100000)) {
             w_u32(object + 0xC, flags | 0x100000);
             shape = r_u32(object + 0x1C);
             record = r_u32(shape + 4);
-            counter = r_u32(0x80039D10);
+            counter = mission_stats.objects_destroyed;
             effect = r_u32(record + 0x68);
-            w_u32(0x80039D10, counter + 1);
+            mission_stats.objects_destroyed = counter + 1;
             if (effect)
                 sub_800838AC(object, 0xFFFFFFFF);
         }
@@ -95,6 +95,6 @@ uint32 sub_8005D32C(uint32 object, uint32 contact)
         }
     }
     if (sample != -1)
-        level_sub_80041CE8(0, sample, object, 0x20000, 0, 0x10000, 0x4000, 0, 0, 1, 0);
+        level_play_voice(0, sample, object, 0x20000, 0, 0x10000, 0x4000, 0, 0, 1, 0);
     return 1;
 }

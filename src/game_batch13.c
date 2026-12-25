@@ -189,7 +189,7 @@ static uint32 firing_timer(uint32 table, uint32 range_offset, uint32 byte_offset
     range = r_u32(table + range_offset); base = r_u8(table + byte_offset);
     if (range)
     {
-        random = sub_8001552C(); range = r_u32(table + range_offset);
+        random = random_next(); range = r_u32(table + range_offset);
         base += (uint32)((sint32)(random * range) >> 15);
     }
     return base;
@@ -203,7 +203,7 @@ static uint32 firing_angle(uint32 angle, uint32 spread, uint32 narrow)
         delta = range >> 1;
         if (range)
         {
-            random = sub_8001552C(); delta = (-range >> 1) + (random * range >> 15);
+            random = random_next(); delta = (-range >> 1) + (random * range >> 15);
         }
     }
     else
@@ -211,7 +211,7 @@ static uint32 firing_angle(uint32 angle, uint32 spread, uint32 narrow)
         delta = -range;
         if (range)
         {
-            random = sub_8001552C(); delta = (random * (range * 2) >> 15) - range;
+            random = random_next(); delta = (random * (range * 2) >> 15) - range;
         }
     }
     return angle + ((uint32)delta << 16);
@@ -249,7 +249,7 @@ static void firing_sound(uint32 owner, uint32 table, uint32 force_special)
         pointer = r_u32(owner + 0x100); pointer = r_u32(pointer + 8); bank = r_u16(pointer + 200);
     }
     flags = force_special ? 3 : (r_u32(table + 4) == 0x1773 ? 3 : 0);
-    level2p_sub_800420C4((sint16)bank, choice, owner, 0x10000, 0, 0x10000, 0x1800, 0, 0, flags, 0);
+    multiplayer_play_voice((sint16)bank, choice, owner, 0x10000, 0, 0x10000, 0x1800, 0, 0, flags, 0);
 }
 
 void sub_80051F80(uint32 owner, uint32 target, uint32 kind, uint32 model)
@@ -358,9 +358,9 @@ void sub_80051F80(uint32 owner, uint32 target, uint32 kind, uint32 model)
             pointer = r_u32(0x8009943C); pointer = r_u32(pointer + 0x388); first = r_u32(pointer);
             if (first & 2)
             {
-                value = sub_8001552C(); value = (uint32)((sint32)(value * 40) >> 15) - 20;
+                value = random_next(); value = (uint32)((sint32)(value * 40) >> 15) - 20;
                 first = r_u32(projectile + 0x228); w_u32(projectile + 0x228, first + (value << 16));
-                value = sub_8001552C(); value = (uint32)((sint32)(value * 180) >> 15) - 90;
+                value = random_next(); value = (uint32)((sint32)(value * 180) >> 15) - 90;
                 first = r_u32(projectile + 0x22C); w_u32(projectile + 0x22C, first + (value << 16));
             }
             else
@@ -411,64 +411,49 @@ void sub_80053688(void)
     sub_80053548();
 }
 
-void sub_80053748(uint32 index)
+void multiplayer_clear_compartment(uint32 index)
 {
-    uint32 slot;
     FUNCTION_MARKER(0x80053748, "LEVEL2P.BIN");
-    slot = 0x80094C50 + (index << 2);
-    if (r_u32(slot) != 0xFFFFFFFF) level2p_sub_8008AE58(index);
-    w_u32(slot, 0xFFFFFFFF);
+    if (compartments.loaded[index] != 0xFFFFFFFF) level2p_sub_8008AE58(index);
+    compartments.loaded[index] = 0xFFFFFFFFu;
 }
 
-void level2p_sub_8004A0BC(void)
+void multiplayer_clear_file_cache(void)
 {
-    uint32 current, previous = 0, value;
     FUNCTION_MARKER(0x8004A0BC, "LEVEL2P.BIN");
-    current = r_u32(0x8008FDF0);
-    if (!current) return;
-    if (r_u32(current))
-    {
-        do
-        {
-            do { previous = current; current = r_u32(current); value = r_u32(current); } while (value);
-            sub_80036E44(current);
-            if (previous) w_u32(previous, 0);
-            current = r_u32(0x8008FDF0); value = r_u32(current); previous = current;
-        } while (value);
-    }
-    current = r_u32(0x8008FDF0); sub_80036E44(current); w_u32(0x8008FDF0, 0);
+    clear_file_cache();
 }
 
-void sub_80053798(uint32 owner)
+void multiplayer_release_compartments(uint32 owner)
 {
     uint32 index = 0, count;
     FUNCTION_MARKER(0x80053798, "LEVEL2P.BIN");
-    count = r_u32(0x80094C64);
+    count = compartments.slot_count;
     if ((sint32)count > 0)
     {
         do
         {
-            sub_80053748(index); count = r_u32(0x80094C64); ++index;
+            multiplayer_clear_compartment(index); count = compartments.slot_count; ++index;
         } while ((sint32)index < (sint32)count);
     }
-    level2p_sub_8004A0BC(); sub_800653D8(owner);
+    multiplayer_clear_file_cache(); sub_800653D8(owner);
 }
 
 void sub_800536A8(uint32 owner, uint32 view)
 {
     uint32 index = 0, count, table, buffer;
     FUNCTION_MARKER(0x800536A8, "LEVEL2P.BIN");
-    sub_8008BA7C(owner); count = r_u32(0x80094C64);
+    sub_8008BA7C(owner); count = compartments.slot_count;
     if ((sint32)count > 0)
     {
         do
         {
-            if (index != r_u32(0x800A94C8))
+            if (index != compartments.reading)
             {
                 table = r_u32(view + 0x2218); buffer = r_u32(view + 0x221C);
                 level2p_sub_8008A440(0x8009506C + index * 0xB0, table, buffer, index);
             }
-            count = r_u32(0x80094C64); ++index;
+            count = compartments.slot_count; ++index;
         } while ((sint32)index < (sint32)count);
     }
     w_u32(0x800A94A8, 0); level2p_sub_8008A62C();
@@ -871,13 +856,14 @@ uint32 sub_800126A8(uint32 packet, uint32 end, uint32 region, uint32 ordering_ta
     }
 }
 
-uint32 sub_800538C0(void)
+uint32 multiplayer_create_compartments(void)
 {
     char *filename;
     uint32 owner, flags, resource, value, next_id = 1, selected = 0;
-    uint32 scanned = 0, found, identifier, count, size, row = 0, destination = 0x8009532C;
+    FILE_ENTRY *found;
+    uint32 scanned = 0, identifier, count, size, row = 0, destination = 0x8009532C;
     FUNCTION_MARKER(0x800538C0, "LEVEL2P.BIN");
-    w_u32(0x80094C40, 0);
+    compartments.largest_file = 0;
     owner = level2p_sub_80066934(0, 0x1C, 0xFFFFFFFF, 0, 0, 0, 0, 0);
     if (!owner) return 0;
     w_u32(owner + 8, 3); w_u32(owner + 0x10, 0x203);
@@ -891,15 +877,16 @@ uint32 sub_800538C0(void)
     w_u32(owner + 0x284, 1); w_u32(owner + 0xC, flags | 0x08020000);
     value = r_u32(resource + 0x98); value = sub_80036BF0(value << 1);
     resource = r_u32(0x80098FB0); w_u32(0x80094C60, value);
-    value = r_u32(resource + 0x80); w_u32(0x8009533C, value);
-    value = r_u32(resource + 0x84); w_u32(0x80094C64, value);
-    while ((sint32)scanned < (sint32)r_u32(0x8009533C))
+    value = r_u32(resource + 0x80); compartments.file_count = value;
+    value = r_u32(resource + 0x84); if (value > 4u) draft_fail_fast("Invalid compartment count", value);
+    compartments.slot_count = value;
+    while ((sint32)scanned < (sint32)compartments.file_count)
     {
         do
         {
             identifier = next_id++; resource = r_u32(0x80098FB0);
             filename = tsp_filename_native(resource, (sint32)identifier);
-            found = file_list_add_name_native(0x8008FDF0, filename, (uint32)strlen(filename) + 1);
+            found = file_list_add_name_native(filename, (uint32)strlen(filename) + 1);
             free(filename);
         } while (!found);
         resource = r_u32(0x80098FB0); value = r_u32(resource + 0x88);
@@ -908,46 +895,48 @@ uint32 sub_800538C0(void)
             count = r_u32(resource + 0x84);
             if ((sint32)selected < (sint32)count)
             {
-                w_u32(0x80095340 + (selected << 2), next_id - 1); ++selected;
+                compartments.initial[selected] = next_id - 1; ++selected;
             }
         }
-        size = r_u32(found + 8); value = r_u32(0x80094C40);
-        if (value < size) w_u32(0x80094C40, size);
+        size = found->size; value = compartments.largest_file;
+        if (value < size) compartments.largest_file = size;
         ++scanned;
     }
-    count = r_u32(0x80094C64);
+    count = compartments.slot_count;
     if ((sint32)count > 0)
     {
         do
         {
-            value = r_u32(0x80094C40); ++row;
+            value = compartments.largest_file; ++row;
             value = sub_80036BF0(value + 0x7FF);
             w_u32(destination, value);
-            count = r_u32(0x80094C64); destination += 4;
+            count = compartments.slot_count; destination += 4;
         } while ((sint32)row < (sint32)count);
     }
     return owner;
 }
 
-void sub_80053B04(void)
+void multiplayer_reset_compartment_request(void)
 {
     FUNCTION_MARKER(0x80053B04, "LEVEL2P.BIN");
-    w_u32(0x80095350, 0); w_u32(0x80094C44, 0); w_u32(0x80094C48, 0);
+    w_u32(0x80095350, 0); compartments.missing_count = 0; compartments.replaceable_count = 0;
 }
 
 void level2p_sub_80053DD0(uint32 value)
 {
     FUNCTION_MARKER(0x80053DD0, "LEVEL2P.BIN");
-    w_u32(0x80095350, value); sub_80053DF4();
+    w_u32(0x80095350, value); multiplayer_update_compartments();
 }
 
-void sub_80053FD8(void)
+void multiplayer_reset_face_animations(void)
 {
     uint32 index;
     FUNCTION_MARKER(0x80053FD8, "LEVEL2P.BIN");
-    for (index = 0; index < 4; ++index) sub_80053FAC(index);
+    for (index = 0; index < 4; ++index) {
+        multiplayer_clear_face_animations(index);
+    }
     index = 98;
-    do { w_u8(0x80095D98 + index, 0xFF); --index; } while ((sint32)index >= 0);
+    do { compartments.frames[index] = 0xFFu; --index; } while ((sint32)index >= 0);
 }
 
 uint32 sub_80054510(uint32 owner, uint32 point, uint32 angle_output)
@@ -1455,18 +1444,18 @@ uint32 sub_80055E5C(uint32 owner, uint32 command, uint32 flags)
             value = r_u32(owner + 0x100); value = r_u32(value + 8);
             bank = value ? r_u16(value + 0xC8) : 0;
         }
-        voice = (sint32)level2p_sub_800420C4((uint32)(sint32)(sint16)bank, sound, owner, volume, parameter, pitch, range, 0, special, 0, 0);
+        voice = (sint32)multiplayer_play_voice((uint32)(sint32)(sint16)bank, sound, owner, volume, parameter, pitch, range, 0, special, 0, 0);
         w_u32(owner + 0xFC, voice);
         return command + 0x18;
     }
-    voice = (sint32)level2p_sub_800420C4(0, sound, owner, volume, parameter, pitch, range, 0, special, 0, 0);
+    voice = (sint32)multiplayer_play_voice(0, sound, owner, volume, parameter, pitch, range, 0, special, 0, 0);
     if (voice < 0) return command + 0x18;
     mode = r_u8(command + 1); quarter = (uint32)((sint32)volume >> 2);
     if (mode & 2) {
         left = 0;
-        if (quarter) { value = sub_8001552C(); left = (value * quarter) >> 15; }
+        if (quarter) { value = random_next(); left = (value * quarter) >> 15; }
         right = 0;
-        if (quarter) { value = sub_8001552C(); right = (value * quarter) >> 15; }
+        if (quarter) { value = random_next(); right = (value * quarter) >> 15; }
     } else { left = quarter; right = quarter; }
     gain = r_u8(0x8008FCDE);
     if (!gain) { left = 0; right = 0; }
@@ -1815,7 +1804,7 @@ uint32 sub_80056FD8(uint32 owner, uint32 command, uint32 flags)
 {
     uint32 random, value, invalid = 0, field, low, high;
     FUNCTION_MARKER(0x80056FD8, "LEVEL2P.BIN");
-    random = sub_8001552C(); random = (uint32)((sint32)random % 100);
+    random = random_next(); random = (uint32)((sint32)random % 100);
     value = r_u8(command + 1); value = sub_8005A984(4, flags, value, owner);
     if ((sint32)value < (sint32)random)
     {
@@ -1826,7 +1815,7 @@ uint32 sub_80056FD8(uint32 owner, uint32 command, uint32 flags)
     {
         value = (uint32)(sint32)r_s16(command + 4); low = sub_8005A984(2, flags, value, owner);
         value = (uint32)(sint32)r_s16(command + 6); high = sub_8005A984(3, flags, value, owner);
-        value = r_u8(command); field = sub_8005A984(1, flags, value, owner); random = sub_8001552C();
+        value = r_u8(command); field = sub_8005A984(1, flags, value, owner); random = random_next();
         value = low + command_signed_remainder(random, high - low + 1, 0x80056FD8);
     }
     sub_8005A1B8(owner, field, value); return command + 8;
@@ -1836,13 +1825,13 @@ uint32 sub_800572D8(uint32 owner, uint32 command, uint32 flags)
 {
     uint32 value, divisor, random, low, high, field;
     FUNCTION_MARKER(0x800572D8, "LEVEL2P.BIN");
-    value = r_u8(command + 1); value = sub_8005A984(4, flags, value, owner); divisor = value * 480; random = sub_8001552C();
+    value = r_u8(command + 1); value = sub_8005A984(4, flags, value, owner); divisor = value * 480; random = random_next();
     if (!divisor) draft_fail_fast("Original unsigned division by zero BREAK", 0x800572D8);
     if (random % divisor < 16)
     {
         value = r_u32(command + 4); low = sub_8005A984(2, flags, value, owner);
         value = r_u32(command + 8); high = sub_8005A984(3, flags, value, owner);
-        value = r_u8(command); field = sub_8005A984(1, flags, value, owner); random = sub_8001552C();
+        value = r_u8(command); field = sub_8005A984(1, flags, value, owner); random = random_next();
         value = low + command_signed_remainder(random, high - low + 1, 0x800572D8);
     }
     else { value = r_u8(command); field = sub_8005A984(1, flags, value, owner); value = 0xFFFFFFFF; }
@@ -2013,7 +2002,7 @@ uint32 level2p_sub_8008AA78(uint32 state, uint32 index)
     value = r_u32(data + 0x20); w_u32(state + 0x90, data + value);
     value = r_u32(data + 0x28); relocated = data + data_offset; w_u32(state + 0x18, data + value);
     resource = r_u32(data + 0x38); count = r_u32(data + 0x34);
-    sub_80054030(data + resource, count, index);
+    multiplayer_load_face_animations(data, resource, count, index);
     value = r_u32(data + 0x3C); base = r_u32(state + 0x14); bsp = data + value;
     cursor = base; field = base + 0x18;
     /* TODO: Original relocation walk trusts offsets and has no independent count bound */
@@ -2045,58 +2034,68 @@ void level2p_sub_8008ADB4(uint32 filename, uint32 index)
     tsp_material_load_refs_native(1, xport_guest_ref(filename), 0, index);
 }
 
-void sub_80053FAC(uint32 index)
+void multiplayer_clear_face_animations(uint32 index)
 {
-    uint32 group = 0x80095378 + index * 0x288;
     FUNCTION_MARKER(0x80053FAC, "LEVEL2P.BIN");
-    w_u32(group + 0x284, 0); w_u32(group + 0x280, 0);
+    if (index >= 4u) draft_fail_fast("Invalid compartment index", index);
+    compartments.animations[index].count = 0;
 }
 
-void sub_80054030(uint32 resource, uint32 count, uint32 index)
+void multiplayer_load_face_animations(uint32 data, uint32 offset, uint32 count, uint32 index)
 {
-    uint32 row = 0, group, entry, value, identifier, slot;
+    uint32 row = 0, resource, identifier;
+    TSP_ANIMATIONS *group;
     FUNCTION_MARKER(0x80054030, "LEVEL2P.BIN");
-    if (!count) { sub_80053FAC(index); return; }
+    if (!count) { multiplayer_clear_face_animations(index); return; }
     if (index >= 4) level2p_sub_800885B8(5, 0x20);
-    group = 0x80095378 + index * 0x288;
-    w_u32(group + 0x280, count); w_u32(group + 0x284, 1);
+    if (count > 32u) draft_fail_fast("Invalid face animation count", count);
+    group = &compartments.animations[index];
+    group->count = count;
     do
     {
-        entry = group + row * 20; w_u32(entry, resource);
-        value = r_u16(resource + 0x16); w_u32(entry + 8, resource + value);
-        value = r_u16(resource + 0x14); w_u32(entry + 16, 1); w_u32(entry + 4, resource + value);
+        TSP_ANIMATION *entry = &group->entries[row];
+        resource = data + offset;
+        entry->frames_offset = offset + r_u16(resource + 0x16);
+        entry->indices_offset = offset + r_u16(resource + 0x14);
+        entry->step = 1;
+        entry->mode = r_u32(resource + 8);
+        entry->frame_count = r_u16(resource + 0x10);
+        entry->face_count = r_u16(resource + 0x12);
         identifier = r_u32(resource + 12);
+        entry->id = identifier;
+        entry->frame = 0;
         if (identifier < 99)
         {
-            slot = 0x80095D98 + identifier; value = r_u8(slot);
-            if (value == 0xFF) { w_u8(slot, 0); w_u32(entry + 12, 0); }
+            if (compartments.frames[identifier] == 0xFF)
+                compartments.frames[identifier] = 0;
             else
             {
-                value = r_u8(slot); w_u32(entry + 12, value); sub_80053EF0(entry, index);
+                entry->frame = compartments.frames[identifier];
+                multiplayer_apply_face_frame(entry, index);
             }
         }
-        else w_u32(entry + 12, 0);
-        value = r_u32(resource); ++row; resource += value;
+        ++row;
+        offset += r_u32(resource);
     } while (row < count);
 }
 
-void sub_80053808(void)
+void multiplayer_load_initial_compartments(void)
 {
     char *filename;
     uint32 resource, count, index = 0, identifier;
-    uint32 source = 0x80095340, destination = 0x80094C50;
     FUNCTION_MARKER(0x80053808, "LEVEL2P.BIN");
     resource = r_u32(0x80098FB0); count = r_u32(resource + 0x84);
-    w_u32(0x80094C64, count);
+    if (count > 4u) draft_fail_fast("Invalid compartment count", count);
+    compartments.slot_count = count;
     if ((sint32)count <= 0) return;
     do
     {
-        resource = r_u32(0x80098FB0); identifier = r_u32(source);
+        resource = r_u32(0x80098FB0); identifier = compartments.initial[index];
         filename = tsp_filename_native(resource, (sint32)identifier);
         tsp_material_load_refs_native(1, xport_host_ref(filename), (uint32)strlen(filename) + 1, index);
         free(filename);
-        identifier = r_u32(source); source += 4; ++index;
-        w_u32(destination, identifier);
-        count = r_u32(0x80094C64); destination += 4;
+        compartments.loaded[index] = compartments.initial[index];
+        ++index;
+        count = compartments.slot_count;
     } while ((sint32)index < (sint32)count);
 }

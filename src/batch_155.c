@@ -1,6 +1,6 @@
 #include "batch.h"
 
-void sub_80063188(uint8 volume, uint8 crossmix)
+void shell_mix_cd_audio(uint8 volume, uint8 crossmix)
 {
     CdlATV attr;
     FUNCTION_MARKER(0x80063188, "SHELL.BIN");

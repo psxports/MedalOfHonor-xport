@@ -38,7 +38,7 @@ uint32 sub_8004C1B4(uint32 owner, sint32 index, uint32 target, sint32 target_ind
         forward = direction_predicate_native(owner, xport_host_ref(first_point), xport_host_ref(second_point));
         if (forward) w_u32(owner + 0x38, r_u32(owner + 0x38) | 0x40);
         else w_u32(owner + 0x38, r_u32(owner + 0x38) | 0x20);
-        sub_8004AC58(owner, damage, target);
+        level_apply_damage(owner, damage, target);
         return 1;
     }
     if (r_u32(second + 8) == 8 || r_u32(first + 8) == 8) {
@@ -82,7 +82,7 @@ uint32 sub_8004C1B4(uint32 owner, sint32 index, uint32 target, sint32 target_ind
         kind = r_u32(second + 8);
         if (kind == 9 || kind == 5 || kind == 6) w_u32(owner + 0x38, r_u32(owner + 0x38) | 0x100);
     }
-    if (damage) sub_8004AC58(owner, damage, target);
+    if (damage) level_apply_damage(owner, damage, target);
     return 1;
 }
 

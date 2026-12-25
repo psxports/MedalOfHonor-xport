@@ -155,7 +155,7 @@ frame_check:
     flags = r_u32(0x80098B8C);
     if (!(flags & 0xF7)) {
         value = level2p_sub_8005DB48();
-        if (value) level2p_sub_80041744();
+        if (value) multiplayer_update_voices();
         else {
             level2p_sub_8005CCF4(); flags = r_u32(0x80098B8C);
             if (flags & 0xF5) sub_800614FC();
@@ -184,18 +184,19 @@ uint32 level2p_sub_8005F280(void)
     uint32 width, height, index;
     uint8 red, green, blue;
     FUNCTION_MARKER(0x8005F280, "LEVEL2P.BIN");
-    if (r_u32(0x800386A4) & 8) w_u32(0x800A94A0, 1);
+    if (player_progress.active_cheats & 8) w_u32(0x800A94A0, 1);
     draft_missing_call(0x80015B28, 0x8003C428, 20);
     draft_missing_call(0x8001D1D8);
     draft_missing_call(0x8001CA78);
-    for (index = 0; index < 4; ++index)
+    for (index = 0; index < 4; ++index) {
         draft_missing_call(0x8001AB2C, 0xF2000000 | index);
+    }
     level2p_sub_8004B01C();
     level2p_sub_8005CBB8();
     level2p_sub_80049E24();
-    red = r_u8(0x80039D27);
-    green = r_u8(0x80039D28);
-    blue = r_u8(0x80039D29);
+    red = loading_colors.to_level[0];
+    green = loading_colors.to_level[1];
+    blue = loading_colors.to_level[2];
     rectangle.x = 142;
     rectangle.y = 207;
     rectangle.w = 60;
@@ -207,7 +208,7 @@ uint32 level2p_sub_8005F280(void)
         width = r_u32(0x800968D0);
         height = r_u32(0x800968D4);
         sub_80051120(0x8009696C, width, height, 400);
-        w_u32(0x80096968, (r_u32(0x800386A4) & 2) != 0);
+        w_u32(0x80096968, (player_progress.active_cheats & 2) != 0);
         level2p_sub_8005F088();
     }
     draft_missing_call(0x8001CB08, 0);
@@ -347,7 +348,7 @@ paused:
         if (!value) value = r_u32(0x800968F0);
         if (value) {
             value = r_u32(0x80096904); w_u32(0x800968F0, 1);
-            if (!value) { owner = r_u32(0x8009943C); level2p_sub_800420C4(0, 0x13, owner, 0x20000, 0, 0x8000, 0, 0, 0, 0, 0); w_u32(0x80096904, 1); }
+            if (!value) { owner = r_u32(0x8009943C); multiplayer_play_voice(0, 0x13, owner, 0x20000, 0, 0x8000, 0, 0, 0, 0, 0); w_u32(0x80096904, 1); }
             port = r_u32(0x800968F8); value = r_u32(0x8008FE5C + port * 4); if (value & 0x40) return 0;
             choice = r_u32(0x800968F4); w_u32(0x80096904, 0);
             if (!choice) {
@@ -359,7 +360,7 @@ paused:
         }
         value = pause_navigation_native();
         if (value) {
-            owner = r_u32(0x8009943C); level2p_sub_800420C4(0, 0x21, owner, 0x10000, 0, 0x10000, 0, 0, 0, 0, 0);
+            owner = r_u32(0x8009943C); multiplayer_play_voice(0, 0x21, owner, 0x10000, 0, 0x10000, 0, 0, 0, 0, 0);
             choice = r_u32(0x800968F4); panel = r_u32(0x80096884); w_u32(0x800968F4, choice ^ 1); sub_8004F900(panel);
             panel = r_u32(0x80096888); sub_8004F900(panel); sub_8005AF7C(1); pause_confirmation_native(); return 0;
         }
@@ -370,14 +371,14 @@ paused:
     }
     value = pause_navigation_native();
     if (value) {
-        owner = r_u32(0x8009943C); level2p_sub_800420C4(0, 0x21, owner, 0x10000, 0, 0x10000, 0, 0, 0, 0, 0);
+        owner = r_u32(0x8009943C); multiplayer_play_voice(0, 0x21, owner, 0x10000, 0, 0x10000, 0, 0, 0, 0, 0);
         choice = r_u32(0x800968FC); panel = r_u32(0x80096888); w_u32(0x800968FC, choice ^ 1); sub_8004F900(panel);
         panel = r_u32(0x80096884); sub_8004F900(panel); sub_8005AF7C(1); value = r_u32(0x80099054); pause_normal_native(value);
     } else {
         value = pause_input_native(0x40); if (!value) value = r_u32(0x800968F0);
         if (value) {
             value = r_u32(0x80096904); w_u32(0x800968F0, 1);
-            if (!value) { owner = r_u32(0x8009943C); level2p_sub_800420C4(0, 0x13, owner, 0x20000, 0, 0x8000, 0, 0, 0, 0, 0); w_u32(0x80096904, 1); }
+            if (!value) { owner = r_u32(0x8009943C); multiplayer_play_voice(0, 0x13, owner, 0x20000, 0, 0x8000, 0, 0, 0, 0, 0); w_u32(0x80096904, 1); }
             port = r_u32(0x800968F8); value = r_u32(0x8008FE5C + port * 4);
             if (!(value & 0x40)) {
                 choice = r_u32(0x800968FC); w_u32(0x80096904, 0); w_u32(0x800968F0, 0); if (choice) goto resume;
@@ -430,8 +431,8 @@ uint32 sub_8008175C(uint32 owner)
     uint32 state, flags, model = 0x4EFA45A0, value, target, first_player, id, created, created_state, count, index, a, b;
     sint32 first, second;
     FUNCTION_MARKER(0x8008175C, "LEVEL2P.BIN");
-    flags = r_u32(0x800386A4); state = r_u32(owner + 0x388);
-    if (flags & 1) { value = sub_8001552C(); model = models[value & 31]; }
+    flags = player_progress.active_cheats; state = r_u32(owner + 0x388);
+    if (flags & 1) { value = random_next(); model = models[value & 31]; }
     geometry[0x60 / 4] = model;
     half = r_s16(owner + 0x20E); memcpy(bytes + 0x10, &half, sizeof(half));
     half = r_s16(owner + 0x212); memcpy(bytes + 0x12, &half, sizeof(half));
@@ -440,7 +441,7 @@ uint32 sub_8008175C(uint32 owner)
     first_player = r_u32(0x8009943C);
     if (target ? target == first_player : owner == first_player) first_player = r_u32(0x80099440);
     w_u32(0x80099444, first_player);
-    flags = r_u32(0x800386A4); id = 0xFFFFFFFF;
+    flags = player_progress.active_cheats; id = 0xFFFFFFFF;
     if (flags & 1) {
         target = r_u32(0x80099444); first_player = r_u32(0x8009943C);
         id = target == first_player ? 0x7FC2236C : 0xE6CB72D6;
@@ -555,9 +556,9 @@ void level2p_sub_80076118(uint32 owner, uint32 state, uint32 port)
     }
     value = r_u8(0x8008FE58 + port); w_u8(state + 0x727, value);
     if (port) {
-        layout = r_u32(0x800386D8); inverted = r_u32(0x800386BC); option = r_u32(0x800386C8); view = r_u32(0x800386CC);
+        layout = game_settings.controls[1].layout; inverted = game_settings.controls[1].invert_y; option = game_settings.controls[1].auto_center; view = game_settings.controls[1].zoom;
     } else {
-        layout = r_u32(0x800386D4); inverted = r_u32(0x800386A8); option = r_u32(0x800386B4); view = r_u32(0x800386B8);
+        layout = game_settings.controls[0].layout; inverted = game_settings.controls[0].invert_y; option = game_settings.controls[0].auto_center; view = game_settings.controls[0].zoom;
     }
     if (view) {
         w_u16(state + 0x688, 0xD0); w_u16(state + 0x68A, 0x2B); flags = r_u32(state); flags |= 0x400000;
@@ -605,15 +606,7 @@ void resource_swl_swr(uint32 address, uint32 value)
     }
 }
 
-static void level_progress_native(sint16 width)
-{
-    PSX_RECT rectangle;
-    uint8 red, green, blue;
-    red = r_u8(0x80039D27); green = r_u8(0x80039D28); blue = r_u8(0x80039D29);
-    rectangle.x = 142; rectangle.y = 207; rectangle.w = width; rectangle.h = 6;
-    ClearImage(&rectangle, red, green, blue);
-    DrawSync(0);
-}
+
 
 /* original sha256: b39c4424e1b8f4ee3fb68b56735f8937437593de9b20fd8429004daf3f03dd75 */
 uint32 level2p_sub_8008695C(uint32 mission, uint32 level)
@@ -622,18 +615,20 @@ uint32 level2p_sub_8008695C(uint32 mission, uint32 level)
     static const uint32 banks[3] = {4, 5, 1};
     static const char *const bsd_formats[3] = {"%s%s_p1.BSD", "%s%s_p2.BSD", "%s%s.BSD"};
     static const uint32 inherited_words[12] = {8, 0x18, 0x20, 0x24, 0x28, 0x2C, 0x30, 0x34, 0x38, 0x84, 0x9C, 0xC4};
+    uint8 *taf;
+    uint32 taf_bytes, banks_offset;
     char filename[128];
     const char *prefix;
     int length;
     sint32 mode, fog;
     uint32 selected;
-    uint32 value, first, second, index, table, path, file, data, base, scene;
+    uint32 value, first, second, index, table, path, base, scene;
     uint32 record, end, count, additional, total, model, parent, parent_index, id, field, source, destination, inner;
     uint32 registered = 0, owner, state, red, green, blue, enabled;
     FUNCTION_MARKER(0x8008695C, "LEVEL2P.BIN");
-    value = r_u32(0x80039C78); w_u32(0x800B60E8, value);
-    value = r_u32(0x80039C7C); w_u32(0x800B60EC, value);
-    value = r_u32(0x80039C70); w_u32(0x800B60F0, value); level2p_sub_80085F80(0);
+    value = shell_session.uniform[0]; w_u32(0x800B60E8, value);
+    value = shell_session.uniform[1]; w_u32(0x800B60EC, value);
+    value = multiplayer_settings.weapons; w_u32(0x800B60F0, value); level2p_sub_80085F80(0);
     /* native transport: TODO bind actual string extents and path/count borrows */
     value = r_u8(0x8008FCC0);
     if (!value) {
@@ -645,9 +640,14 @@ uint32 level2p_sub_8008695C(uint32 mission, uint32 level)
         length = snprintf(filename, sizeof(filename), "%s\\%ld_%ld.taf", prefix, (long)(sint32)mission, (long)(sint32)level);
     }
     if (length < 0 || length >= sizeof(filename)) abort();
-    file = resource_load_path_native(1, filename, length + 1);
-    if (file) { data = level2p_sub_80085E40(file); level2p_sub_80085EF4(data, 0); sub_80036E44(file); }
-    level_progress_native(90);
+    require_active_level(2);
+    taf = read_asset_bytes(filename, &taf_bytes);
+    if (taf) {
+        banks_offset = multiplayer_upload_taf_images(taf, taf_bytes);
+        multiplayer_upload_taf_banks(taf + banks_offset, taf_bytes - banks_offset, 0);
+        free(taf);
+    }
+    level_loading_bar(90);
     for (index = 0; index < 3; ++index) {
         value = r_u32(0x800B60E8 + index * 4); table = index == 2 ? 0x8009B77C : 0x8009B694;
         path = r_u32(table + value * 4);
@@ -655,8 +655,11 @@ uint32 level2p_sub_8008695C(uint32 mission, uint32 level)
         length = snprintf(filename, sizeof(filename), taf_formats[index],
             index == 2 ? "DATA\\TwoPlayr\\Weapons\\" : "DATA\\TwoPlayr\\Players\\", prefix);
         if (length < 0 || length >= sizeof(filename)) abort();
-        file = resource_load_path_native(1, filename, length + 1); data = level2p_sub_80085E40(file);
-        level2p_sub_80085EF4(data, banks[index]); sub_80036E44(file);
+        taf = read_asset_bytes(filename, &taf_bytes);
+        if (!taf) abort();
+        banks_offset = multiplayer_upload_taf_images(taf, taf_bytes);
+        multiplayer_upload_taf_banks(taf + banks_offset, taf_bytes - banks_offset, banks[index]);
+        free(taf);
     }
     value = r_u8(0x8008FCC0);
     if (!value) {
@@ -668,7 +671,7 @@ uint32 level2p_sub_8008695C(uint32 mission, uint32 level)
     }
     if (length < 0 || length >= sizeof(filename)) abort();
     base = bsd_load_path_native(1, filename, length + 1, &selected);
-    level_progress_native(120); w_u32(0x80098FB0, base); level2p_sub_800864D8();
+    level_loading_bar(120); w_u32(0x80098FB0, base); level2p_sub_800864D8();
     scene = r_u32(0x80098FB0); enabled = r_u32(scene + 0xA0);
     if (enabled) { w_u16(scene + 0xB0, 0); w_u16(scene + 0xB2, 0); w_u16(scene + 0xB4, 0); w_u16(scene + 0xB6, 0); }
     w_u32(0x8009B798, 0);
@@ -701,7 +704,7 @@ uint32 level2p_sub_8008695C(uint32 mission, uint32 level)
         field = 0x544 + index * 8; value = r_u32(scene + field); if (value) w_u32(scene + field, base + value);
         if (index < 8 && ((index & 1) || value)) scene = r_u32(0x80098FB0);
     }
-    level_progress_native(0x96);
+    level_loading_bar(0x96);
     scene = r_u32(0x80098FB0); level2p_sub_800860FC(scene);
     scene = r_u32(0x80098FB0); level2p_sub_80086178(scene);
     scene = r_u32(0x80098FB0); level2p_sub_800861EC(scene);
@@ -806,7 +809,7 @@ uint32 level2p_sub_8008695C(uint32 mission, uint32 level)
         }
         index += 1;
     }
-    level_progress_native(0xB4); w_u32(0x8009A664, registered); owner = sub_800538C0();
+    level_loading_bar(0xB4); w_u32(0x8009A664, registered); owner = multiplayer_create_compartments();
     scene = r_u32(0x80098FB0); state = r_u32(owner + 0x388); value = r_u32(scene + 0x59C); w_u32(0x80099430, owner);
     if (value) w_u32(scene + 0x59C, base + value);
     scene = r_u32(0x80098FB0); value = r_u32(scene + 0x53C);
@@ -841,7 +844,7 @@ uint32 level2p_sub_8008695C(uint32 mission, uint32 level)
     }
     SetFogNear(fog, 400); sub_80061250(); level2p_sub_800866F4();
     owner = r_u32(0x80099430); level2p_sub_80066BA8(owner); level2p_sub_8005C7F0();
-    level_progress_native(0xD2); level2p_sub_800416A8(); w_u32(0x8009B690, 1);
+    level_loading_bar(0xD2); level2p_sub_800416A8(); w_u32(0x8009B690, 1);
     return 0;
 }
 
@@ -1087,63 +1090,27 @@ void bsd_append_path_native(uint32 image, const char *path, uint32 path_bytes)
     level2p_append_bsd_file_native(file);
 }
 
-uint32 level2p_sub_80085E40(uint32 data)
+uint32 multiplayer_upload_taf_images(const uint8 *data, uint32 bytes)
 {
-    uint32 readable_bytes = tim_resource_extent_native(data);
-    const uint8 *resource;
-    uint32 cursor = data, available = readable_bytes;
-    uint32 mode, block_bytes;
-    GpuTimImage image;
+    uint32 end;
     FUNCTION_MARKER(0x80085E40, "LEVEL2P.BIN");
-    if ((data & 3) || readable_bytes < 4 || readable_bytes > 0xFFFFFFFF - data)
-        abort();
-    resource = psx_addr(data, readable_bytes);
-    if (!resource)
-        abort();
-    for (;;)
-    {
-        if (!available)
-            break;
-        if ((cursor & 3) || available < 4)
-            abort();
-        if (r_u32(cursor) != 0x10)
-            break;
-        if (available < 8 || !gpu_read_tim_body(resource + (cursor - data) + 4, available - 4, &image))
-            abort();
-        tim_upload_payload_native(resource, readable_bytes, &image.pixels, image.pixel_data);
-        cursor += 8;
-        available -= 8;
-        mode = image.mode;
-        if (mode & 8)
-        {
-            tim_upload_payload_native(resource, readable_bytes, &image.clut, image.clut_data);
-            block_bytes = r_u32(cursor);
-            if (block_bytes > available)
-                abort();
-            cursor += block_bytes;
-            available -= block_bytes;
-        }
-        if ((cursor & 3) || available < 4)
-            abort();
-        block_bytes = r_u32(cursor);
-        if (block_bytes > available)
-            abort();
-        cursor += block_bytes;
-        available -= block_bytes;
-    }
+    upload_tim_sequence(data, bytes, &end);
     DrawSync(0);
-    return cursor;
+    return end;
 }
 
-void level2p_sub_80085EF4(uint32 data, uint32 bank)
+void multiplayer_upload_taf_banks(const uint8 *table, uint32 bytes, uint32 first_slot)
 {
-    uint32 count, index, record, offset, id;
+    uint32 count;
     FUNCTION_MARKER(0x80085EF4, "LEVEL2P.BIN");
-    count = r_u32(data); record = data;
-    /* TODO: Original resource count, offset table and signed bank identifiers are unchecked */
-    for (index = 0; index < count; ++index) {
-        offset = r_u32(record + 4); record += 4; id = (uint32)(sint32)(sint16)(index + bank);
-        level2p_sub_80041CC0(data + offset, id);
+    if (bytes < 4) abort();
+    memcpy(&count, table, sizeof(count));
+    if (first_slot > 8 || count > 8 - first_slot || count > (bytes - 4) / 4) abort();
+    for (uint32 index = 0; index < count; ++index) {
+        uint32 offset;
+        memcpy(&offset, table + 4 + index * 4, sizeof(offset));
+        if (offset > bytes || bytes - offset < 24) abort();
+        multiplayer_upload_sample_bank(table + offset, bytes - offset, first_slot + index);
     }
 }
 
@@ -1357,111 +1324,63 @@ uint32 sub_800706F4(uint32 player, uint32 axis, uint32 gated)
     return sub_800705BC(player, record, source, gated);
 }
 
-uint32 level2p_sub_80085AD0(uint32 data)
+uint32 multiplayer_upload_return_images(const uint8 *resource, uint32 readable_bytes)
 {
-    uint32 readable_bytes = tim_resource_extent_native(data);
-    const uint8 *resource;
-    uint32 cursor = data, available = readable_bytes, count = 0;
-    uint32 mode, block_bytes;
-    GpuTimImage image;
     FUNCTION_MARKER(0x80085AD0, "LEVEL2P.BIN");
-    if ((data & 3) || readable_bytes < 4 || readable_bytes > 0xFFFFFFFF - data)
-        abort();
-    resource = psx_addr(data, readable_bytes);
-    if (!resource)
-        abort();
-    for (;;)
-    {
-        if (!available)
-            break;
-        if ((cursor & 3) || available < 4)
-            abort();
-        if (r_u32(cursor) != 0x10)
-            break;
-        if (available < 8 || !gpu_read_tim_body(resource + (cursor - data) + 4, available - 4, &image))
-            abort();
-        tim_upload_payload_native(resource, readable_bytes, &image.pixels, image.pixel_data);
-        cursor += 8;
-        available -= 8;
-        mode = image.mode;
-        ++count;
-        if (mode & 8)
-        {
-            tim_upload_payload_native(resource, readable_bytes, &image.clut, image.clut_data);
-            block_bytes = r_u32(cursor);
-            if (block_bytes > available)
-                abort();
-            cursor += block_bytes;
-            available -= block_bytes;
-        }
-        if ((cursor & 3) || available < 4)
-            abort();
-        block_bytes = r_u32(cursor);
-        if (block_bytes > available)
-            abort();
-        cursor += block_bytes;
-        available -= block_bytes;
-    }
-    return count;
+    return upload_tim_sequence(resource, readable_bytes, NULL);
 }
 
-uint32 level2p_sub_80085B88(uint32 filename)
+uint32 multiplayer_load_return_image(const char *filename)
 {
-    uint32 data, result;
+    uint32 bytes;
     FUNCTION_MARKER(0x80085B88, "LEVEL2P.BIN");
-    data = sub_800363FC(filename, NULL, 0);
+    uint8 *data = read_asset_bytes(filename, &bytes);
     if (!data) {
-        /* TODO: bind the permitted missing printf adapter */
-        printf_no_arguments_guest(0x8003D560, 25);
+        fputs("Unable to load texture!\n", stdout);
         return 0xFFFFFFFF;
     }
-    result = level2p_sub_80085AD0(data);
-    DrawSync(0); sub_80036E44(data);
+    uint32 result = multiplayer_upload_return_images(data, bytes);
+    DrawSync(0);
+    free(data);
     return result;
 }
 
-void sub_8005F548(uint32 mode)
+void multiplayer_show_return_screen(uint32 mode)
 {
-    PSX_RECT area, rectangle;
-    uint32 first, second, result = 0, red, green, blue;
+    PSX_RECT area = {0, 0, 512, 240}, rectangle;
+    uint32 result = 0, red, green, blue;
     FUNCTION_MARKER(0x8005F548, "LEVEL2P.BIN");
-    first = r_u32(0x8003C458);
-    second = r_u32(0x8003C45C);
-    area.x = (sint16)first;
-    area.y = (sint16)(first >> 16);
-    area.w = (sint16)second;
-    area.h = (sint16)(second >> 16);
     DrawSync(0);
     level2p_sub_80089E0C(512, 240, 5, 1, 0, 0);
     mode &= 0xFF;
     if (mode == 2) {
-        result = level2p_sub_80085B88(0x8003C490);
-        w_u8(0x80039D24, 0x4F);
-        w_u8(0x80039D25, 0x4C);
-        w_u8(0x80039D26, 0x5E);
+        result = multiplayer_load_return_image("\\return.tim");
+        loading_colors.to_shell[0] = 0x4F;
+        loading_colors.to_shell[1] = 0x4C;
+        loading_colors.to_shell[2] = 0x5E;
     } else if (mode == 4) {
         if (!r_u32(0x80094904)) {
-            result = level2p_sub_80085B88(0x8003C480);
-            w_u8(0x80039D24, 0xA3);
-            w_u8(0x80039D25, 0x3F);
-            w_u8(0x80039D26, 0x30);
+            result = multiplayer_load_return_image("\\failure.tim");
+            loading_colors.to_shell[0] = 0xA3;
+            loading_colors.to_shell[1] = 0x3F;
+            loading_colors.to_shell[2] = 0x30;
         } else if (r_u32(0x8008FCD4) == 9 && r_u32(0x8008FCD8) == 4) {
-            result = level2p_sub_80085B88(0x8003C460);
-            w_u8(0x80039D24, 0x9B);
-            w_u8(0x80039D25, 0x60);
-            w_u8(0x80039D26, 0x27);
+            result = multiplayer_load_return_image("\\victory.tim");
+            loading_colors.to_shell[0] = 0x9B;
+            loading_colors.to_shell[1] = 0x60;
+            loading_colors.to_shell[2] = 0x27;
         } else {
-            result = level2p_sub_80085B88(0x8003C470);
-            w_u8(0x80039D24, 0xC5);
-            w_u8(0x80039D25, 0x58);
-            w_u8(0x80039D26, 10);
+            result = multiplayer_load_return_image("\\success.tim");
+            loading_colors.to_shell[0] = 0xC5;
+            loading_colors.to_shell[1] = 0x58;
+            loading_colors.to_shell[2] = 10;
         }
     }
     if ((sint32)result <= 0)
         return;
-    red = r_u8(0x80039D24);
-    green = r_u8(0x80039D25);
-    blue = r_u8(0x80039D26);
+    red = loading_colors.to_shell[0];
+    green = loading_colors.to_shell[1];
+    blue = loading_colors.to_shell[2];
     rectangle.x = 142;
     rectangle.y = 207;
     rectangle.w = 30;
@@ -1644,12 +1563,12 @@ void sub_8005D790(uint32 mode)
     FUNCTION_MARKER(0x8005D790, "LEVEL2P.BIN");
     w_u8(0x8008FCDC, mode); mode &= 0xFF;
     switch (mode) {
-    case 1: w_u32(0x80039C58, 3); sub_8005D788(); break;
-    case 2: w_u32(0x80039C58, 1); break;
-    case 3: w_u32(0x80039C58, 2); break;
-    case 4: w_u32(0x80039C58, 0); sub_8005D788(); break;
+    case 1: shell_session.flow = 3; sub_8005D788(); break;
+    case 2: shell_session.flow = 1; break;
+    case 3: shell_session.flow = 2; break;
+    case 4: shell_session.flow = 0; sub_8005D788(); break;
     }
-    level2p_sub_800895F8(); level2p_sub_80085F80(mode); sub_8005CC20();
+    multiplayer_stop_music(); level2p_sub_80085F80(mode); sub_8005CC20();
 }
 
 void sub_8005D850(void)
@@ -1671,7 +1590,7 @@ void level2p_sub_8005D904(void)
     uint32 index, value;
     FUNCTION_MARKER(0x8005D904, "LEVEL2P.BIN");
     /* original table index is unchecked */
-    index = r_u32(0x80039C6C) * 4;
+    index = multiplayer_settings.game_type * 4;
     value = r_u32(0x80096928 + index); w_u32(0x800968C8, value);
     value = r_u32(0x80096948 + index); w_u32(0x800968C4, value);
 }
@@ -1703,7 +1622,7 @@ void level2p_sub_80085F80(uint32 mode)
         printf_no_arguments_guest(0x8003D5CC, 25); level2p_sub_800890E4();
         printf_no_arguments_guest(0x8003D5E8, 13); sub_80036AF8();
         value = r_u32(0x80039D88); printf_integer_guest(0x8003D57C, 22, (sint32)(value << 4));
-        sub_8005F548(mode & 0xFF);
+        multiplayer_show_return_screen(mode & 0xFF);
         printf_no_arguments_guest(0x8003D5F8, 24); level2p_sub_80042BC4();
     }
     w_u32(0x8009B690, 0);
@@ -1734,7 +1653,7 @@ void level2p_sub_80087B60(uint32 positions, uint32 count)
     uint32 random, color = 0x8009DFAC, output = 0x8009E7CC, step, index, bias, square, angle, root, product;
     sint32 y, cosine, sine;
     FUNCTION_MARKER(0x80087B60, "LEVEL2P.BIN");
-    random = sub_8001552C();
+    random = random_next();
     step = (random >> 12) & 7;
     count &= 0xFFFF;
     for (index = 0; index < count; ++index, output += 4, positions += 8) {
@@ -1743,12 +1662,12 @@ void level2p_sub_80087B60(uint32 positions, uint32 count)
         w_u8(output + 1, r_u8(color + 1));
         step = (step + 1) & 7;
         w_u8(output + 2, r_u8(color + 2));
-        random = sub_8001552C();
+        random = random_next();
         bias = r_u8(r_u32(0x80098FB0) + 0x58F);
         y = (sint16)(0 - ((bias << 8) + ((random * 0x5FFF) >> 15)));
         square = (0x6FFF - y) * (y + 0x6FFF);
         w_u16(positions + 2, y);
-        random = sub_8001552C();
+        random = random_next();
         angle = (random >> 3) & 0xFFFF;
         root = SquareRoot0PSX(square, 0x8003440C);
         cosine = rcos(angle);
@@ -1785,14 +1704,14 @@ void level2p_sub_80087CE0(void)
     level2p_sub_80087B60(0x8009DFD4, 255);
 }
 
-void level2p_sub_800894E8(uint32 channel)
+void multiplayer_start_music_voice(uint32 channel)
 {
     uint32 index, address, setting;
     sint16 volume;
     FUNCTION_MARKER(0x800894E8, "LEVEL2P.BIN");
-    index = r_u8(0x8009F490);
-    address = r_u32(0x8009F474 + index * 4);
-    setting = r_u32(0x8003864C);
+    index = level_audio.block;
+    address = level_audio.blocks[index];
+    setting = game_settings.music_volume;
     SpuSetVoiceStartAddr((sint32)channel, address);
     switch (setting) {
     case 1: volume = 0x800; break;
@@ -1811,51 +1730,44 @@ void level2p_sub_800894E8(uint32 channel)
 
 uint32 level2p_music_start_refs_native(XportMemoryRef filename, uint32 filename_bytes)
 {
-    uint32 buffer, file, size, cursor;
+    uint32 size;
     sub_8001DD80(0);
     SpuSetTransferMode(1);
-    buffer = r_u32(0x8009F484);
-    w_u8(0x8009F490, 0);
-    if (!buffer) w_u32(0x8009F484, 0x8009F49C);
+    level_audio.block = 0;
     for (;;) {
-        buffer = r_u32(0x8009F484);
-        if (file_stream_begin_refs_native(1, filename, filename_bytes, 1, 0xA000, buffer)) break;
-        printf_no_arguments_guest(0x8003D870, 87);
+        if (file_stream_begin_refs_native(1, filename, filename_bytes, 1, 0xA000, level_audio.samples, NULL)) break;
+        fputs("\nWARNING:Audio Stream failed to read from CD. Retrying might screw it up. Retrying...\n", stdout);
         sub_8001D180();
-        level2p_sub_80049DF8();
+        multiplayer_initialize_files();
     }
-    file = r_u32(0x8008FE14);
-    buffer = r_u32(0x8009F484);
-    size = r_u32(file + 4);
-    w_u32(0x8009F488, buffer);
-    w_u32(0x8009F48C, size);
-    w_u32(0x8009F46C, size);
-    level2p_sub_8004A484();
-    spu_transfer_callback_image_guest(0, "LEVEL2P.BIN");
-    SpuSetTransferStartAddr(r_u32(0x8009F474));
-    sub_8001575C(r_u32(0x8009F488), 0x5000);
-    cursor = r_u32(0x8009F488);
-    size = r_u32(0x8009F46C);
-    w_u32(0x8009F488, cursor + 0x5000);
-    w_u32(0x8009F46C, size - 0x5000);
+    size = level_files.streams[1].size;
+    level_audio.cursor = 0;
+    level_audio.track_bytes = size;
+    level_audio.remaining = size;
+    multiplayer_wait_for_read();
+    require_active_level(2);
+    sound_set_transfer_callback(NULL);
+    SpuSetTransferStartAddr(level_audio.blocks[0]);
+    sound_upload_samples(level_audio.samples + level_audio.cursor, 0x5000);
+    size = level_audio.remaining;
+    level_audio.cursor += 0x5000;
+    level_audio.remaining = size - 0x5000;
     SpuIsTransferCompleted(1);
-    SpuSetTransferStartAddr(r_u32(0x8009F474 + 4));
-    cursor = r_u32(0x8009F488);
-    w_u8(cursor + 0x4FF1, 3);
-    sub_8001575C(r_u32(0x8009F488), 0x5000);
-    size = r_u32(0x8009F46C);
-    buffer = r_u32(0x8009F484);
-    w_u32(0x8009F488, buffer);
-    w_u32(0x8009F46C, size - 0x5000);
+    SpuSetTransferStartAddr(level_audio.blocks[1]);
+    level_audio.samples[level_audio.cursor + 0x4FF1] = 3;
+    sound_upload_samples(level_audio.samples + level_audio.cursor, 0x5000);
+    size = level_audio.remaining;
+    level_audio.cursor = 0;
+    level_audio.remaining = size - 0x5000;
     SpuIsTransferCompleted(1);
-    level2p_sub_8004A23C(1, 0xA000);
+    multiplayer_refill_music(1, 0xA000);
     SpuSetTransferMode(0);
-    spu_irq_callback_image_guest(0x80089268, "LEVEL2P.BIN");
-    spu_transfer_callback_image_guest(0x80089188, "LEVEL2P.BIN");
-    SpuSetVoiceLoopStartAddr(0, r_u32(0x8009F474));
-    sub_8001DF70(r_u32(0x8009F474 + 4) + 32);
+    sound_set_irq_callback(spu_level2p_irq_callback_native);
+    sound_set_transfer_callback(spu_level2p_transfer_callback_native);
+    SpuSetVoiceLoopStartAddr(0, level_audio.blocks[0]);
+    sub_8001DF70(level_audio.blocks[1] + 32);
     sub_8001DD80(1);
-    level2p_sub_800894E8(0);
+    multiplayer_start_music_voice(0);
     return 0;
 }
 
@@ -1926,25 +1838,27 @@ void level2p_sub_800890E4(void)
     w_u32(0x8009EBC8, 0);
 }
 
-void level2p_sub_800895F8(void)
+void multiplayer_stop_music(void)
 {
     FUNCTION_MARKER(0x800895F8, "LEVEL2P.BIN");
-    spu_transfer_callback_image_guest(0, "LEVEL2P.BIN");
-    spu_irq_callback_image_guest(0, "LEVEL2P.BIN");
-    ds_read_callback_image_guest(0, "LEVEL2P.BIN");
-    w_u8(0x8008FE30, 0);
-    w_u8(0x8008FE10, 0);
+    require_active_level(2);
+    sound_set_transfer_callback(NULL);
+    sound_set_irq_callback(NULL);
+    file_set_read_callback(FILE_MODULE_MULTIPLAYER, NULL);
+    level_files.streams[1].active = 0;
+    level_files.streams[0].active = 0;
     sub_8001DD80(0);
     SpuSetKey(0, 1);
-    level2p_sub_8004A484();
+    multiplayer_wait_for_read();
     sub_8001AD98();
     VSync(0);
     VSync(0);
-    spu_transfer_callback_image_guest(r_u32(0x8009F494), "LEVEL2P.BIN");
-    spu_irq_callback_image_guest(r_u32(0x8009F498), "LEVEL2P.BIN");
-    w_u32(0x8009F468, 0);
-    w_u32(0x800A94C8, 0xFFFFFFFF);
-    w_u32(0x8009F484, 0);
+    require_active_level(2);
+    sound_set_transfer_callback(NULL);
+    sound_set_irq_callback(NULL);
+    level_audio.transfer_pending = 0;
+    compartments.reading = 0xFFFFFFFF;
+    level_audio.cursor = 0;
 }
 
 void level2p_sub_8005D490(void)
@@ -1958,8 +1872,8 @@ void level2p_sub_8005D490(void)
     printf_no_arguments_guest(0x8003C2A0, 18);
     printf_no_arguments_guest(0x8003C2B4, 50);
     for (channel = 1; channel < 24; ++channel)
-        level2p_sub_80042714(channel);
-    w_u32(0x8008D2AC, 0);
+        multiplayer_stop_voice(channel);
+    level_audio.pending_keys = 0;
     w_u32(0x800A94B0, 250);
     w_u32(0x80099058, 0);
     w_u32(0x80099054, 0);
@@ -1978,12 +1892,12 @@ void level2p_sub_8005D490(void)
             level2p_sub_80066C64(owner);
         owner = next;
     }
-    level2p_sub_800895F8();
-    ds_read_callback_image_guest(0x80049D90, "LEVEL2P.BIN");
+    multiplayer_stop_music();
+    file_set_read_callback(FILE_MODULE_MULTIPLAYER, multiplayer_continue_stream);
     sub_800613D4();
     level2p_sub_800890E4();
     sub_80061250();
-    sub_80053FD8();
+    multiplayer_reset_face_animations();
     level2p_sub_8006FD40();
     level2p_sub_8006F53C();
     player = r_u32(0x8009943C);
@@ -1991,7 +1905,7 @@ void level2p_sub_8005D490(void)
     owner = r_u32(0x80099418);
     level2p_sub_80047EC8(owner);
     level2p_sub_8006F1DC();
-    sub_80053B04();
+    multiplayer_reset_compartment_request();
     player = r_u32(0x80099440);
     level2p_sub_8005D3B8(player, 0);
     owner = r_u32(0x8009941C);
@@ -2006,7 +1920,7 @@ void level2p_sub_8005D490(void)
     level2p_sub_80087CE0();
     level2p_sub_80087D9C();
     sub_8005D45C();
-    sub_80053808();
+    multiplayer_load_initial_compartments();
     active = r_u32(0x80099060);
     w_u32(0x8009905C, 1);
     if (active)
@@ -2015,10 +1929,10 @@ void level2p_sub_8005D490(void)
         return;
     }
     w_u32(0x80099060, 1);
-    spu_irq_callback_image_guest(0x80089268, "LEVEL2P.BIN");
+    sound_set_irq_callback(spu_level2p_irq_callback_native);
     index = (r_u32(0x8008FCD8) - 1) << 2;
     first = r_s32(0x8009688C + index);
-    flags = r_u32(0x80038658);
+    flags = game_settings.dialogue;
     second = r_s32(0x800968A8 + index);
     format = flags ? "\\data\\msn%d\\lvl%d\\m%d_%da.vb" : "\\data\\msn%d\\lvl%d\\m%d_%d.vb";
     length = snprintf(filename, sizeof(filename), format, first, second, first, second);
@@ -2118,7 +2032,7 @@ uint32 level2p_sub_8006F9B8(uint32 owner)
         }
     }
     if (!candidates) return level2p_sub_8006F890(owner);
-    value = sub_8001552C(); value *= safe; selected = (sint32)value >> 15; record = table;
+    value = random_next(); value *= safe; selected = (sint32)value >> 15; record = table;
     for (index = 0; (sint32)index < (sint32)count; ++index, record += 8) {
         flags = r_u32(record);
         if (flags & 3) continue;

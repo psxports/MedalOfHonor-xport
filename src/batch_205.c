@@ -3,7 +3,8 @@
 /* original LEVEL.BIN, full Ghidra baseline and 247 MIPS instructions reviewed */
 void level_sub_8007C71C(uint32 owner)
 {
-    uint32 display, ordering_table, packet, end, offset, state, pool;
+    uint32 saved_transform[8];
+    uint32 display, ordering_table, packet, end, state;
     uint32 first, second, third, x, y, z, projected, index, tag, head;
     static const sint32 coordinates[4][4] = {
         {0, -12, 0, -5}, {0, 12, 0, 5},
@@ -17,16 +18,13 @@ void level_sub_8007C71C(uint32 owner)
     end -= 16u;
     if (packet + 64u > end) return;
 
-    offset = r_u32(0x8009D320u);
     state = r_u32(owner + 0x388u);
-    pool = 0x8009D324u + offset;
     for (index = 0u; index < 8u; index += 2u) {
         first = xport_gte_read_control(index);
         second = xport_gte_read_control(index + 1u);
-        w_u32(pool + index * 4u, first);
-        w_u32(pool + index * 4u + 4u, second);
+        saved_transform[index] = first;
+        saved_transform[index + 1] = second;
     }
-    w_u32(0x8009D320u, offset + 32u);
 
     first = r_u32(0x8009C804u);
     second = r_u32(0x8009C808u);
@@ -53,18 +51,15 @@ void level_sub_8007C71C(uint32 owner)
     xport_gte_write_data(1u, z);
     xport_gte_execute(0x180001u);
     projected = xport_gte_read_data(14u);
-    offset = r_u32(0x8009D320u) - 32u;
     x = projected & 0xFFFFu;
     y = projected >> 16;
     first = r_u16(state + 0x190u);
     w_u16(state + 0x194u, (uint16)(x - first));
     second = r_u16(state + 0x192u);
-    pool = 0x8009D324u + offset;
-    w_u32(0x8009D320u, offset);
     w_u16(state + 0x196u, (uint16)(y - second));
     for (index = 0u; index < 8u; index += 2u) {
-        second = r_u32(pool + index * 4u + 4u);
-        first = r_u32(pool + index * 4u);
+        second = saved_transform[index + 1];
+        first = saved_transform[index];
         xport_gte_write_control(index, first);
         xport_gte_write_control(index + 1u, second);
     }

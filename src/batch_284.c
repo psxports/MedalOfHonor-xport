@@ -12,7 +12,7 @@ void simple_particle_position_refs_native(uint32 pool, XportMemoryRef position)
             continue;
         w_u32(slot, flags | 1);
         w_u32(slot + 4, 60);
-        random = sub_8001552C();
+        random = random_next();
         w_u32(slot + 8, (uint32)((sint32)(random << 12) >> 15));
         if (position.kind == XPORT_MEMORY_REF_GUEST) {
             x = r_u32(position.guest_address);
@@ -33,7 +33,7 @@ void simple_particle_position_refs_native(uint32 pool, XportMemoryRef position)
         w_u8(slot + 34, 60);
         w_u8(slot + 33, 60);
         w_u8(slot + 32, 60);
-        random = sub_8001552C();
+        random = random_next();
         w_u32(slot + 12, (uint32)((sint32)(random * 25) >> 15) + 8);
         return;
     }

@@ -1,97 +1,64 @@
 #include "batch.h"
 
 /* shell uniform selection callbacks, original mips and ghidra reviewed */
-static uint32 uniform_group(uint32 screen, uint32 name)
-{
-    uint32 group = r_u32(screen + 0x20);
-    uint32 offset, equal;
-    uint8 left, right;
-    while (group != 0) {
-        offset = 0;
-        equal = 1;
-        while (r_u8(group + offset) != 0) {
-            left = draft_missing_call(0x8001E2AC, (uint32)r_u8(group + offset));
-            right = draft_missing_call(0x8001E2AC, (uint32)r_u8(name + offset));
-            if (left != right) {
-                equal = 0;
-                break;
-            }
-            ++offset;
-        }
-        if (r_u8(name + offset) != 0) equal = 0;
-        if (equal != 0) return group;
-        group = r_u32(group + 0xB4);
-    }
-    return 0;
-}
+UNIFORM_CHOICE uniform_choices[2];
 
-static uint32 uniform_image(uint32 group, sint32 choice)
+void uniform_menu_apply_unlocks(SHELL_GROUP *group)
 {
-    uint32 item;
-    if (group == 0 || choice < 0) return 0;
-    if ((sint32)(r_u32(group + 0x80) - 1) < choice) return 0;
-    for (item = r_u32(group + 0x78); item != 0; item = r_u32(item + 0xD0)) {
-        if (r_u32(item + 0xD8) == (uint32)choice) return item;
-    }
-    return 0;
-}
-
-void sub_8005ACA4(uint32 group)
-{
-    uint32 item = r_u32(group + 0x78), index = 0, hidden;
+    SHELL_IMAGE *item = group->first_image;
+    uint32 index = 0, hidden;
     FUNCTION_MARKER(0x8005ACA4, "SHELL.BIN");
     while (item != 0) {
-        hidden = (r_u32(0x80038644) & (1u << (index & 31))) == 0;
-        w_u8(item + 0x3A, hidden);
-        w_u8(item + 0x39, hidden);
-        item = r_u32(item + 0xD0);
+        hidden = (player_progress.characters & (1u << (index & 31))) == 0;
+        item->disabled = hidden;
+        item->hidden = hidden;
+        item = item->next;
         ++index;
     }
-    item = r_u32(group + 0x74);
-    if (r_u8(item + 0x3A) == 1) {
-        for (item = r_u32(group + 0x7C); item != 0; item = r_u32(item + 0xCC)) {
-            if (r_u8(item + 0x3A) == 0) w_u32(group + 0x74, item);
+    item = group->image;
+    if (item->disabled == 1) {
+        for (item = group->last_image; item != 0; item = item->previous) {
+            if (item->disabled == 0) group->image = item;
         }
     }
 }
 
-void sub_8005A99C(uint32 screen)
+void uniform_menu_enter(SCREEN_STATE *screen)
 {
-    uint32 player, group, object, image;
+    SHELL_GROUP *group;
+    SHELL_IMAGE *object, *image;
+    uint32 player;
     sint32 choice;
     FUNCTION_MARKER(0x8005A99C, "SHELL.BIN");
-    shell_sub_8004E0BC(r_u32(screen + 0x50), 0x8003A82C);
+    shell_load_screen_resource(screen, "data\\scr2\\munif.rsc", 0);
     for (player = 0; player < 2; ++player) {
-        group = uniform_group(screen, player == 0 ? 0x8003A840 : 0x8003A854);
-        object = r_u32(group + 0x70);
-        w_u8(group + 0x58, 1);
-        w_u32(object + 0xBC, 10);
-        choice = r_s32(player == 0 ? 0x80039C78 : 0x80039C7C);
-        image = uniform_image(group, choice);
-        w_u32(group + 0x74, image);
-        sub_8005ACA4(group);
+        group = shell_find_group(screen, player == 0 ? "m_uniform_player1" : "m_uniform_player2");
+        object = group->single_image;
+        group->highlight = 1;
+        object->color.duration = 10;
+        choice = (sint32)shell_session.uniform[player != 0];
+        image = shell_find_image(group, choice);
+        group->image = image;
+        uniform_menu_apply_unlocks(group);
     }
-    w_u8(0x8007BBDC, 0);
-    w_u8(0x8007BBDD, 0);
-    w_u32(0x8007BBE0, 0);
-    w_u32(0x8007BBE4, 0);
+    uniform_choices[0] = (UNIFORM_CHOICE){0};
+    uniform_choices[1] = (UNIFORM_CHOICE){0};
 }
 
-void sub_8005AD4C(uint32 screen)
+void uniform_menu_leave(SCREEN_STATE *screen)
 {
     FUNCTION_MARKER(0x8005AD4C, "SHELL.BIN");
-    shell_sub_8004E16C(r_u32(screen + 0x50));
+    shell_release_screen_resources(screen);
 }
 
-void sub_8005AD70(uint32 screen)
+void uniform_menu_release(SCREEN_STATE *screen)
 {
     FUNCTION_MARKER(0x8005AD70, "SHELL.BIN");
-    sub_8005AD4C(screen);
-    shell_sub_80045328(r_u32(screen + 0x50));
+    uniform_menu_leave(screen);
 }
 
-void sub_8005BE70(uint32 screen)
+void uniform_menu_draw(SCREEN_STATE *screen)
 {
     FUNCTION_MARKER(0x8005BE70, "SHELL.BIN");
-    shell_sub_8004E1B8(r_u32(screen + 0x50), 0);
+    shell_draw_screen(screen, 0);
 }

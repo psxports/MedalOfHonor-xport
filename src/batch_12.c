@@ -23,8 +23,8 @@ uint32 sub_80043E38(uint32 owner, uint32 parameter2, uint32 target, uint32 index
     }
     if (r_u32(target + 8) == 0x1402)
     {
-        random = sub_8001552C();
-        level_sub_80041CE8(0, (uint32)((sint32)random >> 15) + 12,
+        random = random_next();
+        level_play_voice(0, (uint32)((sint32)random >> 15) + 12,
             owner, 0x20000, 0, 0x10000, 0x4CCD, 0, 0, 0, 0);
     }
     level_sub_8006B8F0(owner);

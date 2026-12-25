@@ -1,26 +1,25 @@
 #include "batch.h"
 #include "xport_trace.h"
 
-void sub_80053CF0(uint32 index)
+void level_clear_compartment(uint32 index)
 {
-    uint32 slot = 0x80098970 + (index << 2);
     FUNCTION_MARKER(0x80053CF0, "LEVEL.BIN");
-    if (r_u32(slot) != 0xFFFFFFFF) sub_8008C8F4(index);
-    w_u32(slot, 0xFFFFFFFF);
+    if (compartments.loaded[index] != 0xFFFFFFFF) sub_8008C8F4(index);
+    compartments.loaded[index] = 0xFFFFFFFFu;
 }
 
-void sub_80053D40(uint32 owner)
+void level_release_compartments(uint32 owner)
 {
     uint32 index = 0, count;
     FUNCTION_MARKER(0x80053D40, "LEVEL.BIN");
-    count = r_u32(0x80098984);
+    count = compartments.slot_count;
     if ((sint32)count > 0)
     {
         do
         {
-            sub_80053CF0(index); count = r_u32(0x80098984); ++index;
+            level_clear_compartment(index); count = compartments.slot_count; ++index;
         } while ((sint32)index < (sint32)count);
     }
-    sub_800496D4();
+    level_clear_file_cache();
     sub_8006A318(owner);
 }

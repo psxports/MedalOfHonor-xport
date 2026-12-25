@@ -16,12 +16,12 @@ void level_sub_80089174(uint32 buffer_index)
         w_u16(0x8009EC90, next_timer);
         if (timer < 15) {
             if (next_timer == 1)
-                level_sub_80041CE8(0, 11, player, 0x8000, 0, 0x8000, 0x199A, 0, 0, 0, 0);
+                level_play_voice(0, 11, player, 0x8000, 0, 0x8000, 0x199A, 0, 0, 0, 0);
             brightness = r_u8(0x800B7A90);
             w_u8(0x800B7A90, brightness > 16 ? brightness - 16 : 0);
         }
         brightness = r_u8(0x800B7A90);
-    } else if ((sub_8001552C() & 0xFF) < 2) {
+    } else if ((random_next() & 0xFF) < 2) {
         brightness = 255;
         w_u16(0x8009EC90, 20);
         w_u8(0x800B7A90, 255);

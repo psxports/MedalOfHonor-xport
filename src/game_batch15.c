@@ -179,9 +179,9 @@ void level2p_sub_80071C58(void)
 {
     uint32 count, excluded, index, output, record;
     FUNCTION_MARKER(0x80071C58, "LEVEL2P.BIN");
-    count = r_u32(0x80094C64); w_u32(0x800B60C0, 0);
+    count = compartments.slot_count; w_u32(0x800B60C0, 0);
     if ((sint32)count <= 0) return;
-    excluded = r_u32(0x800A94C8); record = 0x8008D0B8;
+    excluded = compartments.reading; record = 0x8008D0B8;
     for (index = 0; (sint32)index < (sint32)count; ++index, record += 0x28) {
         if (index != excluded) {
             output = r_u32(0x800B60C0);
@@ -906,11 +906,11 @@ uint32 level2p_sub_800717E4(uint32 player, uint32 layout, uint32 inverted, uint3
     uint32 common_inverted = 0, third_inverted = inverted;
     FUNCTION_MARKER(0x800717E4, "LEVEL2P.BIN");
     if (mode == 2) {
-        third_inverted = sub_8001552C() & 1; common_inverted = sub_8001552C() & 1;
-        first = sub_8001552C() & 3;
-        do { second = sub_8001552C() & 3; } while (second == first);
-        do { third = sub_8001552C() & 3; } while (third == first || third == second);
-        do { fourth = sub_8001552C() & 3; } while (fourth == first || fourth == second || fourth == third);
+        third_inverted = random_next() & 1; common_inverted = random_next() & 1;
+        first = random_next() & 3;
+        do { second = random_next() & 3; } while (second == first);
+        do { third = random_next() & 3; } while (third == first || third == second);
+        do { fourth = random_next() & 3; } while (fourth == first || fourth == second || fourth == third);
         if (first == 1 || first == 3) { first_positive = 0x1000; first_negative = 0x4000; }
         else { first_positive = 0x8000; first_negative = 0x2000; }
         third_positive = first_positive; third_negative = first_negative;
@@ -1231,13 +1231,13 @@ void level2p_sub_8007A898(uint32 owner)
         weapon = r_u8(0x8009AB8C + index); flags = r_u16(0x8008F94A + weapon * 0x44);
         if (!(flags & 1)) unavailable = 1;
     }
-    sub_8005A1B8(owner, 0x10, unavailable); level2p_sub_800425EC(owner, 10);
+    sub_8005A1B8(owner, 0x10, unavailable); multiplayer_fade_object_voices(owner, 10);
     weapon = r_u8(state + 0x55); row = 0x8008F920 + weapon * 0x44;
     flags = r_u16(row + 0x2A); sound = (uint32)(sint32)r_s16(row + 0x18); sound_flags = (flags >> 3) & 2;
     if ((sint32)sound >= 0) {
         bank = (uint32)(sint32)r_s16(row + 0x1A);
         if ((sint32)bank < 0) { model = r_u32(owner + 0x100); resource = r_u32(model + 8); bank = r_u16(resource + 0xC8); }
-        level2p_sub_800420C4((uint32)(sint32)(sint16)bank, sound, owner, 0x10000, 0, 0x8000, 0x3334, 0, 0, 0, sound_flags);
+        multiplayer_play_voice((uint32)(sint32)(sint16)bank, sound, owner, 0x10000, 0, 0x8000, 0x3334, 0, 0, 0, sound_flags);
     }
     sub_8005A1B8(owner, 0x11, 0);
     flags = r_u32(state); w_u32(state + 0x710, 0);
@@ -1255,7 +1255,7 @@ void sub_8005D0DC(uint32 owner, uint32 state)
 {
     uint32 first = 0xFFFFFFFF, first_special = 0xFFFFFFFF, value, count, index, cursor, weapon, row, flags, amount;
     FUNCTION_MARKER(0x8005D0DC, "LEVEL2P.BIN");
-    sub_8005CFDC();
+    level2p_reset_statistics();
     value = r_u32(owner + 0xF0);
     w_u32(owner + 0x38, 0); w_u32(owner + 0x3C, 0); w_u32(owner + 0x40, 0); w_u32(owner + 0x284, 0);
     w_u32(owner + 0xF4, value); level2p_sub_80078148(owner, 1);
@@ -1267,7 +1267,7 @@ void sub_8005D0DC(uint32 owner, uint32 state)
             w_u16(row + 6, 0);
             weapon = r_u8(0x8009AB8C + index); w_u16(0x8008F928 + weapon * 0x44, 0);
         }
-        flags = r_u32(0x800386A4);
+        flags = player_progress.active_cheats;
         weapon = r_u8(0x8009AB8C + index); amount = r_u16(0x8008F928 + weapon * 0x44);
         w_u16(cursor + 0x5E, amount);
         if (!(flags & 0x40)) { weapon = r_u8(0x8009AB8C + index); amount = r_u16(0x8008F926 + weapon * 0x44); }
@@ -1296,12 +1296,15 @@ void sub_8005D0DC(uint32 owner, uint32 state)
     level2p_sub_8007A898(owner); level2p_sub_8007D310(owner, 0);
 }
 
-void sub_8005CFDC(void)
+void level2p_reset_statistics(void)
 {
     uint32 index;
     FUNCTION_MARKER(0x8005CFDC, "LEVEL2P.BIN");
-    for (index = 0; index < 27; ++index) w_u32(0x80039CA8 + index * 4, 0);
-    for (index = 0; index < 13; ++index) w_u16(0x8008FC80 - index * 0x44, 0);
+    mission_stats = (MISSION_STATS){0};
+    for (index = 0; index < 13; ++index)
+    {
+        w_u16(0x8008FC80 - index * 0x44, 0);
+    }
 }
 
 static uint32 level2p_shape_query_native(XportMemoryRef point, XportMemoryRef direction,
@@ -1550,7 +1553,7 @@ uint32 level2p_sub_80087920(uint32 owner, uint32 point, uint32 parameter)
     coordinate = r_u32(point + 8);
     state = r_u32(object + 0x388);
     w_u32(object + 0x214, coordinate);
-    random = sub_8001552C();
+    random = random_next();
     w_u32(state, (random & 15) + 8);
     level2p_sub_80068A04(state + 4, owner);
     count = r_u32(0x8009DFA0);
@@ -1700,7 +1703,7 @@ advance_throw:
             sub_8006591C(projectile); level2p_sub_8004DFBC(projectile);
         }
     }
-    flags = r_u32(0x800386A4);
+    flags = player_progress.active_cheats;
     if (!(flags & 0x40)) {
         player = (uint32)(sint32)r_s8(state + 0x54);
         value = r_u16(state + player * 2 + 0x66);
@@ -1711,7 +1714,7 @@ advance_throw:
     if ((sint32)sound >= 0) {
         bank = (uint32)(sint32)r_s16(row + 0x16);
         if ((sint32)bank < 0) { model = r_u32(owner + 0x100); asset = r_u32(model + 8); bank = r_u16(asset + 0xC8); }
-        level2p_sub_800420C4((uint32)(sint32)(sint16)bank, sound, owner, 0x20000, 0, 0x10000, 0x1800, 0, 0, 0, 0);
+        multiplayer_play_voice((uint32)(sint32)(sint16)bank, sound, owner, 0x20000, 0, 0x10000, 0x1800, 0, 0, 0, 0);
     }
     w_u32(state + 0x6F8, 0);
 }
@@ -1796,13 +1799,13 @@ void level2p_sub_8007A150(uint32 owner, uint32 first_bone, uint32 second_bone, u
             model = r_u32(owner + 0x100); asset = r_u32(model + 8); bank = r_u16(asset + 0xC8);
         }
         if (weapon == 5 || weapon == 11) sound_parameter = 0x20000;
-        level2p_sub_800420C4((uint32)(sint32)(sint16)bank, sound, owner, sound_parameter, 0, 0x10000, 0x1800, 0, 0, 0, sound_flags);
+        multiplayer_play_voice((uint32)(sint32)(sint16)bank, sound, owner, sound_parameter, 0, 0x10000, 0x1800, 0, 0, 0, sound_flags);
     }
     weapon = r_u8(state + 0x55);
     if (weapon != 7) {
         weapon = r_u8(state + 0x55); flags = r_u16(0x8008F94A + weapon * 0x44);
         if (!(flags & 0x10)) {
-            value = sub_8001552C(); value *= 100;
+            value = random_next(); value *= 100;
             if (((sint32)value >> 15) >= 51) level2p_sub_80087920(owner, owner + 0x20C, 0x14000);
         }
     }

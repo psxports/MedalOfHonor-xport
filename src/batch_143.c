@@ -1,126 +1,62 @@
 #include "batch.h"
 #include "xport_trace.h"
 
-/* lowercase matching retains the SDK calls and final raw right-byte read */
-static uint32 mission_screen_group(uint32 node, uint32 name)
-{
-    while (node != 0u) {
-        uint32 left = node;
-        uint32 offset = 0u;
-        sint32 order = 0;
-        while (r_u8(left) != 0u) {
-            uint32 input = r_u8(left);
-            uint32 a = draft_missing_call(0x8001E2ACu, input) & 0xFFu;
-            uint32 other = r_u8(name + offset);
-            uint32 b = draft_missing_call(0x8001E2ACu, other) & 0xFFu;
-            if (b < a) {
-                order = 1;
-                break;
-            }
-            if (a < b) {
-                order = -1;
-                break;
-            }
-            order = 0;
-            ++left;
-            ++offset;
-        }
-        if (r_u8(name + offset) != 0u)
-            order = -1;
-        if (order == 0)
-            return node;
-        node = r_u32(node + 0xB4u);
-    }
-    return 0u;
-}
-
-static uint32 mission_screen_image(uint32 group, uint32 index)
-{
-    uint32 node;
-    if (group == 0u || (sint32)index < 0)
-        return 0u;
-    if ((sint32)index > (sint32)(r_u32(group + 0x80u) - 1u))
-        return 0u;
-    node = r_u32(group + 0x78u);
-    while (node != 0u) {
-        if (r_u32(node + 0xD8u) == index)
-            return node;
-        node = r_u32(node + 0xD0u);
-    }
-    return 0u;
-}
-
 /* original snapshot tail reads 80040000/4, rather than the Ghidra table tail */
-void sub_80051568(uint32 screen, uint32 show)
+void mission_menu_show_missions(SCREEN_STATE *screen, uint32 show)
 {
     FUNCTION_MARKER(0x80051568u, "SHELL.BIN");
-    uint32 positions[14];
-    uint32 group;
+    static const struct { uint32 x, y; } positions[7] = {
+        {313, 68}, {430, 81}, {331, 93}, {448, 106}, {420, 120}, {446, 133}, {365, 147}
+    };
+    SHELL_GROUP *group;
     uint32 hidden;
     uint32 i;
-    for (i = 0u; i < 12u; i += 4u) {
-        uint32 source = 0x8003A5ECu + i * 4u;
-        uint32 a = r_u32(source);
-        uint32 b = r_u32(source + 4u);
-        uint32 c = r_u32(source + 8u);
-        uint32 d = r_u32(source + 12u);
-        positions[i] = a;
-        positions[i + 1u] = b;
-        positions[i + 2u] = c;
-        positions[i + 3u] = d;
-    }
-    {
-        uint32 x = r_u32(0x8003A61Cu);
-        uint32 y = r_u32(0x8003A620u);
-        positions[12] = x;
-        positions[13] = y;
-    }
-    group = mission_screen_group(r_u32(screen + 0x20u), 0x8003A4A0u);
+    group = shell_find_group(screen, "m_mission_mission_text");
     hidden = (show & 0xFFu) == 0u;
     for (i = 0u; i < 14u; ++i) {
-        uint32 image = mission_screen_image(group, i);
-        uint32 available = sub_80050C38((i >> 1) + 1u, 1u) & 0xFFu;
-        w_u8(image + 0x39u, available != 0u ? hidden : 1u);
+        SHELL_IMAGE *image = shell_find_image(group, i);
+        uint32 available = mission_stage_available((i >> 1) + 1u, 1u) & 0xFFu;
+        image->hidden = available != 0u ? hidden : 1u;
     }
-    group = mission_screen_group(r_u32(screen + 0x20u), 0x8003A428u);
+    group = shell_find_group(screen, "m_mission_mission_boxes");
     if ((show & 0xFFu) != 0u)
-        w_u32(screen + 0x1Cu, group);
+        screen->selected = group;
     for (i = 0u; i < 7u; ++i) {
-        uint32 image = mission_screen_image(group, i);
-        uint32 available = sub_80050C38(i + 1u, 1u) & 0xFFu;
+        SHELL_IMAGE *image = shell_find_image(group, i);
+        uint32 available = mission_stage_available(i + 1u, 1u) & 0xFFu;
         uint32 value = available != 0u ? hidden : 1u;
-        w_u8(image + 0x39u, value);
-        w_u8(image + 0x3Au, value);
+        image->hidden = value;
+        image->disabled = value;
     }
     for (i = 0u; i < 7u; ++i) {
-        uint32 image = mission_screen_image(r_u32(screen + 0x40u), i + 15u);
+        SHELL_IMAGE *image = shell_find_image(screen->layers[0], i + 15u);
         uint32 bit = i == 6u ? 7u : i;
-        uint32 unlocked = r_u32(0x8003869Cu) & (1u << bit);
+        uint32 unlocked = player_progress.awards & (1u << bit);
         if (unlocked == 0u) {
-            w_u8(image + 0x39u, 1u);
+            image->hidden = 1u;
         } else {
-            uint32 available = sub_80050C38(i + 1u, 1u) & 0xFFu;
+            uint32 available = mission_stage_available(i + 1u, 1u) & 0xFFu;
             if (available != 0u) {
-                w_u8(image + 0x39u, hidden);
-                w_u16(image + 0x2Eu, positions[i * 2u]);
-                w_u16(image + 0x30u, positions[i * 2u + 1u]);
+                image->hidden = hidden;
+                image->x = positions[i].x;
+                image->y = positions[i].y;
             }
         }
     }
 }
 
-void sub_800519EC(uint32 screen, uint32 mode, uint32 mission)
+void mission_menu_set_page(SCREEN_STATE *screen, uint32 mode, uint32 mission)
 {
     FUNCTION_MARKER(0x800519ECu, "SHELL.BIN");
-    sub_800506A4(screen);
+    mission_hide_detail_images(screen);
     if (mode == 1u)
-        sub_80051568(screen, 1u);
+        mission_menu_show_missions(screen, 1u);
     else
-        sub_80050D20(screen, mission, 1u);
+        mission_menu_show_stages(screen, mission, 1u);
 }
 
-void sub_80051A50(uint32 screen)
+void mission_menu_draw(SCREEN_STATE *screen)
 {
     FUNCTION_MARKER(0x80051A50u, "SHELL.BIN");
-    shell_sub_8004E1B8(r_u32(screen + 0x50u), 0u);
+    shell_draw_screen(screen, 0u);
 }

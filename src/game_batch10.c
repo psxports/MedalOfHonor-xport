@@ -42,8 +42,8 @@ uint32 level2p_sub_800441E0(uint32 owner, uint32 parameter2, uint32 target, uint
     }
     if (r_u32(target + 8) == 0x1402)
     {
-        random = sub_8001552C();
-        level2p_sub_800420C4(0, (uint32)((sint32)random >> 15) + 12,
+        random = random_next();
+        multiplayer_play_voice(0, (uint32)((sint32)random >> 15) + 12,
             owner, 0x20000, 0, 0x10000, 0x4CCD, 0, 0, 0, 0);
     }
     level2p_sub_80066C64(owner);
@@ -448,13 +448,13 @@ void level2p_sub_800444C8(uint32 owner)
         w_u32(owner + 0x21C, 0xFFDF0000);
         w_u32(owner + 0x284, 0);
         w_u32(owner + 0xC, value | 0x40000A0);
-        random = sub_8001552C();
+        random = random_next();
         w_u32(data + 0x68, (uint32)((sint32)(random << 12) >> 15) << 16);
         w_u32(data + 0x6C, 0);
         w_u32(data + 0x70, 0);
-        random = sub_8001552C();
+        random = random_next();
         w_u32(data + 0x74, ((uint32)((sint32)(random * 650) >> 15) + 200) << 16);
-        random = sub_8001552C();
+        random = random_next();
         value = ((uint32)((sint32)(random * 30) >> 15) + 10) << 16;
         w_u16(data + 0x38, 0x348);
         timer = r_u16(data + 0x3A);
@@ -524,9 +524,9 @@ void level2p_sub_800444C8(uint32 owner)
     w_u32(owner + 0x200, (uint32)speed << 16);
     w_u32(owner + 0x284, 0);
     w_u32(owner + 0xC, value | 0x40000A0);
-    random = sub_8001552C();
+    random = random_next();
     w_u32(data + 0x74, ((uint32)((sint32)(random * 650) >> 15) + 200) << 16);
-    random = sub_8001552C();
+    random = random_next();
     value = ((uint32)((sint32)(random * 30) >> 15) + 10) << 16;
     w_u16(data + 0x3A, 120);
     w_u8(data + 0x41, 90);
@@ -634,7 +634,7 @@ void level2p_sub_80044818(uint32 owner)
                         w_u16(owner + 0x366, 0);
                         w_u16(owner + 0x364, 0);
                         level2p_sub_8006CD4C(owner, 8, 10, 0x55, 0x10000, 0x1000, 0x40000, 5, 0);
-                        random = sub_8001552C();
+                        random = random_next();
                         value = (random * 5u >> 15) + 15u;
                         level2p_sub_8006DF10(owner + 0x20C, 5, value, 40, 25, 80, 30,
                             0x3FF, 0x3F, 0x3E0, 0xFF, 1, 0x10000, 0, 0);
@@ -681,8 +681,8 @@ void level2p_sub_80044818(uint32 owner)
         {
             if (flags & 2)
             {
-                random = sub_8001552C();
-                level2p_sub_800420C4(1, ((random << 1) >> 15) + 7u,
+                random = random_next();
+                multiplayer_play_voice(1, ((random << 1) >> 15) + 7u,
                     owner, 0x40000, 0, 0x10000, 0x40AC, 0, 0, 0, 0);
             }
             value = r_u32(owner + 0x228);
@@ -712,7 +712,7 @@ void level2p_sub_80044818(uint32 owner)
         else channel = r_u32(data + 0x30);
         if ((sint32)channel > 0)
         {
-            level2p_sub_80042714(channel);
+            multiplayer_stop_voice(channel);
             w_u32(data + 0x30, 0);
         }
     }
@@ -844,7 +844,7 @@ void level2p_sub_80044FA4(uint32 owner)
     }
     channel = r_u32(data + 0x30);
     w_u32(data + 0x2C, 1);
-    if ((sint32)channel > 0) { level2p_sub_80042714(channel); w_u32(data + 0x30, 0); }
+    if ((sint32)channel > 0) { multiplayer_stop_voice(channel); w_u32(data + 0x30, 0); }
     if (r_u16(data + 0x38) & 0x80) sub_800653D8(owner);
     else sub_8006543C(owner);
     if (r_u32(0x80099438) == owner) w_u32(0x80099438, 0);
@@ -1014,10 +1014,11 @@ void bone_install_controls(uint32 matrix)
 
 void level2p_model_point_native(uint32 model, uint32 bone, XportMemoryRef output)
 {
+    uint32 saved_transform[8];
     MATRIX matrix;
     VECTOR transformed;
     sint32 flags;
-    uint32 base, depth, value, saved, index, first, second;
+    uint32 base, value, index, first, second;
     uint16 component;
     if (!model) return;
     bone <<= 3;
@@ -1026,23 +1027,20 @@ void level2p_model_point_native(uint32 model, uint32 bone, XportMemoryRef output
     if (output.kind == XPORT_MEMORY_REF_GUEST) w_u16(output.guest_address, component);
     else memcpy(output.host_pointer, &component, sizeof(component));
     base = r_u32(model + 0xC0);
-    depth = r_u32(0x80099100);
     component = r_u16(base + bone + 2);
     if (output.kind == XPORT_MEMORY_REF_GUEST) w_u16(output.guest_address + 2, component);
     else memcpy((uint8 *)output.host_pointer + 2, &component, sizeof(component));
     base = r_u32(model + 0xC0);
     component = r_u16(base + bone + 4);
-    saved = 0x80099104 + depth;
     if (output.kind == XPORT_MEMORY_REF_GUEST) w_u16(output.guest_address + 4, component);
     else memcpy((uint8 *)output.host_pointer + 4, &component, sizeof(component));
     for (index = 0; index < 8; index += 2) {
         first = xport_gte_read_control(index);
         second = xport_gte_read_control(index + 1);
-        w_u32(saved + index * 4, first);
-        w_u32(saved + (index + 1) * 4, second);
+        saved_transform[index] = first;
+        saved_transform[index + 1] = second;
     }
     value = r_u32(model + 8);
-    w_u32(0x80099100, depth + 32);
     if (value && (r_u32(model) & 1)) bone_install_controls(model + 0x74);
     else {
         memset(&matrix, 0, sizeof(matrix));
@@ -1051,16 +1049,13 @@ void level2p_model_point_native(uint32 model, uint32 bone, XportMemoryRef output
         SetTransMatrix(&matrix);
     }
     RotTrans(output.kind == XPORT_MEMORY_REF_GUEST ? (SVECTOR *)psx_addr(output.guest_address, sizeof(SVECTOR)) : (SVECTOR *)output.host_pointer, &transformed, &flags);
-    depth = r_u32(0x80099100) - 32;
-    saved = 0x80099104 + depth;
-    second = r_u32(saved + 4);
-    w_u32(0x80099100, depth);
-    first = r_u32(saved);
+    second = saved_transform[1];
+    first = saved_transform[0];
     xport_gte_write_control(0, first);
     xport_gte_write_control(1, second);
     for (index = 2; index < 8; index += 2) {
-        second = r_u32(saved + (index + 1) * 4);
-        first = r_u32(saved + index * 4);
+        second = saved_transform[index + 1];
+        first = saved_transform[index];
         xport_gte_write_control(index, first);
         xport_gte_write_control(index + 1, second);
     }
@@ -1207,13 +1202,14 @@ void level2p_projectile_aim_point_refs_native(uint32 owner, uint32 moving, uint3
 
 uint32 level2p_sub_80069CD8(uint32 owner)
 {
+    uint32 saved_transform[8];
     sint16 vector[3], normalized[3];
     uint32 direction[3], transformed[3];
     SVECTOR vector_input, vector_output;
     VECTOR vector_direction, vector_transformed;
     sint32 transform_flags;
     uint32 active = 0, index, record, flags, life, x, y, z, vx, vy, vz, value, other;
-    uint32 metric, first, second, third, limit, damping, magnitude, axis, field, stack, save;
+    uint32 metric, first, second, third, limit, damping, magnitude, axis, field;
     uint32 count, cursor, emitted, random, spread, base, centered, factor;
     sint32 threshold, budget;
     FUNCTION_MARKER(0x80069CD8, "LEVEL2P.BIN");
@@ -1312,13 +1308,11 @@ uint32 level2p_sub_80069CD8(uint32 owner)
     }
     if (r_u32(owner) & 0x20)
     {
-        stack = r_u32(0x80099100); save = 0x80099104 + stack;
         for (index = 0; index < 8; index += 2)
         {
             first = xport_gte_read_control(index); second = xport_gte_read_control(index + 1);
-            w_u32(save + index * 4, first); w_u32(save + (index + 1) * 4, second);
+            saved_transform[index] = first; saved_transform[index + 1] = second;
         }
-        w_u32(0x80099100, stack + 32);
         bone_install_controls(owner + 0x1C);
     }
     budget = r_s16(owner + 0x504);
@@ -1335,7 +1329,7 @@ uint32 level2p_sub_80069CD8(uint32 owner)
             cursor = 0;
             if (spread)
             {
-                random = sub_8001552C(); spread = r_u16(owner + 0x4A2);
+                random = random_next(); spread = r_u16(owner + 0x4A2);
                 count += (uint32)((sint32)(random * spread) >> 15);
             }
             for (emitted = 0; (sint32)emitted < (sint32)count; ++emitted)
@@ -1355,7 +1349,7 @@ uint32 level2p_sub_80069CD8(uint32 owner)
                         value = centered ? 0 - (uint32)((sint32)(sint16)spread >> 1) : 0;
                         if ((sint16)spread)
                         {
-                            random = sub_8001552C(); spread = (uint32)(sint32)r_s16(field);
+                            random = random_next(); spread = (uint32)(sint32)r_s16(field);
                             if (centered) value += (uint32)((sint32)(random * spread) >> 15);
                             else value = (random * spread) >> 15;
                         }
@@ -1380,7 +1374,7 @@ uint32 level2p_sub_80069CD8(uint32 owner)
                         spread = (uint32)(sint32)r_s16(field); base = r_u16(owner + 0x4A4 + axis * 2);
                         if (spread)
                         {
-                            random = sub_8001552C(); spread = (uint32)(sint32)r_s16(field);
+                            random = random_next(); spread = (uint32)(sint32)r_s16(field);
                             base += (uint32)((sint32)(random * spread) >> 15);
                         }
                         vector[axis] = (sint16)base;
@@ -1397,7 +1391,7 @@ uint32 level2p_sub_80069CD8(uint32 owner)
                         spread = (uint32)(sint32)r_s16(field);
                         if (spread)
                         {
-                            random = sub_8001552C(); spread = (uint32)(sint32)r_s16(field);
+                            random = random_next(); spread = (uint32)(sint32)r_s16(field);
                             base = (uint32)(sint32)r_s16(owner + 6 + axis * 4);
                             value = (uint32)((sint32)(random * spread) >> 15);
                             if (centered) base -= (uint32)((sint32)spread >> 1);
@@ -1414,7 +1408,7 @@ uint32 level2p_sub_80069CD8(uint32 owner)
                         spread = (uint32)(sint32)r_s16(field);
                         if (spread)
                         {
-                            random = sub_8001552C(); spread = (uint32)(sint32)r_s16(field);
+                            random = random_next(); spread = (uint32)(sint32)r_s16(field);
                             base = (uint32)(sint32)r_s16(owner + 0x4A4 + axis * 2);
                             direction[axis] = base + (uint32)((sint32)(random * spread) >> 15);
                         }
@@ -1428,7 +1422,7 @@ uint32 level2p_sub_80069CD8(uint32 owner)
                 spread = (uint32)(sint32)r_s16(owner + 0x4CE);
                 if (spread)
                 {
-                    random = sub_8001552C(); spread = (uint32)(sint32)r_s16(owner + 0x4CE);
+                    random = random_next(); spread = (uint32)(sint32)r_s16(owner + 0x4CE);
                     base = (uint32)(sint32)r_s16(owner + 0x4CA);
                     value = base + (uint32)((sint32)(random * spread) >> 15);
                 }
@@ -1439,21 +1433,21 @@ uint32 level2p_sub_80069CD8(uint32 owner)
                 spread = r_u16(owner + 0x4D2);
                 if (spread)
                 {
-                    random = sub_8001552C(); spread = r_u16(owner + 0x4D2); base = r_u16(owner + 0x4D0);
+                    random = random_next(); spread = r_u16(owner + 0x4D2); base = r_u16(owner + 0x4D0);
                     value = base + (uint32)((sint32)(random * spread) >> 15);
                 }
                 else value = r_u16(owner + 0x4D0);
                 w_u32(record + 0x28, value);
                 if (r_s32(owner + 0x4D8) > 0)
                 {
-                    base = r_u32(owner + 0x4D4); random = sub_8001552C(); spread = r_u32(owner + 0x4D8);
+                    base = r_u32(owner + 0x4D4); random = random_next(); spread = r_u32(owner + 0x4D8);
                     w_u32(record + 0x30, base + (uint32)((sint32)(random * spread) >> 15));
                 }
                 if (r_u32(owner) & 2) w_u16(owner + 0x504, r_u16(owner + 0x504) - 1);
                 spread = r_u16(owner + 0x49E); base = r_u16(owner + 0x49C);
                 if (spread)
                 {
-                    random = sub_8001552C(); spread = r_u16(owner + 0x49E);
+                    random = random_next(); spread = r_u16(owner + 0x49E);
                     base += (uint32)((sint32)(random * spread) >> 15);
                 }
                 w_u16(owner + 0x502, base);
@@ -1462,12 +1456,11 @@ uint32 level2p_sub_80069CD8(uint32 owner)
     }
     if (r_u32(owner) & 0x20)
     {
-        stack = r_u32(0x80099100) - 32; save = 0x80099104 + stack;
-        second = r_u32(save + 4); w_u32(0x80099100, stack); first = r_u32(save);
+        second = saved_transform[1];  first = saved_transform[0];
         xport_gte_write_control(0, first); xport_gte_write_control(1, second);
         for (index = 2; index < 8; index += 2)
         {
-            second = r_u32(save + (index + 1) * 4); first = r_u32(save + index * 4);
+            second = saved_transform[index + 1]; first = saved_transform[index];
             xport_gte_write_control(index, first); xport_gte_write_control(index + 1, second);
         }
     }
@@ -1619,13 +1612,13 @@ uint32 level2p_sub_80045BF8(uint32 owner, uint32 model, uint32 first_bone, uint3
     w_u16(data + 0x38u, 0x4349u);
     w_u8(data + 0x41u, timer);
     w_u32(data + 0x34u, 0x30000u);
-    random = sub_8001552C();
+    random = random_next();
     w_u32(data + 0x68u, ((random << 12) >> 15) << 16);
     w_u32(data + 0x6Cu, 0u);
     w_u32(data + 0x70u, 0u);
-    random = sub_8001552C();
+    random = random_next();
     w_u32(data + 0x74u, ((random * 650u >> 15) + 200u) << 16);
-    random = sub_8001552C();
+    random = random_next();
     w_u32(data + 0x78u, ((random * 30u >> 15) + 10u) << 16);
     w_u32(data + 0x7Cu, 0u);
     w_u8(data + 0x42u, 120u);
@@ -1664,7 +1657,7 @@ uint32 level2p_sub_80045E68(uint32 owner, uint32 first_bone, uint32 second_bone,
 uint32 level2p_bullet_create_point_refs_native(uint32 owner, uint32 first_bone, uint32 second_bone, XportMemoryRef explicit_point, uint32 model, uint32 first_parameter, uint32 second_parameter, uint32 damage, uint32 spread, uint32 timed, uint32 kind, uint32 object_flags, uint32 role_flags, uint32 state)
 {
     uint32 random, speed, object, data, flags, mask, center, first, second, third;
-    random = sub_8001552C();
+    random = random_next();
     speed = (random % 70u + 600u) << 16;
     object = level2p_projectile_create_point_refs_native(owner, kind, 0xFFFFFFFFu, speed, first_bone, second_bone,
         explicit_point, 0x20u, damage, 15u, 0u, model, first_parameter, second_parameter, timed,
@@ -1679,13 +1672,13 @@ uint32 level2p_bullet_create_point_refs_native(uint32 owner, uint32 first_bone, 
     flags = r_u32(object + 0x10u);
     w_u32(object + 0x10u, flags | 0x90004u);
     if (spread) {
-        random = sub_8001552C();
+        random = random_next();
         mask = (2u << (spread & 31u)) - 1u;
         center = 1u << (spread & 31u);
         first = (random & mask) - center;
-        random = sub_8001552C();
+        random = random_next();
         second = (random & mask) - center;
-        random = sub_8001552C();
+        random = random_next();
         third = (random & mask) - center;
         w_u32(object + 0x228u, r_u32(object + 0x228u) + (first << 9));
         w_u32(object + 0x22Cu, r_u32(object + 0x22Cu) + (second << 9));
@@ -1736,7 +1729,7 @@ uint32 level2p_sub_80046318(uint32 owner, uint32 first_bone, uint32 second_bone,
 {
     uint32 random, speed, object, data, first, second, third;
     FUNCTION_MARKER(0x80046318, "LEVEL2P.BIN");
-    random = sub_8001552C();
+    random = random_next();
     speed = ((random * 400u >> 15) + 350u) << 16;
     object = level2p_sub_80045718(owner, kind, 0xFFFFFFFF, speed, first_bone, second_bone,
         explicit_point, 0x20, 0x20000, 15, 0, model, first_parameter, second_parameter, timed,
@@ -1749,9 +1742,9 @@ uint32 level2p_sub_80046318(uint32 owner, uint32 first_bone, uint32 second_bone,
         w_u16(data + 0x38, 0xA40);
     level2p_sub_80045B1C(object, 230, 180, 70, 40, 20, 10);
     w_u32(object + 0x10, r_u32(object + 0x10) | 0x24);
-    random = sub_8001552C(); first = (random & 0x3FFF) - 0x2000;
-    random = sub_8001552C(); second = (random & 0x3FFF) - 0x2000;
-    random = sub_8001552C(); third = (random & 0x3FFF) - 0x2000;
+    random = random_next(); first = (random & 0x3FFF) - 0x2000;
+    random = random_next(); second = (random & 0x3FFF) - 0x2000;
+    random = random_next(); third = (random & 0x3FFF) - 0x2000;
     w_u32(object + 0x228, r_u32(object + 0x228) + (first << 9));
     w_u32(object + 0x22C, r_u32(object + 0x22C) + (second << 9));
     w_u32(object + 0x230, r_u32(object + 0x230) + (third << 9));
@@ -1765,7 +1758,7 @@ uint32 level2p_sub_80046500(uint32 owner)
     sint32 slot, needed, reserve, sample, bank;
     FUNCTION_MARKER(0x80046500u, "LEVEL2P.BIN");
     data = r_u32(owner + 0x388u);
-    cheat = r_u32(0x800386A4u) & 0x40u;
+    cheat = player_progress.active_cheats & 0x40u;
     kind = r_u8(data + 0x55u);
     slot = r_s8(data + 0x54u);
     capacity = r_u16(0x8008F920u + kind * 68u + 0xAu);
@@ -1805,7 +1798,7 @@ uint32 level2p_sub_80046500(uint32 owner)
             bank = r_s16(record + 0x22u);
             if (bank < 0)
                 bank = (sint16)r_u16(r_u32(r_u32(owner + 0x100u) + 8u) + 0xC8u);
-            level2p_sub_800420C4(bank, sample, owner, 0x20000u, 0u, 0x7FFFu, 0u, 0u, 0u, 0u, sound_flags);
+            multiplayer_play_voice(bank, sample, owner, 0x20000u, 0u, 0x7FFFu, 0u, 0u, 0u, 0u, sound_flags);
         }
     }
     level2p_sub_80046BE4(owner);

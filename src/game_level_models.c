@@ -47,31 +47,31 @@ uint32 sub_800663B8(void)
     return read == written;
 }
 
-void sub_8005439C(void)
+void level_update_compartments(void)
 {
     char *filename;
     uint32 index, resource, count, available, identifier;
     FUNCTION_MARKER(0x8005439C, "LEVEL.BIN");
-    index = r_u32(0x800AA184);
+    index = compartments.reading;
     if (index != 0xFFFFFFFF)
     {
-        resource = r_u32(0x80098970 + (index << 2));
-        if (!sub_80054238(resource)) return;
+        resource = compartments.loaded[index];
+        if (!level_compartment_not_requested(resource)) return;
         printf("I am about to interrupt a compartment load \n");
     }
     resource = r_u32(0x80099070); w_u32(0x8009896C, resource);
-    sub_80054100(); sub_80054298();
-    count = r_u32(0x80098964);
+    level_find_missing_compartments(); level_find_replaceable_compartments();
+    count = compartments.missing_count;
     if (!count) return;
-    available = r_u32(0x80098968);
+    available = compartments.replaceable_count;
     if (count != available) sub_80089B04(5, 0x20);
-    index = r_u32(0x80099084); sub_8008C8F4(index);
-    resource = r_u32(0x8009CC64); identifier = r_u32(0x80099074);
+    index = compartments.replaceable[0]; sub_8008C8F4(index);
+    resource = r_u32(0x8009CC64); identifier = compartments.missing[0];
     filename = tsp_filename_native(resource, (sint32)identifier);
     tsp_stream_load_refs_native(0, xport_host_ref(filename), (uint32)strlen(filename) + 1, index);
     free(filename);
-    identifier = r_u32(0x80099074);
-    w_u32(0x80098970 + (index << 2), identifier);
+    identifier = compartments.missing[0];
+    compartments.loaded[index] = identifier;
 }
 
 void level_sub_8006DA88(void)
@@ -433,7 +433,7 @@ uint32 level_sub_800460F4(uint32 object)
     sint32 slot, needed, reserve, sample, bank;
     FUNCTION_MARKER(0x800460F4u, "LEVEL.BIN");
     data = r_u32(object + 0x388u);
-    cheat = r_u32(0x800386A4u) & 0x40u;
+    cheat = player_progress.active_cheats & 0x40u;
     kind = r_u8(data + 0x55u);
     slot = r_s8(data + 0x54u);
     capacity = r_u16(0x80093640u + kind * 68u + 0xAu);
@@ -459,7 +459,7 @@ uint32 level_sub_800460F4(uint32 object)
             w_u16(data + slot * 2 + 0x56u, 0u);
         }
     }
-    w_u32(0x80039CBCu, r_u32(0x80039CBCu) + 1u);
+    mission_stats.reloads = mission_stats.reloads + 1u;
     kind = r_u8(data + 0x55u);
     if (kind == 3u || kind == 10u) {
         slot = r_s8(data + 0x54u);
@@ -474,7 +474,7 @@ uint32 level_sub_800460F4(uint32 object)
             bank = r_s16(record + 0x22u);
             if (bank < 0)
                 bank = (sint16)r_u16(r_u32(r_u32(object + 0x100u) + 8u) + 0xC8u);
-            level_sub_80041CE8(bank, sample, object, 0x20000u, 0u, 0x7FFFu, 0u, 0u, 0u, 0u, sound_flags);
+            level_play_voice(bank, sample, object, 0x20000u, 0u, 0x7FFFu, 0u, 0u, 0u, 0u, sound_flags);
         }
     }
     sub_800467EC(object);
@@ -496,90 +496,100 @@ void level_sub_80046A88(uint32 object)
     }
 }
 
-static uint32 sound_owner(uint32 handle_address)
+uint32 resolve_actor_handle(uint32 handle, uint32 multiplayer)
 {
-    uint32 handle = r_u32(handle_address);
-    return handle ? r_u32(0x8009D678u + (handle & 0xFFFFu) * 4u) : 0u;
+    uint32 table = multiplayer ? 0x80099460u : 0x8009D678u;
+    return handle ? r_u32(table + (handle & 0xFFFFu) * 4u) : 0u;
 }
 
-void level_sub_8004137C(void)
+uint32 actor_handle_expired(uint32 handle, uint32 multiplayer)
 {
-    uint32 mask = 0u, index, bits, channel, record, handle, owner;
+    uint32 generations = multiplayer ? 0x80099860u : 0x8009DA78u;
+    if (!handle) return 1;
+    if (r_u32(generations + (handle & 0xFFFFu) * 4u) != (handle >> 16)) return 1;
+    return r_u32(resolve_actor_handle(handle, multiplayer)) == 0xDEDEDEDEu;
+}
+
+void level_update_voices(void)
+{
+    LEVEL_VOICE *record;
+    uint32 mask = 0u, index, bits, channel, owner;
     uint32 age, status, fade, value, high, shift, left_word, right_word;
     uint32 counter, limit, next, product, mode;
     uint32 bank, sample, volume, spread, pitch, variation, step;
     sint16 left = 0, right = 0, divisor;
     FUNCTION_MARKER(0x8004137Cu, "LEVEL.BIN");
-    draft_missing_call(0x80015A9Cu, 0x800910D0u);
-    bits = r_u32(0x80090FC8u);
+    for (index = 0; index < 24; ++index) {
+        level_audio.key_status[index] = (uint8)SpuGetKeyStatus(1u << index);
+    }
+    bits = level_audio.pending_keys;
     if (bits) {
-        draft_missing_call(0x800158DCu, 1u, bits);
+        SpuSetKey(1, bits);
         index = 0u;
-        if (r_u32(0x80090FC8u)) {
+        if (level_audio.pending_keys) {
             do {
-                bits = r_u32(0x80090FC8u);
-                if (bits & 1u) w_u8(0x800910D0u + index, 1u);
-                bits = r_u32(0x80090FC8u);
+                bits = level_audio.pending_keys;
+                if (bits & 1u) level_audio.key_status[index] = 1u;
+                bits = level_audio.pending_keys;
                 ++index;
                 bits >>= 1;
-                w_u32(0x80090FC8u, bits);
+                level_audio.pending_keys = bits;
             } while (bits);
         }
-        w_u32(0x80090FC8u, 0u);
+        level_audio.pending_keys = 0u;
     }
     for (channel = 1u; channel < 24u; ++channel) {
-        record = 0x8009115Cu + channel * 52u;
-        handle = record + 4u;
-        status = r_u8(0x800910D0u + channel);
+        record = &level_audio.voices[channel];
+        status = level_audio.key_status[channel];
         if (!(status & 1u)) {
-            if (r_u8(record + 0xEu)) {
-                w_u8(record + 0xEu, 0u);
-                owner = sound_owner(handle);
-                spread = r_u32(record + 0x1Cu);
-                bank = (uint32)(sint32)r_s16(record + 0xCu);
-                pitch = r_u32(record + 0x20u);
-                variation = r_u32(record + 0x24u);
-                sample = r_u32(record + 8u);
-                volume = r_u32(record + 0x18u);
-                sub_80042250(bank, (sint32)sample, owner, volume, spread, pitch, variation, 0u, 1u, channel, 0u);
+            if (record->repeat) {
+                record->repeat = (uint8)0u;
+                owner = resolve_actor_handle(record->owner, 0);
+                spread = record->spread;
+                bank = (uint32)(sint32)record->bank;
+                pitch = record->pitch;
+                variation = record->variation;
+                sample = record->sample;
+                volume = record->volume;
+                level_restart_voice(bank, (sint32)sample, owner, volume, spread, pitch, variation, 0u, 1u, channel, 0u);
             } else {
-                level_sub_8006D84C(handle, 0u);
-                w_u8(record + 0x12u, 0u);
-                w_u16(record + 0x28u, 0u);
+                record->owner = 0;
+                record->fade_remaining = (uint8)0u;
+                record->age = (uint16)0u;
             }
             continue;
         }
-        age = (r_u16(record + 0x28u) + 1u) & 0xFFFFu;
-        w_u16(record + 0x28u, age);
-        if (age >= 351u && !r_u8(record + 0xEu)) {
-            level_sub_800425C4(channel);
+        age = (record->age + 1u) & 0xFFFFu;
+        record->age = (uint16)age;
+        if (age >= 351u && !record->repeat) {
+            level_stop_voice(channel);
             continue;
         }
-        if (!sub_8006D8AC(handle)) {
-            owner = sound_owner(handle);
+        if (!actor_handle_expired(record->owner, 0)) {
+            owner = resolve_actor_handle(record->owner, 0);
             if (r_u32(owner + 0xCu) & 0x80000u) {
-                level_sub_8006D84C(handle, 0u);
+                record->owner = 0;
             } else {
-                owner = sound_owner(handle);
+                owner = resolve_actor_handle(record->owner, 0);
                 value = r_u16(owner + 0x20Eu);
-                w_u16(record + 0x2Cu, value);
-                owner = sound_owner(handle);
+                record->position[0] = (uint16)value;
+                owner = resolve_actor_handle(record->owner, 0);
                 value = r_u16(owner + 0x212u);
-                w_u16(record + 0x2Eu, value);
-                owner = sound_owner(handle);
+                record->position[1] = (uint16)value;
+                owner = resolve_actor_handle(record->owner, 0);
                 value = r_u16(owner + 0x216u);
-                w_u16(record + 0x30u, value);
+                record->position[2] = (uint16)value;
             }
         }
-        status = r_u8(0x800910D0u + channel);
-        fade = r_u8(record + 0x12u);
+        status = level_audio.key_status[channel];
+        fade = record->fade_remaining;
         if (status == 3u && !fade) {
             mask |= 1u << (channel & 31u);
             continue;
         }
         if (fade) {
             sound_voice_volume_native(channel, &left, &right);
-            fade = r_u8(record + 0x12u);
+            fade = record->fade_remaining;
             high = (uint32)(((uint64)fade * 0x24924925u) >> 32);
             shift = (((high + ((fade - high) >> 1)) >> 2) & 0xFFu) + 3u;
             left_word = (uint16)left - (uint32)((sint32)left >> (shift & 31u));
@@ -589,20 +599,20 @@ void level_sub_8004137C(void)
             if (left < 0) left = 0;
             if (right < 0) right = 0;
             SpuSetVoiceVolume((sint32)channel, left, right);
-            fade = (r_u8(record + 0x12u) - 1u) & 0xFFu;
-            w_u8(record + 0x12u, fade);
+            fade = (record->fade_remaining - 1u) & 0xFFu;
+            record->fade_remaining = (uint8)fade;
             if (!fade) {
-                sound_stop_mask_refs_native(channel, xport_host_ref(&mask));
+                level_queue_voice_stop(channel, &mask);
             }
-        } else if (!(r_u32(record) & 1u) && r_u32(0x80090FCCu) == 3u) {
-            mode = r_u8(record + 0x13u);
-            sound_pan_refs_native(channel, xport_host_ref(&left), xport_host_ref(&right), mode);
-            counter = r_u8(record + 0x10u);
-            limit = r_u8(record + 0xFu);
+        } else if (!(record->flags & 1u) && level_audio.pan_step == 3u) {
+            mode = record->distance_mode;
+            level_pan_voice(channel, &left, &right, mode);
+            counter = record->ramp_counter;
+            limit = record->ramp_limit;
             if (counter < limit) {
                 next = counter + 1u;
-                limit = r_u8(record + 0xFu);
-                w_u8(record + 0x10u, next);
+                limit = record->ramp_limit;
+                record->ramp_counter = (uint8)next;
                 product = limit * (next & 0xFFu);
                 if (!product) product = 1u;
                 divisor = (sint16)product;
@@ -614,17 +624,17 @@ void level_sub_8004137C(void)
             SpuSetVoiceVolume((sint32)channel, (sint16)((uint16)left & 0x7FFFu), (sint16)((uint16)right & 0x7FFFu));
         }
     }
-    step = r_u32(0x80090FCCu);
-    w_u32(0x80090FCCu, step + 1u);
-    if ((sint32)step >= 3) w_u32(0x80090FCCu, 0u);
-    if (mask) draft_missing_call(0x800158DCu, 0u, mask);
+    step = level_audio.pan_step;
+    level_audio.pan_step = step + 1u;
+    if ((sint32)step >= 3) level_audio.pan_step = 0u;
+    if (mask) SpuSetKey(0, mask);
 }
 
 uint32 sub_8005959C(uint32 owner, uint32 command, uint32 flags)
 {
     uint32 random, operand, value, special = 0, field, low, high, width, selected;
     FUNCTION_MARKER(0x8005959C, "LEVEL.BIN");
-    random = sub_8001552C();
+    random = random_next();
     random = (uint32)((sint32)random % 100);
     operand = r_u8(command + 1);
     value = sub_8005D148(4, flags, operand, owner);
@@ -647,7 +657,7 @@ uint32 sub_8005959C(uint32 owner, uint32 command, uint32 flags)
         high = sub_8005D148(3, flags, operand, owner);
         operand = r_u8(command);
         field = sub_8005D148(1, flags, operand, owner);
-        random = sub_8001552C();
+        random = random_next();
         width = high - low + 1;
         if (!width || (width == 0xFFFFFFFF && random == 0x80000000))
             draft_fail_fast("Original random range division BREAK", 0x8005959C);
@@ -872,7 +882,7 @@ void level_sub_80090A30(void)
         sub_80066318(); level_sub_8006DA88();
         /* fall through to the second service stage */
     case 3:
-        sub_80066318(); sub_8005439C();
+        sub_80066318(); level_update_compartments();
         w_u32(0x800AB8E8, 0xFFFFFFFF); break;
     default: w_u32(0x800AB8E8, 0xFFFFFFFF); break;
     }
@@ -1795,15 +1805,8 @@ void sub_800665BC(uint32 object, uint32 trigger)
 
 uint32 sub_8006D8AC(uint32 handle_ptr)
 {
-    uint32 slot, generation, current_generation, object;
     FUNCTION_MARKER(0x8006D8AC, "LEVEL.BIN");
-    if (!r_u32(handle_ptr)) return 1;
-    slot = sub_8006D898(handle_ptr);
-    generation = r_u16(handle_ptr + 2);
-    current_generation = r_u32(0x8009DA78 + slot * 4);
-    if (current_generation != generation) return 1;
-    object = r_u32(0x8009D678 + slot * 4);
-    return r_u32(object) == 0xDEDEDEDE;
+    return actor_handle_expired(r_u32(handle_ptr), 0);
 }
 
 uint32 sub_8006D898(uint32 handle)
@@ -2281,34 +2284,34 @@ void level_sub_80046700(uint32 destination, sint32 value, uint32 offset, uint32 
     w_u8(destination + offset + 1u, (uint32)value + 0x30u);
 }
 
-void level_sub_8008AB48(void)
+void level_stop_music(void)
 {
     FUNCTION_MARKER(0x8008AB48, "LEVEL.BIN");
-    spu_transfer_callback_image_guest(0, "LEVEL.BIN");
-    spu_irq_callback_image_guest(0, "LEVEL.BIN");
-    ds_read_callback_image_guest(0, "LEVEL.BIN");
-    w_u8(0x80093B50, 0);
-    w_u8(0x80093B30, 0);
+    require_active_level(1);
+    sound_set_transfer_callback(NULL);
+    sound_set_irq_callback(NULL);
+    file_set_read_callback(FILE_MODULE_LEVEL, NULL);
+    level_files.streams[1].active = 0;
+    level_files.streams[0].active = 0;
     sub_8001DD80(0);
     SpuSetKey(0, 1);
-    level_sub_80049A9C();
+    level_wait_for_read();
     sub_8001AD98();
     VSync(0);
     VSync(0);
-    spu_transfer_callback_image_guest(r_u32(0x800A0154), "LEVEL.BIN");
-    spu_irq_callback_image_guest(r_u32(0x800A0158), "LEVEL.BIN");
-    w_u32(0x800A0128, 0);
-    w_u32(0x800AA184, 0xFFFFFFFF);
-    w_u32(0x800A0144, 0);
+    require_active_level(1);
+    sound_set_transfer_callback(NULL);
+    sound_set_irq_callback(NULL);
+    level_audio.transfer_pending = 0;
+    compartments.reading = 0xFFFFFFFF;
+    level_audio.cursor = 0;
 }
 
-void level_sub_80049A9C(void)
+void level_wait_for_read(void)
 {
-    uint8 result[8];
     sint32 status;
     FUNCTION_MARKER(0x80049A9Cu, "LEVEL.BIN");
-    /* TODO: bind the extracted-file-backed SDK completion query */
     do {
-        status = sdk_800195D0_native(result);
+        status = file_poll_read();
     } while (status > 0);
 }

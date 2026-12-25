@@ -3,6 +3,99 @@
 
 #include <stdarg.h>
 #include "xport.h"
+
+typedef struct
+{
+    uint32 spu_address, loaded;
+    sint16 result;
+    uint16 sample_units[256];
+    sint16 pitch[256];
+} LEVEL_SAMPLE_BANK;
+
+uint16 vab_sample_pitch(uint32 sample, uint32 programs, const uint8 *header, const uint8 *keys);
+uint32 upload_tim_sequence(const uint8 *resource, uint32 readable_bytes, uint32 *end);
+
+typedef struct
+{
+    uint32 flags, owner, sample;
+    sint16 bank;
+    uint8 repeat, ramp_limit, ramp_counter, fade_length, fade_remaining, distance_mode;
+    uint32 scaled_volume, volume, spread, pitch, variation;
+    uint16 age, position[3];
+} LEVEL_VOICE;
+
+uint32 resolve_actor_handle(uint32 handle, uint32 multiplayer);
+uint32 actor_handle_expired(uint32 handle, uint32 multiplayer);
+
+typedef struct
+{
+    LEVEL_VOICE voices[24];
+    LEVEL_SAMPLE_BANK banks[8];
+    uint32 next_spu_address;
+    uint32 blocks[2];
+    uint32 transfer_pending, remaining, track_bytes, cursor;
+    uint8 samples[0xA000];
+    uint32 pending_keys, pan_step;
+    uint8 block, key_status[24];
+} LEVEL_AUDIO;
+
+extern LEVEL_AUDIO level_audio;
+uint32 sound_upload_samples(const void *samples, uint32 bytes);
+void music_upload_pending(void);
+
+typedef struct FILE_ENTRY
+{
+    struct FILE_ENTRY *next;
+    uint32 id, size;
+    char name[16];
+} FILE_ENTRY;
+
+typedef struct
+{
+    uint32 file_id, size, offset, consumed, remaining;
+    uint8 *buffer;
+    uint32 capacity, written;
+    uint8 active, failed;
+} LEVEL_STREAM;
+
+typedef struct
+{
+    FILE_ENTRY *first;
+    LEVEL_STREAM streams[2];
+    uint32 resume_level;
+} LEVEL_FILES;
+
+extern LEVEL_FILES level_files;
+
+typedef struct TSP_ANIMATION
+{
+    uint32 indices_offset, frames_offset;
+    uint32 mode, id, frame, step;
+    uint16 frame_count, face_count;
+} TSP_ANIMATION;
+
+typedef struct
+{
+    TSP_ANIMATION entries[32];
+    uint32 count;
+} TSP_ANIMATIONS;
+
+typedef struct
+{
+    TSP_ANIMATIONS animations[4];
+    uint8 frames[99];
+    uint32 file_count, slot_count, largest_file, reading;
+    uint32 initial[4], loaded[4];
+    uint32 missing_count, missing[4];
+    uint32 replaceable_count, replaceable[4];
+} LEVEL_COMPARTMENTS;
+
+extern LEVEL_COMPARTMENTS compartments;
+void clear_file_cache(void);
+#include "random.h"
+#include "shell_input.h"
+#include "shell_group.h"
+#include "pad_serial.h"
 #if defined(AP_WEB)
 #include <emscripten/emscripten.h>
 void native_music_frame(void);
@@ -14,6 +107,85 @@ EMSCRIPTEN_KEEPALIVE uint32 web_music_nonzero_frames(void);
 EMSCRIPTEN_KEEPALIVE uint32 web_music_error(void);
 #endif
 #include "psx.h"
+
+typedef struct
+{
+    DRAWENV draw;
+    DISPENV display;
+    uint32 *secondary_ot, *primary_ot;
+} SHELL_FRAME;
+
+typedef struct
+{
+    DR_MODE mode;
+    POLY_F4 shade;
+} SHELL_FADE_PACKETS;
+
+typedef struct
+{
+    SHELL_FADE_PACKETS fade[2], loading[2];
+    POLY_FT4 images[2][2];
+    uint32 copy[5];
+} SHELL_SCREEN_PACKETS;
+
+typedef struct
+{
+    PSX_RECT area;
+    const uint8 *pixels;
+    uint32 bytes;
+} SHELL_UPLOAD;
+
+typedef struct
+{
+    SHELL_FRAME frames[2], *current;
+    SHELL_SCREEN_PACKETS packets;
+    SHELL_MODEL *retired_models;
+    SHELL_STATISTICS *retired_stats;
+    uint32 mode;
+    uint8 background, color[3];
+    uint32 width, height, left, top, right, bottom;
+    uint32 center_x, center_y, projection;
+    uint8 widescreen;
+    uint32 multiplier, divisor, draw_sync, vertical_sync;
+    uint8 page, secondary_enabled, queue_enabled;
+    SHELL_UPLOAD *queue;
+    uint32 capacity, queued;
+} SHELL_DISPLAY;
+
+extern SHELL_DISPLAY shell_display;
+
+struct SHELL_STATISTICS
+{
+    SHELL_STATISTICS *next_release;
+    uint32 rows;
+    char text[15][7];
+    POLY_FT4 (*digits)[2][6];
+};
+
+void shell_write_stat(SHELL_STATISTICS *stats, uint32 row, uint32 value);
+void shell_init_stat_grid(SHELL_STATISTICS *stats);
+void shell_layout_stat_row(SCREEN_STATE *screen, const char *group, uint32 row, uint32 frame, uint32 x, uint32 y);
+void shell_submit_stat_grid(SHELL_STATISTICS *stats);
+uint32 shell_stat_float_bits(uint32 value);
+
+typedef struct
+{
+    MATRIX view;
+    VECTOR position, translation;
+    SVECTOR rotation;
+    uint16 row_sum[3];
+} SHELL_CAMERA;
+
+typedef struct
+{
+    SHELL_CAMERA camera;
+    uint32 rejected_faces, submitted_faces;
+    sint32 error;
+    uint8 draw_normals, draw_bounds, bounds_color[3];
+} SHELL_RENDERER;
+
+extern SHELL_RENDERER shell_renderer;
+
 #include "psx_gpu.h"
 #include "xport_trace.h"
 
@@ -40,12 +212,7 @@ void message_callback_80064858_refs_native(XportMemoryRef context, uint32 handle
 
 void sub_8006450C(void);
 void sound_voice_volume_native(uint32 voice, sint16 *left, sint16 *right);
-void sound_stop_mask_peer_refs_native(uint32 channel, XportMemoryRef mask);
-void sound_pan_peer_refs_native(uint32 channel, XportMemoryRef left_out, XportMemoryRef right_out, sint32 mode);
-void sound_relative_position_peer_native(uint32 owner, uint32 position, XportMemoryRef output);
 void level2p_sub_80064858(uint32 context, uint32 handlers, uint32 handler_id);
-void sound_pan_refs_native(uint32 voice, XportMemoryRef left_out, XportMemoryRef right_out, sint32 mode);
-void sound_stop_mask_refs_native(uint32 voice, XportMemoryRef mask);
 void level2p_sub_800684E4(uint32 owner, uint32 draw, uint32 mode);
 uint32 sub_80020268(uint32 bytes);
 uint32 sdk_floatsisf_bits(sint32 value);
@@ -114,17 +281,11 @@ uint32 sub_8003EACC(uint32 end, uint32 start, uint32 normal_out, uint32 point_ou
 #define level_sub_8003EACC sub_8003EACC
 uint32 sub_8003EDDC(uint32 end, uint32 start, uint32 normal_out, uint32 point_out, uint32 distance_out, uint32 material_out, uint32 flags);
 #define level2p_sub_8003EDDC sub_8003EDDC
-uint32 sub_8004AC98(uint32 widget, uint32 primary, uint32 secondary);
-#define shell_sub_8004AC98 sub_8004AC98
-void sub_8004AAA4(uint32 widget, uint32 parameters, uint32 color);
-#define shell_sub_8004AAA4 sub_8004AAA4
-uint32 sub_80051EF4(uint32 source, uint32 parameters, uint32 flags, uint32 color, uint32 depth_bias, uint32 enabled);
-#define shell_sub_80051EF4 sub_80051EF4
-uint32 shell_model_create_refs_native(uint32 source, XportMemoryRef parameters, uint32 flags, XportMemoryRef color, uint32 depth_bias, uint32 enabled);
-void sub_800539F4(uint32 parameters, uint32 first, uint32 second);
-#define shell_sub_800539F4 sub_800539F4
-void sub_8004D794(uint32 color, uint32 first, uint32 second);
-#define shell_sub_8004D794 sub_8004D794
+uint32 shell_load_widget(SHELL_WIDGET *widget, const SHELL_DIRECTORY *primary, const SHELL_DIRECTORY *secondary, uint8 fallback);
+void shell_widget_parameters(const SHELL_WIDGET *widget, SHELL_TRANSFORM *parameters, uint8 color[4]);
+SHELL_MODEL *shell_create_model(const uint8 *data, uint32 bytes, const SHELL_TRANSFORM *parameters, uint32 flags, const uint8 *color, uint32 depth_bias);
+void shell_lighting_delta(SHELL_LIGHT_ANIMATION *parameters, const SHELL_LIGHTING *first, const SHELL_LIGHTING *second);
+void shell_begin_color(SHELL_COLOR *color, uint32 first, uint32 second);
 void sub_8008D660(uint32 object);
 void sub_8008B860(uint32 object);
 #define level_sub_8008D660 sub_8008D660
@@ -148,7 +309,7 @@ sint32 vector_magnitude_native(XportMemoryRef vector);
 uint32 sub_8005B32C(uint32 object, uint32 instruction, uint32 flags);
 void sub_800664A0(uint32 owner, uint32 instance, uint32 event);
 #define level_sub_800664A0 sub_800664A0
-sint32 level_sub_80041CE8(uint32 bank, sint32 sample, uint32 object, uint32 volume, uint32 volume_random, uint32 pitch, uint32 pitch_random, uint32 state, uint32 priority, uint32 distance, uint32 flags);
+sint32 level_play_voice(uint32 bank, sint32 sample, uint32 object, uint32 volume, uint32 volume_random, uint32 pitch, uint32 pitch_random, uint32 state, uint32 priority, uint32 distance, uint32 flags);
 uint32 sub_8005D32C(uint32 object, uint32 contact);
 uint32 sub_800838AC(uint32 object, uint32 argument);
 uint32 sub_8006A3BC(uint32 object, uint32 reference);
@@ -189,8 +350,28 @@ PsxCallbackDriver *sub_8001CBC4(void);
 uint32 callback_driver_guest_handle_native(PsxCallbackDriver *driver);
 uint32 sub_8001E68C(void);
 uint32 sub_8001AD98(void);
-void sub_80037060(void);
-void main_loop_native(uint32 module, uint32 state_base, uint32 pad_buffers, uint32 module_records, uint32 diagnostic_format);
+typedef struct
+{
+    uint32 mission;
+    uint32 level;
+    uint32 lives;
+    uint8 difficulty;
+    uint8 perfect;
+} LEVEL_SELECTION;
+
+extern LEVEL_SELECTION level_selection;
+
+typedef struct
+{
+    uint8 to_shell[3], to_level[3];
+} LOADING_COLORS;
+
+extern LOADING_COLORS loading_colors;
+void level_loading_bar(uint32 width);
+uint8 *read_asset_bytes(const char *filename, uint32 *size);
+
+void game_start_modules(void);
+void main_loop_native(uint32 module, LEVEL_SELECTION *selection, uint32 pad_buffers, uint32 module_records, uint32 diagnostic_format);
 void sub_8001DFD4(void);
 sint32 sub_80027BDC(void);
 uint32 sub_80022BBC(void);
@@ -245,7 +426,11 @@ uint32 sub_8001D140(uint32 callback);
 uint32 sub_8001D1B0(uint32 a1);
 uint32 sub_800201A4(void);
 uint32 sub_8001E0EC(uint32 a0);
-uint32 spu_transfer_callback_guest_native(uint32 callback);
+void require_active_level(uint32 module);
+void spu_level_irq_callback_native(void);
+void spu_level2p_irq_callback_native(void);
+void spu_level_transfer_callback_native(void);
+void spu_level2p_transfer_callback_native(void);
 uint32 level_effect_quad_native_texture(uint32 position, uint32 scale, sint32 angle, const uint8 *color, const uint8 *texture, uint32 render, uint32 packet, uint32 period, uint32 depth_bias, uint32 vertical_scale, uint32 centered);
 void sub_8006B234(uint32 instance, uint32 object, uint32 deferred);
 void sub_8006A318(uint32 object);
@@ -254,15 +439,34 @@ void level_sub_8006B8F0(uint32 object);
 void level_sub_8007505C(uint32 trigger);
 uint32 sub_8001AB5C(uint32 counter);
 uint32 sub_8001AB90(uint32 counter);
-uint32 sub_8001CAA8(uint32 index, uint32 callback);
+PsxInterruptCallback set_interrupt_callback(uint32 index, PsxInterruptCallback callback);
 uint32 sub_8001CAD8(uint32 argument0, uint32 argument1);
 uint32 sub_8001D0F0(uint32 callback);
-uint32 sub_8002666C(uint32 callback);
+PsxInterruptCallback set_spu_interrupt_callback(PsxInterruptCallback callback);
 uint32 sub_8002ACD0(uint32 callback);
 uint32 sub_80028B60(uint32 callback);
 void sub_80037C70(uint32 name, uint32 source_pair, uint32 value);
 uint32 sub_8001AC88(uint32 string);
-uint32 sub_80019640(uint32 callback);
+typedef enum
+{
+    FILE_MODULE_ANY,
+    FILE_MODULE_LEVEL,
+    FILE_MODULE_MULTIPLAYER
+} FILE_MODULE;
+
+typedef void (*FILE_READ_CALLBACK)(void);
+
+typedef struct
+{
+    FILE_READ_CALLBACK callback;
+    FILE_MODULE owner;
+    uint32 ready, pending;
+    sint32 status;
+} ASSET_READER;
+
+extern ASSET_READER asset_reader;
+void file_require_module(FILE_MODULE owner);
+FILE_READ_CALLBACK file_set_read_callback(FILE_MODULE owner, FILE_READ_CALLBACK callback);
 uint32 sub_8002C598(uint32 low_register, uint32 high_register);
 uint32 sub_80028A74(uint32 mode, uint32 result);
 void sub_8002669C(uint32 value);
@@ -299,40 +503,115 @@ void quad_axis_sum_native(uint32 output);
 void sub_8008DAA0(void);
 void sub_80090938(uint32 owner);
 uint32 sub_80036DA0(uint32 size, uint32 count);
-void shell_sub_80063CF4(XportMemoryRef first, XportMemoryRef second, sint32 duration, XportMemoryRef output);
+void shell_vector_delta(const uint32 first[3], const uint32 second[3], sint32 duration, uint32 output[3]);
 #include "game_level_signatures.h"
 #include "game_level2p_signatures.h"
-uint32 shell_sub_80062F70(uint32 resource);
-void shell_sub_8005F3A4(uint32 player);
-void shell_sub_80061F00(void);
-uint32 shell_title_find_screen(uint32 name, const char *host_name);
+void progress_new_campaign(void);
+SCREEN_STATE *shell_find_screen(const char *name);
 void format_guest_string_native(char *destination, uint32 capacity, uint32 format, uint32 defaults, uint32 guest_string);
-uint32 native_load_shell_resource(uint32 filename, uint32 destination);
-uint32 format_no_arguments_native(char *destination, uint32 capacity, uint32 format, uint32 defaults);
-void format_indexed_path_native(char *destination, uint32 capacity, uint32 format, uint32 defaults, const char *prefix, uint32 prefix_bytes, sint32 chapter, sint32 page);
-void format_integer_native(char *destination, uint32 capacity, uint32 format, uint32 defaults, sint32 value);
-sint16 vab_open_head_guest(uint32 header, uint32 header_bytes, sint16 requested_bank);
-sint16 vab_transfer_body_guest(uint32 resource, uint32 header_bytes, sint16 bank);
-uint32 shell_sub_80063070(uint32 bank);
-uint32 shell_sub_80048E98(void);
-void sub_80070260(uint32 screen, uint32 mode, uint32 category);
-void sub_800713C8(uint32 screen);
-void sub_80071694(uint32 screen);
-void sub_800711B0(uint32 screen);
-void sub_80071DE4(uint32 screen);
-void sub_80073D40(uint32 screen);
-void sub_800740C0(uint32 screen);
-void sub_80073B1C(uint32 screen);
-void sub_800739A4(uint32 screen);
-void sub_80073690(uint32 screen);
-void sub_8007344C(uint32 screen);
-void shell_sub_8004E1B8(uint32 data, uint32 mode);
+typedef struct
+{
+    char name[64];
+    uint32 size;
+    uint8 *data;
+} SHELL_ARCHIVE_ENTRY;
 
-void shell_sub_8004CFB4(uint32 image, uint32 mode);
-void shell_sub_8004D508(uint32 widget);
-void shell_sub_8004E16C(uint32 data);
-void shell_sub_80045328(uint32 pointer);
-void shell_sub_80062108(uint32 mode);
+struct SHELL_DIRECTORY
+{
+    uint32 count, size, capacity;
+    uint8 *file;
+    SHELL_ARCHIVE_ENTRY entries[81];
+};
+
+typedef struct
+{
+    SHELL_TEXTURE_LIST *images[2];
+    uint32 mode, progress, page, use_mgs;
+    uint8 initialized, initial, brightness;
+    uint8 entry_color[3], exit_color[3];
+} SHELL_LOADING;
+
+typedef struct
+{
+    SHELL_DIRECTORY work, shared;
+    SHELL_LOADING loading;
+    sint32 texture_error;
+    uint32 arena_used, arena_capacity, image_count;
+    POLY_FT4 (*image_packets)[2];
+    uint8 *movie_buffers[2];
+    uint8 building_screens;
+    sint32 allocation_error, archive_error, element_error, frame_error;
+} SHELL_RESOURCES;
+
+typedef struct
+{
+    uint8 *header;
+    uint32 spu_addr;
+    uint16 sample_units[256];
+    uint16 pitch[256];
+    sint16 bank;
+    uint8 loaded;
+} SHELL_VAB;
+
+typedef struct
+{
+    uint32 voices[53];
+    uint32 rate, variation;
+    sint16 slot;
+    uint16 count;
+    uint8 left, right;
+} SHELL_SOUND_BANK;
+
+typedef struct
+{
+    SHELL_SOUND_BANK *bank;
+    SHELL_VAB slots[16];
+    uint8 available[16];
+    uint8 key_status[24], muted[24];
+    uint8 cd_gain, effect_gain, init_stereo, stereo, mute, serial_volume;
+    uint16 initial_volume, effect_volume;
+    uint32 last_voice;
+    sint32 error;
+} SHELL_AUDIO;
+
+extern SHELL_AUDIO shell_audio;
+void shell_apply_audio(void);
+uint32 shell_close_sound_bank(void);
+SHELL_SOUND_BANK *shell_create_sound_bank(const SHELL_ARCHIVE_ENTRY *entry);
+void shell_free_vab_headers(void);
+void shell_init_audio(void);
+SHELL_SOUND_BANK *shell_load_sound_bank(const SHELL_ARCHIVE_ENTRY *entry);
+void shell_mix_cd(uint8 volume);
+void shell_mute_voice(uint32 voice);
+sint32 shell_open_vab(uint32 slot, const SHELL_ARCHIVE_ENTRY *entry);
+uint32 shell_pick_voice(void);
+void shell_play_anim_sound(sint32 sample);
+void shell_play_sample(sint32 sample);
+void shell_reset_vab_slots(void);
+uint16 shell_sample_pitch(uint32 sample, uint32 programs, const uint8 *header);
+void shell_shutdown_audio(void);
+void shell_start_sample(uint32 bank, sint32 sample, uint32 voice, uint32 left, uint32 right, uint32 rate, uint32 variation);
+sint32 shell_transfer_vab(uint32 slot, const SHELL_ARCHIVE_ENTRY *entry);
+extern SHELL_RESOURCES shell_resources;
+const SHELL_DIRECTORY *native_load_shell_resource(const char *filename, SHELL_DIRECTORY *directory);
+void format_integer_native(char *destination, uint32 capacity, uint32 format, uint32 defaults, sint32 value);
+SCREEN_STATE *shell_create_screen(const char *name);
+void developer_set_page(SCREEN_STATE *screen, uint32 mode, uint32 category);
+void evaluation_format_stats(SCREEN_STATE *screen);
+void evaluation_init_stat_packets(SCREEN_STATE *screen);
+void evaluation_show_weapon(SCREEN_STATE *screen);
+void evaluation_submit_stat_packets(SCREEN_STATE *screen);
+void postmission_format_stats(SCREEN_STATE *screen);
+void postmission_init_stat_packets(SCREEN_STATE *screen);
+void postmission_show_favorite_weapon(SCREEN_STATE *screen);
+void postmission_show_stage(SCREEN_STATE *screen);
+void postmission_show_hit_group(SCREEN_STATE *screen);
+void postmission_show_rating(SCREEN_STATE *screen);
+void shell_draw_screen(SCREEN_STATE *screen, uint32 mode);
+
+void shell_release_screen_resources(SCREEN_STATE *screen);
+void shell_release_statistics(SHELL_STATISTICS *stats);
+void shell_prepare_level(uint32 mode);
 uint32 draft_local_address(const void *buffer, uint32 bytes);
 
 void sub_8008EFA0(uint32 owner, uint32 render_context);
@@ -343,7 +622,6 @@ void sub_80070704(uint32 data, uint32 parameter2, uint32 parameter3, uint32 para
 
 void sub_8006E8D8(uint32 data, uint32 parameter2, uint32 parameter3, uint32 parameter4, uint32 parameter5, uint32 parameter6, uint32 parameter7, uint32 parameter8, uint32 parameter9, uint32 parameter10, uint32 parameter11, uint32 parameter12, uint32 parameter13, uint32 parameter14, uint32 parameter15, uint32 parameter16, uint32 parameter17, uint32 parameter18, uint32 parameter19, uint32 parameter20, uint32 parameter21, uint32 parameter22, uint32 parameter23, uint32 parameter24, uint32 parameter25, uint32 parameter26, uint32 parameter27, uint32 parameter28, uint32 parameter29, uint32 parameter30);
 
-uint32 sub_8001552C(void);
 
 void sub_80046304(uint32 owner, uint32 context);
 
@@ -385,7 +663,7 @@ sint32 sub_8003EE30(uint32 position, uint32 surface_output, uint32 mode, uint32 
 sint32 sub_8003F858(uint32 owner, uint32 target);
 
 /* src/batch_10.c */
-void sub_80042664(uint32 voice, uint32 mask);
+void level_queue_voice_stop(uint32 voice, uint32 *mask);
 
 /* src/batch_11.c */
 void sub_800431EC(uint32 vector, uint32 pitch_output, uint32 heading_output);
@@ -436,10 +714,10 @@ void sub_8006F7AC(uint32 object, uint32 first, uint32 second, uint32 third);
 void sub_800493A0(void);
 
 /* src/batch_23.c */
-void sub_800496D4(void);
+void level_clear_file_cache(void);
 
 /* src/batch_24.c */
-uint32 sub_8004A194(uint32 filename);
+FILE_ENTRY *level_find_cached_file(const char *filename, uint32 bytes);
 
 /* src/batch_25.c */
 void sub_8004A868(uint32 target);
@@ -449,10 +727,10 @@ void sub_8004A8F8(uint32 owner, uint32 lower, uint32 upper, uint32 padding);
 
 void sub_80060FC4(uint32 victim, uint32 attacker);
 
-/* src/batch_27.c */
-void sub_8004AC58(uint32 victim, uint32 damage, uint32 attacker);
-void sub_80080304(uint32 object);
-void sub_80080328(uint32 object);
+/* src/level_damage.c */
+void level_apply_damage(uint32 victim, uint32 damage, uint32 attacker);
+void level_count_hit_taken(uint32 object);
+void level_count_hit_landed(uint32 object);
 
 /* src/batch_28.c */
 void sub_8004ADC8(uint32 owner, uint32 input, uint32 output);
@@ -566,11 +844,11 @@ void sub_800502B4(uint32 display, uint32 width, uint32 height, uint32 depth);
 void sub_80051120(uint32 display, uint32 width, uint32 height, uint32 distance);
 
 
-void sub_800503D4(void);
+void level_draw_scene(void);
 void sub_800504A0(void);
 void sub_8005154C(void);
 void sub_800504F8(void);
-void sub_80050548(uint32 view);
+void level_begin_scene(uint32 view);
 uint32 sub_80050658(uint32 owner, uint32 target);
 uint32 sub_800517E8(uint32 owner, uint32 target);
 void sub_800506B0(uint32 owner);
@@ -616,7 +894,7 @@ uint32 sub_80045808(uint32 owner, uint32 identity, uint32 first_bone, uint32 sec
 void sub_80052DA4(uint32 owner);
 
 /* pending resident callback and LEVEL game callees */
-uint32 sub_8001C698(uint32 callback);
+PsxInterruptCallback sound_set_irq_callback(PsxInterruptCallback callback);
 void sub_8005F068(uint32 value);
 
 /* src/batch_41.c */
@@ -643,8 +921,8 @@ void sub_8005392C(uint32 first, uint32 second);
 uint32 sub_8005394C(uint32 id);
 
 /* pending LEVEL animation controllers */
-void sub_80054740(uint32 id);
-void sub_80054990(uint32 first, uint32 second);
+void level_advance_face_animation(uint32 id);
+void level_set_face_frame(uint32 first, uint32 second);
 
 /* src/batch_45.c */
 void sub_800539C8(uint32 owner, uint32 instance, uint32 source);
@@ -654,26 +932,26 @@ void sub_8006D788(uint32 owner);
 
 /* frame submission and resource cleanup */
 void sub_80053C20(uint32 owner, uint32 view);
-void sub_80053CF0(uint32 index);
-void sub_80053D40(uint32 owner);
+void level_clear_compartment(uint32 index);
+void level_release_compartments(uint32 owner);
 void sub_800536A8(uint32 owner, uint32 view);
-void sub_80053748(uint32 index);
-void sub_80053798(uint32 owner);
+void multiplayer_clear_compartment(uint32 index);
+void multiplayer_release_compartments(uint32 owner);
 void sub_8008C8F4(uint32 index);
 
 /* TSP resource owners and native filename boundary */
-void sub_80053DB0(void);
-uint32 sub_80053E68(void);
-void sub_80053808(void);
-uint32 sub_800538C0(void);
+void level_load_initial_compartments(void);
+uint32 level_create_compartments(void);
+void multiplayer_load_initial_compartments(void);
+uint32 multiplayer_create_compartments(void);
 const char *tsp_prefix_native(uint32 resource);
 char *tsp_filename_native(uint32 resource, sint32 number);
-uint32 file_list_add_path_native(uint32 head, uint32 tail, const char *path, uint32 path_bytes);
-uint32 file_list_add_name_native(uint32 head, const char *filename, uint32 filename_bytes);
+FILE_ENTRY *file_list_add_path_native(const char *path, uint32 path_bytes);
+FILE_ENTRY *file_list_add_name_native(const char *filename, uint32 filename_bytes);
 uint32 file_name_path_native(char *path, uint32 capacity, const char *filename, uint32 filename_bytes);
 uint32 file_load_refs_native(uint32 image, XportMemoryRef filename, uint32 filename_bytes, uint32 *size, uint32 buffer);
 void tsp_material_load_refs_native(uint32 peer_overlay, XportMemoryRef filename, uint32 filename_bytes, uint32 index);
-uint32 file_stream_begin_refs_native(uint32 peer_overlay, XportMemoryRef filename, uint32 filename_bytes, uint32 slot, uint32 count, uint32 buffer);
+uint8 *file_stream_begin_refs_native(uint32 peer_overlay, XportMemoryRef filename, uint32 filename_bytes, uint32 slot, uint32 count, uint8 *buffer, uint32 *tsp_address);
 void tsp_stream_load_refs_native(uint32 peer_overlay, XportMemoryRef filename, uint32 filename_bytes, uint32 index);
 void tsp_resource_register_native(uint32 peer_overlay, uint32 index, uint32 data, uint32 bytes, uint32 streaming);
 void tsp_resource_forget_native(uint32 allocation);
@@ -681,32 +959,32 @@ sint32 tsp_resource_span_native(uint32 root, uint32 *data, uint32 *bytes);
 void printf_host_string_integer_guest(uint32 format, uint32 format_bytes, const char *string, uint32 string_bytes, sint32 value);
 
 /* four-slot texture residency selection */
-void sub_800540AC(void);
-void sub_80053B04(void);
-uint32 sub_800540C8(uint32 texture);
-uint32 sub_80053B20(uint32 texture);
-void sub_80054100(void);
-void sub_80053B58(void);
-uint32 sub_80054238(uint32 texture);
-uint32 sub_80053C90(uint32 texture);
-void sub_80054298(void);
+void level_reset_compartment_request(void);
+void multiplayer_reset_compartment_request(void);
+uint32 level_has_compartment(uint32 texture);
+uint32 multiplayer_has_compartment(uint32 texture);
+void level_find_missing_compartments(void);
+void multiplayer_find_missing_compartments(void);
+uint32 level_compartment_not_requested(uint32 texture);
+uint32 multiplayer_compartment_not_requested(uint32 texture);
+void level_find_replaceable_compartments(void);
 
 /* texture requests and animation records */
-void sub_8005439C(void);
-void sub_80053DF4(void);
-void sub_80054498(uint32 entry, uint32 group);
-void sub_80053EF0(uint32 entry, uint32 group);
-void sub_80054554(uint32 index);
-void sub_80053FAC(uint32 index);
-void sub_80054580(void);
-void sub_80053FD8(void);
-void sub_800545D8(uint32 resource, uint32 count, uint32 index);
-void sub_80054030(uint32 resource, uint32 count, uint32 index);
+void level_update_compartments(void);
+void multiplayer_update_compartments(void);
+void level_apply_face_frame(const TSP_ANIMATION *entry, uint32 group);
+void multiplayer_apply_face_frame(const TSP_ANIMATION *entry, uint32 group);
+void level_clear_face_animations(uint32 index);
+void multiplayer_clear_face_animations(uint32 index);
+void level_reset_face_animations(void);
+void multiplayer_reset_face_animations(void);
+void level_load_face_animations(uint32 data, uint32 offset, uint32 count, uint32 index);
+void multiplayer_load_face_animations(uint32 data, uint32 offset, uint32 count, uint32 index);
 void sub_80089B04(uint32 category, uint32 code);
 /* animation advancement and frame assignment */
-void sub_80054198(uint32 id);
-void sub_80054990(uint32 id, uint32 frame);
-void sub_800543E8(uint32 id, uint32 frame);
+void multiplayer_advance_face_animation(uint32 id);
+void level_set_face_frame(uint32 id, uint32 frame);
+void multiplayer_set_face_frame(uint32 id, uint32 frame);
 
 /* object effects, rendering, contact and teardown */
 void sub_80054AB8(uint32 owner);
@@ -734,7 +1012,7 @@ void sub_80055628(uint32 owner);
 void sub_800563E8(void);
 
 /* enemy contact response */
-uint32 sub_80055864(uint32 owner, uint32 part, uint32 target, uint32 target_index);
+uint32 level_handle_part_hit(uint32 owner, uint32 part, uint32 target, uint32 target_index);
 
 /* enemy rendering and teardown */
 void sub_8005608C(uint32 owner, uint32 view);
@@ -1152,8 +1430,8 @@ uint32 sub_8005E7B0(uint32 instance, uint32 data);
 
 /* retained frame loop and slot reset */
 void sub_800616D4(void);
-void sub_8006192C(void);
-void sub_8005CFDC(void);
+void level_reset_statistics(void);
+void level2p_reset_statistics(void);
 /* retained shutdown boundary */
 void sub_8005CC20(void);
 
@@ -1167,9 +1445,9 @@ void sub_80061D08(uint32 player, uint32 mode);
 void sub_80061DE0(void);
 void sub_8005D45C(void);
 
-/* src/batch_87.c */
-void sub_8006210C(void);
-void sub_80062298(uint32 mode);
+/* src/level_exit.c */
+void level_publish_result(void);
+void level_exit(uint32 mode);
 
 /* src/batch_88.c */
 void sub_80062358(void);
@@ -1186,7 +1464,7 @@ void sub_8008B3CC(void);
 void sub_8008B3DC(void);
 
 /* src/batch_92.c */
-void sub_8006463C(uint32 mode);
+void level_show_return_screen(uint32 mode);
 void sub_8006488C(uint32 object, uint32 property);
 
 /* src/batch_93.c */
@@ -1252,15 +1530,15 @@ void sub_80040618(uint32 owner, uint32 index, uint32 property, uint32 threshold)
 void sub_800408B4(uint32 owner, uint32 target, uint32 property, uint32 threshold);
 
 /* src/batch_104.c */
-void sub_8004131C(void);
-void sub_800418B8(uint32 index);
+void level_reset_sample_banks(void);
+void level_release_sample_bank(uint32 index);
 
 /* src/batch_105.c */
-uint32 sub_80042250(uint32 bank, sint32 sample, uint32 owner, uint32 volume, uint32 spread, uint32 pitch, uint32 variation, uint32 unused, uint32 repeat, uint32 channel, uint32 mode);
+uint32 level_restart_voice(uint32 bank, sint32 sample, uint32 owner, uint32 volume, uint32 spread, uint32 pitch, uint32 variation, uint32 unused, uint32 repeat, uint32 channel, uint32 mode);
 void sub_800427CC(void);
 
 /* src/batch_106.c */
-uint32 sub_80041FC4(uint32 bank, sint32 sample, uint32 owner, uint32 volume, uint32 spread, uint32 pitch, uint32 variation, uint32 state, uint32 priority, uint32 mode, uint32 flags);
+uint32 level_play_voice_zero(uint32 bank, sint32 sample, uint32 owner, uint32 volume, uint32 spread, uint32 pitch, uint32 variation, uint32 state, uint32 priority, uint32 mode, uint32 flags);
 
 /* src/batch_108.c */
 void sub_80044120(uint32 owner);
@@ -1279,323 +1557,330 @@ void sub_80090578(uint32 owner);
 uint32 sub_800708F0(uint32 x, uint32 y, uint32 z, uint32 direction, uint32 red, uint32 green, uint32 blue, uint32 end_red, uint32 end_green, uint32 end_blue, sint32 count, uint32 lifetime, uint32 parameter);
 uint32 sub_8006BB08(uint32 x, uint32 y, uint32 z, uint32 direction, uint32 red, uint32 green, uint32 blue, uint32 end_red, uint32 end_green, uint32 end_blue, sint32 count, uint32 lifetime, uint32 parameter);
 
-void shell_sub_8004DE14(void);
-void shell_sub_8004DC40(void);
+void shell_fade_out(void);
 
-/* src/batch_118.c */
-void sub_8003DFBC(uint32 screen, uint32 event);
+/* src/audio_menu.c */
+void audio_menu_event(SCREEN_STATE *screen, uint32 event);
 
-void shell_sub_8004E0BC(uint32 data, uint32 name);
-void shell_sub_80040DB0(uint32 screen, sint32 selection);
-void sub_80040EC0(uint32 screen, uint32 mode);
-void shell_sub_80040E64(uint32 screen, uint32 enabled);
+void shell_load_screen_resource(SCREEN_STATE *screen, const char *name, uint8 generated_path);
+void calibration_select_feedback(SCREEN_STATE *screen, sint32 selection);
+void calibration_set_mode(SCREEN_STATE *screen, uint32 mode);
+void calibration_show_group_images(SCREEN_STATE *screen, uint32 enabled);
 
 /* src/batch_119.c */
-void sub_8003FFDC(uint32 screen);
+void calibration_enter(SCREEN_STATE *screen);
 
-void shell_sub_80040D10(void);
-void sub_80040B78(uint32 screen, uint32 axis, uint32 output_x, uint32 output_y);
-uint32 shell_sub_8006349C(void);
-void shell_sub_80063510(uint32 bank, sint32 sample, uint32 voice, uint32 left, uint32 right, uint32 rate, uint32 variation);
+void calibration_reset_stick(void);
+void calibration_sample(SCREEN_STATE *screen, uint32 axis, STICK_POINT *output);
 
 /* src/batch_120.c */
-void sub_80040100(uint32 screen, uint32 event);
+void calibration_event(SCREEN_STATE *screen, uint32 event);
 
-void shell_sub_8004E1B8(uint32 data, uint32 menu);
 
 /* src/batch_122.c */
-void sub_80040FBC(uint32 screen);
+void calibration_draw(SCREEN_STATE *screen);
 
-uint32 shell_sub_8005F258(uint32 button);
 
 /* src/batch_123.c */
-uint32 sub_800410BC(uint32 screen);
+uint32 calibration_input(SCREEN_STATE *screen);
 
-uint32 sub_80042710(uint32 screen);
-uint32 sub_80042858(uint32 screen);
+uint32 movie_is_briefing(SCREEN_STATE *screen);
+uint32 movie_is_gallery(SCREEN_STATE *screen);
 uint32 draft_missing_call(uint32 address, ...);
 
 /* src/batch_124.c */
-void sub_80041E68(uint32 screen);
+void movie_screen_event(SCREEN_STATE *screen);
 
 /* src/batch_126.c */
-void sub_80042A88(uint32 position);
-void sub_80042F94(uint32 screen, uint32 event);
+void shell_copy_frame_border(const DVECTOR *position);
+void layout_menu_event(SCREEN_STATE *screen, uint32 event);
 
-/* src/batch_127.c */
-void sub_800438A4(uint32 screen, uint32 event);
-void shell_sub_80043DF0(uint32 screen);
-void sub_80044284(uint32 screen);
+/* src/controls_menu.c */
+void controls_menu_event(SCREEN_STATE *screen, uint32 event);
+void controls_bind_player(SCREEN_STATE *screen);
+void controls_update_visibility(SCREEN_STATE *screen);
 
-/* src/batch_129.c */
-void sub_80046914(uint32 screen);
-void sub_80046BEC(uint32 screen);
-void sub_80046D2C(uint32 screen);
+void enigma_reset(void);
+void enigma_disarm(void);
+void enigma_open(SCREEN_STATE *screen);
+void enigma_clear_letters(SCREEN_STATE *screen);
+void enigma_close(SCREEN_STATE *screen);
+void enigma_handle_event(SCREEN_STATE *screen, uint32 event);
 
-/* src/batch_130.c */
-void sub_80046D5C(uint32 screen, uint32 event);
-void sub_80047EE4(uint32 screen);
-void sub_80048658(uint32 screen);
+typedef struct
+{
+    uint16 mode, width, x, y, image_width, image_height;
+    uint32 final_frame, stream_parameter;
+    uint16 volume;
+    uint32 (*poll_input)(void);
+    uint8 export_frame;
+    uint16 export_x, export_y;
+} MOVIE_SETTINGS;
 
-/* src/batch_131.c */
-sint32 sub_800486A8(uint32 screen, uint32 name);
-
-/* src/batch_132.c */
-void sub_8004893C(uint32 screen, uint32 code);
+typedef struct
+{
+    char path[28];
+    uint32 last_frame;
+    uint8 script_flag, framed, present;
+    MOVIE_SETTINGS settings;
+} SHELL_MOVIE;
 
 /* src/batch_133.c */
-uint32 sub_8004BCD8(uint32 screen, uint32 descriptor);
+uint32 shell_configure_movie(SCREEN_STATE *screen, const MOVIE_SETTINGS *descriptor);
 
-/* src/batch_134.c */
-void sub_8004C860(uint32 group, uint32 mode);
-void sub_8004C948(uint32 group);
+/* src/shell_render.c */
+void shell_draw_image(SHELL_IMAGE *image, uint32 mode);
+void shell_draw_widget(const SHELL_WIDGET *widget);
+uint32 shell_draw_animations(SCREEN_STATE *screen);
 
-/* src/batch_135.c */
-void sub_8004CBC0(uint32 group);
-void sub_8004CD58(uint32 group);
-void sub_8004CE68(uint32 group);
-void sub_8004CEC8(uint32 group);
-void sub_8004CF44(uint32 group);
+/* src/shell_group_render.c */
+void shell_draw_group_selection(SHELL_GROUP *group, uint32 mode);
+void shell_draw_selection_when_focused(SHELL_GROUP *group, uint32 mode);
+void shell_draw_focus_alternatives(SHELL_GROUP *group, uint32 mode);
+void shell_draw_all_with_highlight(SHELL_GROUP *group);
+void shell_draw_list_with_focus(SHELL_GROUP *group);
+void shell_draw_focused_selection(SHELL_GROUP *group);
+void shell_draw_selection_end_color(SHELL_GROUP *group);
+void shell_draw_all_group_items(SHELL_GROUP *group);
+void shell_draw_selected_list_image(SHELL_GROUP *group);
+void shell_draw_focused_images(SHELL_GROUP *group);
+void shell_draw_current_image(SHELL_GROUP *group);
+void shell_draw_list_when_focused(SHELL_GROUP *group);
+void shell_draw_highlight_on_focus(SHELL_GROUP *group);
+uint32 shell_draw_groups(SCREEN_STATE *screen, uint32 override);
 
-/* src/batch_136.c */
-void sub_8004E290(sint32 sample);
-void sub_8004E39C(uint32 voice);
 
 /* src/batch_137.c */
-void sub_8004E664(uint32 screen);
-void sub_8004E980(uint32 screen);
-void sub_8004E9A4(uint32 screen);
+void gallery_menu_enter(SCREEN_STATE *screen);
+void gallery_menu_leave(SCREEN_STATE *screen);
+void gallery_menu_release(SCREEN_STATE *screen);
 
 /* src/batch_138.c */
-void sub_8004E9D4(uint32 screen, uint32 event);
+void gallery_menu_event(SCREEN_STATE *screen, uint32 event);
 
 /* src/batch_139.c */
-void sub_8004F5A8(uint32 screen);
-uint32 sub_8004F72C(uint32 screen);
+void gallery_menu_draw(SCREEN_STATE *screen);
+uint32 gallery_menu_input(SCREEN_STATE *screen);
 
 /* src/batch_140.c */
-void sub_8004FDAC(uint32 screen);
-void sub_8004FF0C(uint32 screen);
-void sub_8004FF30(uint32 screen);
+void mission_menu_enter(SCREEN_STATE *screen);
+void mission_menu_leave(SCREEN_STATE *screen);
+void mission_menu_release(SCREEN_STATE *screen);
 
 /* src/batch_141.c */
-void sub_8004FF60(uint32 screen, uint32 event);
+void mission_menu_event(SCREEN_STATE *screen, uint32 event);
 
 /* src/batch_142.c */
-void sub_800506A4(uint32 screen);
-uint32 sub_80050C38(uint32 mission, uint32 level);
-sint32 sub_80050CAC(uint32 mission, uint32 level);
+void mission_hide_detail_images(SCREEN_STATE *screen);
+uint32 mission_stage_available(uint32 mission, uint32 level);
+sint32 mission_medal_count(uint32 mission, uint32 level);
 
-void sub_80051568(uint32 screen, uint32 show);
-void sub_800519EC(uint32 screen, uint32 mode, uint32 mission);
-void sub_80051A50(uint32 screen);
-void sub_80050D20(uint32 screen, uint32 mission, uint32 show);
+void mission_menu_show_missions(SCREEN_STATE *screen, uint32 show);
+void mission_menu_set_page(SCREEN_STATE *screen, uint32 mode, uint32 mission);
+void mission_menu_draw(SCREEN_STATE *screen);
+void mission_menu_show_stages(SCREEN_STATE *screen, uint32 mission, uint32 show);
 
-uint32 sub_80051EC0(uint32 source, uint32 parameters, sint16 flags, uint32 color, uint32 callback);
+SHELL_MODEL *shell_create_animated_model(const uint8 *data, uint32 bytes, sint16 flags);
 
-void sub_80055A00(void);
-void sub_80055A08(uint32 model, uint32 ordering);
-uint32 sub_80055BFC(uint32 model);
-sint32 sub_80055CF8(uint32 model);
+void shell_draw_normals_noop(void);
+void shell_draw_bounds(SHELL_MODEL *model, uint32 *ordering);
+uint32 shell_prepare_blended_faces(SHELL_MODEL *model, const SHELL_TEXTURE_LIST *list);
+sint32 shell_update_normal_uv(SHELL_MODEL *model, const SHELL_TEXTURE_LIST *list);
 
-void sub_800564AC(uint32 screen);
-void sub_800565D8(uint32 screen);
-void sub_800565FC(uint32 screen);
-void sub_8005662C(uint32 screen, uint32 event);
-void sub_80056A04(uint32 screen);
+void options_enter(SCREEN_STATE *screen);
+void options_leave(SCREEN_STATE *screen);
+void options_release(SCREEN_STATE *screen);
+void options_event(SCREEN_STATE *screen, uint32 event);
+void options_draw(SCREEN_STATE *screen);
 
 /* src/batch_147.c */
-void sub_80057DCC(uint32 screen);
-void sub_80057F64(uint32 screen);
-void sub_80057F88(uint32 screen);
-void sub_80057FB8(uint32 screen, uint32 event);
-void sub_800583A8(uint32 screen);
+void play_menu_enter(SCREEN_STATE *screen);
+void play_menu_leave(SCREEN_STATE *screen);
+void play_menu_release(SCREEN_STATE *screen);
+void play_menu_event(SCREEN_STATE *screen, uint32 event);
+void play_menu_draw(SCREEN_STATE *screen);
 
 /* src/batch_148.c */
-void sub_8005ACA4(uint32 group);
-void sub_8005A99C(uint32 screen);
-void sub_8005AD4C(uint32 screen);
-void sub_8005AD70(uint32 screen);
-void sub_8005BE70(uint32 screen);
+void uniform_menu_apply_unlocks(SHELL_GROUP *group);
+void uniform_menu_enter(SCREEN_STATE *screen);
+void uniform_menu_leave(SCREEN_STATE *screen);
+void uniform_menu_release(SCREEN_STATE *screen);
+void uniform_menu_draw(SCREEN_STATE *screen);
 
 /* src/batch_149.c */
-void sub_8005ADA0(uint32 screen, uint32 event);
+void uniform_menu_event(SCREEN_STATE *screen, uint32 event);
 
 /* src/batch_150.c */
-void sub_8005C454(uint32 screen, uint8 visible, uint8 primary);
-void sub_8005C39C(uint32 screen);
-void sub_8005C400(uint32 screen);
-void sub_8005C424(uint32 screen);
-void sub_8005CDA8(uint32 screen);
+void war_menu_show_confirmation(SCREEN_STATE *screen, uint8 visible, uint8 primary);
+void war_menu_enter(SCREEN_STATE *screen);
+void war_menu_leave(SCREEN_STATE *screen);
+void war_menu_release(SCREEN_STATE *screen);
+void war_menu_draw(SCREEN_STATE *screen);
 
 /* src/batch_151.c */
-void sub_8005C5D0(uint32 screen, uint32 event);
+void war_menu_event(SCREEN_STATE *screen, uint32 event);
 
-/* src/batch_152.c */
-void sub_8005D590(void);
+/* src/campaign.c */
+void progress_apply_result(uint8 advance);
+void progress_advance(void);
+void progress_carry_supplies(void);
+void progress_update_stats(void);
+void progress_grant_awards(void);
+void progress_unlock_rewards(void);
+uint32 progress_earned_cheat(uint8 stored_scores);
+uint32 progress_new_awards(uint8 stored_scores);
 
-/* src/batch_153.c */
-void sub_800622D8(uint8 advance);
-void sub_80062498(void);
-void shell_sub_800625BC(void);
-void sub_80062694(void);
-void sub_800628A4(void);
-void sub_8006294C(void);
-uint32 sub_80062B48(uint8 stored_scores);
-uint32 sub_80062C6C(uint8 stored_scores);
-
-/* src/batch_154.c */
-uint32 sub_80062F50(uint32 resource);
 
 /* src/batch_155.c */
-void sub_80063188(uint8 volume, uint8 crossmix);
+void shell_mix_cd_audio(uint8 volume, uint8 crossmix);
 
 /* src/batch_156.c */
-void sub_80066E08(uint32 screen);
-void sub_80066EA4(uint32 screen);
-void sub_80066EC8(uint32 screen);
-void sub_80066EF8(uint32 screen, uint32 event);
-void sub_8006743C(uint32 screen);
+void video_menu_enter(SCREEN_STATE *screen);
+void video_menu_leave(SCREEN_STATE *screen);
+void video_menu_release(SCREEN_STATE *screen);
+void video_menu_event(SCREEN_STATE *screen, uint32 event);
+void video_menu_draw(SCREEN_STATE *screen);
 
 /* src/batch_157.c */
-uint32 sub_80067584(uint32 screen);
+uint32 video_menu_input(SCREEN_STATE *screen);
 
 /* src/batch_158.c */
-void sub_80067A9C(uint32 screen);
-void sub_80067AE4(uint32 screen);
-void sub_80067B08(uint32 screen);
-void sub_80067B38(uint32 screen);
-void sub_800684C0(uint32 screen);
+void secret_menu_enter(SCREEN_STATE *screen);
+void secret_menu_leave(SCREEN_STATE *screen);
+void secret_menu_release(SCREEN_STATE *screen);
+void secret_menu_refresh_cheats(SCREEN_STATE *screen);
+void secret_menu_draw(SCREEN_STATE *screen);
 
 /* src/batch_159.c */
-void sub_80067C74(uint32 screen, uint32 event);
-uint32 sub_800684E4(uint32 screen);
+void secret_menu_event(SCREEN_STATE *screen, uint32 event);
+uint32 secret_menu_input(SCREEN_STATE *screen);
 
 /* src/batch_160.c */
-void sub_80068C9C(uint32 screen);
-void sub_80069084(uint32 screen);
-void sub_80069230(uint32 screen);
-void sub_80069254(uint32 screen);
-void sub_80069924(uint32 screen);
+void multiplayer_options_enter(SCREEN_STATE *screen);
+void multiplayer_refresh_maps(SCREEN_STATE *screen);
+void multiplayer_options_leave(SCREEN_STATE *screen);
+void multiplayer_options_release(SCREEN_STATE *screen);
+void multiplayer_options_draw(SCREEN_STATE *screen);
 
-/* src/batch_161.c */
-void sub_80069284(uint32 screen, uint32 event);
-uint32 sub_80069948(uint32 screen);
+/* src/multiplayer_options.c */
+void multiplayer_options_event(SCREEN_STATE *screen, uint32 event);
+uint32 multiplayer_options_input(SCREEN_STATE *screen);
 
 /* src/batch_162.c */
-void sub_80069EE4(uint32 screen);
-void sub_8006A2D8(uint32 screen);
-void sub_8006A2FC(uint32 screen);
-void sub_8006A32C(uint32 screen, uint32 event);
-void sub_8006A5DC(uint32 screen);
+void medals_menu_enter(SCREEN_STATE *screen);
+void medals_menu_leave(SCREEN_STATE *screen);
+void medals_menu_release(SCREEN_STATE *screen);
+void medals_menu_event(SCREEN_STATE *screen, uint32 event);
+void medals_menu_draw(SCREEN_STATE *screen);
 
 /* src/batch_163.c */
-uint32 sub_8006A600(uint32 screen);
-void sub_8006AB0C(uint32 screen);
-void sub_8006ABA4(uint32 screen);
-void sub_8006ABC8(uint32 screen);
-void sub_8006ABF8(uint32 screen, uint32 item, uint8 enabled);
-void sub_8006AC0C(uint32 screen, uint8 hidden, uint32 mode);
+uint32 medals_menu_input(SCREEN_STATE *screen);
+void postmission_enter(SCREEN_STATE *screen);
+void postmission_leave(SCREEN_STATE *screen);
+void postmission_release(SCREEN_STATE *screen);
+void postmission_enable_group(SCREEN_STATE *screen, SHELL_GROUP *item, uint8 enabled);
+void postmission_set_prompt(SCREEN_STATE *screen, uint8 hidden, uint32 mode);
 
 /* src/batch_164.c */
-void sub_8006C018(uint32 screen);
+void postmission_draw(SCREEN_STATE *screen);
 
 /* src/batch_165.c */
-void sub_8006B664(uint32 screen, uint32 event);
+void postmission_event(SCREEN_STATE *screen, uint32 event);
 
 /* src/batch_166.c */
-uint32 sub_8006C03C(uint32 screen);
-void sub_8006CA5C(uint32 screen);
-void sub_8006CA80(uint32 screen);
-void sub_8006CAB0(uint32 screen, uint32 event);
-void sub_8006CC78(uint32 screen);
+uint32 postmission_input(SCREEN_STATE *screen);
+void slide_menu_leave(SCREEN_STATE *screen);
+void slide_menu_release(SCREEN_STATE *screen);
+void slide_menu_event(SCREEN_STATE *screen, uint32 event);
+void slide_menu_draw(SCREEN_STATE *screen);
 
-void shell_load_screen_resource_host(uint32 data, const char *name);
 
 /* src/batch_167.c */
-void sub_8006C858(uint32 screen);
+void video_select_sequence(const SHELL_GROUP *descriptor);
+void shell_load_slide(SCREEN_STATE *screen, const char *prefix, sint32 chapter, sint32 page);
+void slide_menu_enter(SCREEN_STATE *screen);
 
 /* src/batch_168.c */
-void sub_8006D370(uint32 screen);
-void sub_8006D394(uint32 screen);
-void sub_8006D3C4(uint32 screen, uint32 event);
-void sub_8006D5DC(uint32 screen);
+void dwiemp_menu_leave(SCREEN_STATE *screen);
+void dwiemp_menu_release(SCREEN_STATE *screen);
+void dwiemp_menu_event(SCREEN_STATE *screen, uint32 event);
+void dwiemp_menu_draw(SCREEN_STATE *screen);
 
 /* src/batch_169.c */
-uint32 sub_8006CC9C(uint32 screen);
-uint32 sub_8006D600(uint32 screen);
+uint32 slide_menu_input(SCREEN_STATE *screen);
+uint32 dwiemp_menu_input(SCREEN_STATE *screen);
 
 /* src/batch_170.c */
-void sub_8006FCC4(uint32 screen);
-void sub_8006FD3C(uint32 screen);
-void sub_8006FD60(uint32 screen);
-void sub_8006FD90(uint32 screen, uint32 event);
-void sub_8007006C(uint32 screen);
-void sub_80070620(uint32 screen);
+void developer_enter(SCREEN_STATE *screen);
+void developer_leave(SCREEN_STATE *screen);
+void developer_release(SCREEN_STATE *screen);
+void developer_event(SCREEN_STATE *screen, uint32 event);
+void developer_hide_images(SCREEN_STATE *screen);
+void developer_draw(SCREEN_STATE *screen);
 
 /* src/batch_171.c */
-void sub_800700E8(uint32 screen);
-void sub_80070178(uint32 screen, uint32 category);
-uint32 sub_80070644(uint32 screen);
+void developer_show_missions(SCREEN_STATE *screen);
+void developer_show_stages(SCREEN_STATE *screen, uint32 category);
+uint32 developer_input(SCREEN_STATE *screen);
 
 /* src/batch_172.c */
-void sub_80070BDC(uint32 screen);
-void sub_80070CBC(uint32 screen);
-void sub_80070D00(uint32 screen);
-void sub_80070D30(uint32 screen);
-void sub_80071B00(uint32 screen, uint32 event);
-void sub_80071DB0(uint32 screen);
+void evaluation_enter(SCREEN_STATE *screen);
+void evaluation_leave(SCREEN_STATE *screen);
+void evaluation_release(SCREEN_STATE *screen);
+void evaluation_select_gun_image(SCREEN_STATE *screen);
+void evaluation_event(SCREEN_STATE *screen, uint32 event);
+void evaluation_draw(SCREEN_STATE *screen);
 
 /* src/batch_173.c */
-void sub_80071374(uint32 screen, sint32 value, uint32 destination);
-void sub_80071778(uint32 screen, uint32 frame);
-void sub_80071834(uint32 screen, uint32 text, uint32 packets, uint32 x, uint32 y);
-uint32 sub_80071EE8(uint32 screen);
+void evaluation_format_number(SCREEN_STATE *screen, uint32 value, uint32 row);
+void evaluation_layout_stat_frame(SCREEN_STATE *screen, uint32 frame);
+void evaluation_layout_digits(SCREEN_STATE *screen, uint32 row, uint32 frame, uint32 x, uint32 y);
+uint32 evaluation_input(SCREEN_STATE *screen);
 
 /* src/batch_175.c */
-void sub_800722C8(uint32 screen);
-void sub_80072310(uint32 screen);
-void sub_80072334(uint32 screen);
-void sub_80072364(uint32 screen);
-void sub_80072554(uint32 screen, uint32 group);
-void sub_80072754(uint32 screen, uint32 event);
-void sub_80072AE4(uint32 screen);
+void commendation_enter(SCREEN_STATE *screen);
+void commendation_leave(SCREEN_STATE *screen);
+void commendation_release(SCREEN_STATE *screen);
+void commendation_refresh_page(SCREEN_STATE *screen);
+void commendation_show_awards(SCREEN_STATE *screen, SHELL_GROUP *group);
+void commendation_event(SCREEN_STATE *screen, uint32 event);
+void commendation_draw(SCREEN_STATE *screen);
 
 /* src/batch_176.c */
-uint32 sub_80072B08(uint32 screen);
-void sub_80072FBC(uint32 screen);
-void sub_800730F4(uint32 screen);
-void sub_80073138(uint32 screen);
-void sub_80073168(uint32 screen);
-void sub_80073264(uint32 screen);
-void sub_8007336C(uint32 screen);
+uint32 commendation_input(SCREEN_STATE *screen);
+void postmission_evaluation_enter(SCREEN_STATE *screen);
+void postmission_evaluation_leave(SCREEN_STATE *screen);
+void postmission_evaluation_release(SCREEN_STATE *screen);
+void postmission_show_awards(SCREEN_STATE *screen);
+void postmission_show_failure(SCREEN_STATE *screen);
+void postmission_show_cheat(SCREEN_STATE *screen);
 
 /* src/batch_178.c */
-void sub_80073CEC(uint32 screen, uint32 value, uint32 destination);
-void sub_800741A4(uint32 screen, uint32 frame);
-void sub_80074260(uint32 screen, uint32 text, uint32 packets, uint32 x, uint32 y);
+void postmission_format_number(SCREEN_STATE *screen, uint32 value, uint32 row);
+void postmission_layout_stat_frame(SCREEN_STATE *screen, uint32 frame);
+void postmission_layout_digits(SCREEN_STATE *screen, uint32 row, uint32 frame, uint32 x, uint32 y);
 
 /* src/batch_179.c */
-void sub_8007452C(uint32 screen, uint32 event);
-void sub_80074A98(uint32 screen);
-void sub_80074ACC(uint32 screen);
-uint32 sub_80074BD0(uint32 screen);
+void postmission_evaluation_event(SCREEN_STATE *screen, uint32 event);
+void postmission_evaluation_draw(SCREEN_STATE *screen);
+void postmission_submit_stat_packets(SCREEN_STATE *screen);
+uint32 postmission_evaluation_input(SCREEN_STATE *screen);
 
-/* src/batch_180.c */
-void sub_80074F9C(uint32 screen);
-void sub_80074FF0(uint32 screen);
-void sub_80075130(uint32 screen);
+/* src/name_entry.c */
+void name_entry_begin(SCREEN_STATE *screen);
+void name_entry_clear_images(SCREEN_STATE *screen);
+void name_entry_release(SCREEN_STATE *screen);
 
 /* src/batch_181.c */
-void sub_80075F20(uint32 screen);
-void sub_80076330(uint32 screen);
-uint32 sub_80076354(uint32 screen);
+void name_entry_select(SCREEN_STATE *screen);
+void name_entry_draw(SCREEN_STATE *screen);
+uint32 name_entry_input(SCREEN_STATE *screen);
 
 /* src/batch_182.c */
-void sub_80075160(uint32 screen, uint32 event);
+void name_entry_event(SCREEN_STATE *screen, uint32 event);
 
-/* src/batch_183.c */
-void sub_8006EB8C(void);
+/* src/shell_session.c */
+void shell_restore_progress(void);
 
 /* src/game_progress_save.c */
 sint32 progress_save(void);
@@ -1607,117 +1892,311 @@ sint32 progress_load_action(void);
 
 /* src/game_progress_save.c */
 uint32 progress_register_screen(uint32 load);
-void progress_enter_screen(uint32 screen, uint32 load);
+void progress_enter_screen(SCREEN_STATE *screen, uint32 load);
 
 /* src/game_shell.c */
-uint32 shell_sub_80045260(uint32 bytes);
-uint32 shell_sub_800451F0(uint32 bytes);
-sint32 shell_sub_8003CFD8(uint32 bytes);
-uint32 shell_sub_8005F7A0(uint32 packet_count, uint32 secondary);
-uint32 shell_sub_8005F89C(uint32 mode, uint32 background, uint32 red, uint32 green, uint32 blue);
-void shell_sub_800619C0(uint32 state);
-uint32 shell_sub_8005F580(uint32 filename, uint32 unused, uint32 work_buffer);
-uint32 shell_resource_find(uint32 resource, uint32 name, uint32 *index);
-void shell_sub_8006118C(uint32 mode);
-void shell_sub_800767E0(uint32 data, uint32 texture);
-uint32 shell_sub_8003D500(uint32 list);
-sint32 shell_sub_8003D594(uint32 texture, uint32 flags, uint32 data);
-uint32 shell_sub_8003D3E8(uint32 data, uint32 flags, uint32 bytes);
-uint32 shell_sub_8003D3A0(uint32 data, uint32 bytes, uint32 flags);
-void shell_sub_80063834(uint8 volume);
-void shell_sub_800637FC(void);
-uint16 shell_sub_8006377C(uint32 sample, uint32 programs, uint32 header);
-sint32 shell_sub_80063314(uint32 resource, uint32 slot);
-sint32 shell_sub_800638D4(uint32 resource, uint32 slot);
-uint32 shell_sub_8003BE58(void);
-uint32 shell_sub_8003BEE8(uint32 animation, sint32 mode);
-uint32 shell_sub_80048F14(uint32 owner);
-uint32 shell_sub_80048FB0(uint32 owner);
-uint32 shell_sub_8004904C(uint32 owner);
-uint32 shell_sub_800490F0(uint32 owner);
-uint32 shell_sub_80049190(uint32 owner);
-uint32 shell_sub_80049230(uint32 owner);
-uint32 shell_sub_80049E90(uint32 script, uint32 bytes);
-uint32 shell_sub_80041790(void);
-void shell_sub_8005D590(void);
-void shell_sub_800419E8(uint32 screen);
-void shell_sub_80056CB4(uint32 first, uint32 second);
-uint32 shell_sub_8004D9D8(void);
-void shell_sub_80060C7C(void);
-void shell_sub_80060B0C(void);
-void shell_sub_80063940(const void *media, const void *rectangle);
-void shell_sub_800631D0(void);
-uint32 shell_sub_8004D838(uint32 screen);
-sint32 shell_sub_8003D8EC(uint32 node);
-sint32 shell_sub_8003D890(uint32 list);
-uint32 shell_sub_8003D03C(void);
-void shell_sub_8004A8BC(void);
-uint32 shell_sub_80043518(void);
-uint32 shell_sub_8003D9D8(void);
-uint32 shell_sub_8006CDF8(void);
-uint32 shell_sub_8006C600(void);
-uint32 shell_sub_8006A888(void);
-uint32 shell_sub_80072D38(void);
-uint32 shell_sub_8006D760(void);
-uint32 shell_sub_80072038(void);
-uint32 shell_sub_80070960(void);
-uint32 shell_sub_80069C68(void);
-uint32 shell_sub_80063E30(void);
-uint32 shell_sub_80074D20(void);
-uint32 shell_sub_80067820(void);
-uint32 shell_sub_800687A0(void);
-uint32 shell_sub_80066830(void);
-uint32 shell_sub_8004FB30(void);
-uint32 shell_sub_8003FD60(void);
-uint32 shell_sub_80042C58(void);
-uint32 shell_sub_8003ECE0(void);
-uint32 shell_sub_80046690(void);
-uint32 shell_sub_8005A720(void);
-uint32 shell_sub_80056230(void);
-uint32 shell_sub_8005C120(void);
-uint32 shell_sub_80057B50(void);
-uint32 shell_sub_8006FA48(void);
-uint32 shell_sub_8004E3E0(void);
-uint32 shell_sub_80058928(void);
-void shell_sub_8005FE04(void);
-uint32 shell_sub_8005FC28(void);
-void shell_sub_80058FE0(uint32 screen);
-void shell_sub_80058CC8(uint32 screen);
-uint32 shell_sub_8004B10C(uint32 image, uint32 primary, uint32 secondary);
-uint32 shell_sub_8004B974(uint32 screen, uint32 primary, uint32 secondary);
-uint32 shell_sub_8004C21C(uint32 screen, uint32 primary, uint32 secondary);
-uint32 shell_sub_8004B2DC(uint32 screen, uint32 primary, uint32 secondary);
+SHELL_STATISTICS *shell_allocate_statistics(uint32 rows);
+uint32 shell_allocate_arena(uint32 bytes);
+sint32 shell_allocate_work_buffer(uint32 bytes);
+uint32 shell_init_display(uint32 packet_count, uint32 secondary);
+uint32 shell_set_display_mode(uint32 mode, uint32 background, uint32 red, uint32 green, uint32 blue);
+void shell_draw_loading(void);
+const SHELL_DIRECTORY *shell_open_archive(const char *filename, uint8 work_buffer);
+void shell_update_loading(uint32 mode);
+uint32 shell_decode_tim(uint8 *data, uint32 bytes, SHELL_TIM *tim);
+SHELL_TEXTURE *shell_append_texture(SHELL_TEXTURE_LIST *list);
+sint32 shell_upload_texture(SHELL_TEXTURE *texture, uint32 flags, uint8 *data, uint32 bytes, uint32 *consumed);
+SHELL_TEXTURE_LIST *shell_load_texture_list(uint8 *data, uint32 flags, uint32 bytes);
+SHELL_TEXTURE_LIST *shell_load_textures(uint8 *data, uint32 bytes, uint32 flags);
+SHELL_GROUP *shell_append_group(SCREEN_STATE *screen);
+SHELL_GROUP_ITEM *shell_append_group_item(SHELL_GROUP *owner);
+SHELL_IMAGE *shell_append_image(SHELL_GROUP *owner);
+SHELL_WIDGET *shell_append_widget(SHELL_GROUP *owner);
+SHELL_MOVIE *shell_create_movie(SCREEN_STATE *screen);
+uint32 movie_screens_create(void);
+void movie_screen_enter(SCREEN_STATE *screen);
+void shell_set_movie_buffers(uint8 *first, uint8 *second);
+uint32 shell_run_screen(void);
+typedef struct
+{
+    uint32 record;
+    uint32 stage;
+    uint32 stage_count;
+} MISSION;
+
+typedef struct
+{
+    uint16 ammo;
+    uint16 count;
+} WEAPON_RESULT;
+
+typedef struct
+{
+    uint8 objectives;
+    uint8 completed;
+    uint32 health;
+    uint32 success;
+    WEAPON_RESULT weapons[13];
+} MISSION_RESULT;
+
+extern MISSION_RESULT mission_result;
+extern MISSION missions[8];
+
+typedef struct
+{
+    uint16 ammo[13];
+    sint16 score;
+    uint32 health;
+    uint32 available;
+} STAGE_PROGRESS;
+
+typedef struct
+{
+    STAGE_PROGRESS stages[4];
+    uint32 gallery;
+    uint32 complete;
+} MISSION_PROGRESS;
+
+extern MISSION_PROGRESS campaign[10];
+
+typedef struct
+{
+    uint8 name[11];
+    uint8 player_mode;
+    uint32 shots;
+    uint32 hits;
+    uint32 evaluation_totals[10];
+    uint32 weapon_totals[13];
+    uint32 captain_dye;
+    uint32 characters;
+    uint32 maps;
+    uint32 refresh_evaluation;
+    uint32 evaluation_image;
+    uint32 mission;
+    uint32 stage;
+    uint32 awards;
+    uint32 unlocked_cheats;
+    uint32 active_cheats;
+} PLAYER_PROGRESS;
+
+extern PLAYER_PROGRESS player_progress;
+
+typedef struct
+{
+    uint32 shots;
+    uint32 hits;
+    uint32 hits_taken;
+    uint32 scripted_actions;
+    uint32 score;
+    uint32 reloads;
+    uint32 hit_groups[4];
+    uint32 part_hits[16];
+    uint32 objects_destroyed;
+} MISSION_STATS;
+
+extern MISSION_STATS mission_stats;
+
+typedef struct
+{
+    uint32 flow;
+    uint32 first_entry;
+    uint32 uniform[2];
+    uint32 stage;
+    uint32 mission;
+    uint32 unsaved;
+    uint32 has_profile;
+    uint32 mode;
+    uint32 previous_flow;
+} SHELL_SESSION;
+
+extern SHELL_SESSION shell_session;
+
+typedef struct
+{
+    uint8 input_enabled;
+    uint8 complete;
+    uint32 direction;
+    uint32 duration;
+    uint32 input_delay;
+    SHELL_COLOR fade;
+} SCREEN_TRANSITION;
+
+extern SCREEN_TRANSITION screen_transition;
+
+typedef struct
+{
+    uint32 variant, initial_selection;
+    uint8 demo_toggle, demo_requested, developer_requested;
+    uint16 sample_pair_delay, sample_zero_delay, pitch_sample_delay;
+    uint32 loop_voice, selection_voice, voice_frames, idle_frames;
+    uint8 waiting_for_voice;
+} TITLE_MENU;
+
+extern TITLE_MENU title_menu;
+
+typedef struct
+{
+    uint8 launch, choosing_mission;
+    uint32 mission, stage;
+} MISSION_MENU;
+
+typedef struct
+{
+    uint8 confirming;
+    uint32 choice;
+} WAR_MENU;
+
+typedef struct
+{
+    uint8 confirmed;
+    uint32 character;
+} UNIFORM_CHOICE;
+
+typedef struct
+{
+    uint8 return_to_title, return_to_evaluation, from_gallery, medals, skip_intro;
+} MOVIE_ROUTE;
+
+extern MISSION_MENU mission_menu;
+extern WAR_MENU war_menu;
+extern UNIFORM_CHOICE uniform_choices[2];
+extern MOVIE_ROUTE movie_route;
+SHELL_IMAGE *shell_find_image(SHELL_GROUP *group, uint32 index);
+SHELL_GROUP *shell_find_group(SCREEN_STATE *screen, const char *name);
+
+typedef struct
+{
+    uint32 invert_y;
+    uint32 auto_aim;
+    uint32 vibration;
+    uint32 auto_center;
+    uint32 zoom;
+    uint32 layout;
+} CONTROL_SETTINGS;
+
+typedef struct
+{
+    uint32 music_volume;
+    uint32 sound_mode;
+    uint32 effects_volume;
+    uint32 dialogue;
+    uint32 camera;
+    uint32 shake;
+    uint32 flash;
+    uint32 current_player;
+    CONTROL_SETTINGS controls[2];
+} GAME_SETTINGS;
+
+typedef struct
+{
+    uint32 game_type;
+    uint32 weapons;
+    uint32 map;
+} MULTIPLAYER_SETTINGS;
+
+typedef struct
+{
+    uint32 *items[8];
+} MENU_SETTINGS;
+
+extern GAME_SETTINGS game_settings;
+extern MULTIPLAYER_SETTINGS multiplayer_settings;
+extern const MENU_SETTINGS audio_options;
+extern const MENU_SETTINGS video_options;
+extern const MENU_SETTINGS multiplayer_options;
+extern const MENU_SETTINGS *control_options;
+typedef struct
+{
+    uint32 category, stage, choosing_stage, saved_category;
+    uint8 return_to_title;
+} DEVELOPER_MENU;
+
+extern DEVELOPER_MENU developer_menu;
+void shell_cycle_image(SHELL_GROUP *group, uint32 forward, const MENU_SETTINGS *options);
+void shell_move_selection(SCREEN_STATE *screen, uint32 forward);
+uint32 *menu_setting(const MENU_SETTINGS *options, uint32 item_id);
+void progress_clear_records(void);
+void progress_clear_metadata(void);
+void progress_default_name(void);
+
+typedef struct
+{
+    uint32 cursor;
+    uint8 text[11];
+    uint8 cancelled;
+} NAME_ENTRY;
+
+extern NAME_ENTRY name_entry;
+void missions_reset(void);
+void shell_reset_defaults(void);
+void shell_set_camera(const VECTOR *position, const SVECTOR *rotation);
+uint32 shell_select_settings(SCREEN_STATE *screen);
+sint32 shell_remove_texture(SHELL_TEXTURE *node);
+sint32 shell_release_textures(SHELL_TEXTURE_LIST *list);
+uint32 shell_release_work_buffer(void);
+void shell_link_screens(void);
+uint32 controls_menu_create(void);
+uint32 audio_menu_create(void);
+uint32 dwiemp_menu_create(void);
+uint32 slide_menu_create(void);
+uint32 postmission_create(void);
+uint32 postmission_evaluation_create(void);
+uint32 load_screen_create(void);
+uint32 commendation_create(void);
+uint32 evaluation_create(void);
+uint32 medals_menu_create(void);
+uint32 save_screen_create(void);
+uint32 name_entry_create(void);
+uint32 secret_menu_create(void);
+uint32 multiplayer_options_create(void);
+uint32 video_menu_create(void);
+uint32 mission_menu_create(void);
+uint32 calibration_create(void);
+uint32 layout_menu_create(void);
+uint32 briefing_create(void);
+uint32 enigma_menu_create(void);
+uint32 uniform_menu_create(void);
+uint32 options_create(void);
+uint32 war_menu_create(void);
+uint32 play_menu_create(void);
+uint32 developer_create(void);
+uint32 gallery_menu_create(void);
+uint32 title_menu_create(void);
+void shell_initialize(void);
+uint32 shell_run(void);
+void title_menu_update_availability(SCREEN_STATE *screen);
+void title_menu_enter(SCREEN_STATE *screen);
+uint32 shell_load_image(SHELL_IMAGE *image, const SHELL_DIRECTORY *primary, const SHELL_DIRECTORY *secondary, uint8 fallback);
+uint32 shell_load_backgrounds(SCREEN_STATE *screen, const SHELL_DIRECTORY *primary, const SHELL_DIRECTORY *secondary);
+uint32 shell_load_groups(SCREEN_STATE *screen, const SHELL_DIRECTORY *primary, const SHELL_DIRECTORY *secondary);
+uint32 shell_load_animations(SCREEN_STATE *screen, const SHELL_DIRECTORY *primary, const SHELL_DIRECTORY *secondary);
 
 /* src/batch_185.c */
-void sub_8006D050(uint32 screen);
+void dwiemp_menu_enter(SCREEN_STATE *screen);
 
 /* src/game_batch5.c */
-uint32 shell_sub_8003D078(uint32 name, uint32 unused, uint32 size_out, uint32 reuse_buffer);
-uint32 shell_sub_8003D0B4(uint32 name, uint32 size_out, uint32 buffer);
-uint32 shell_sub_8003D2CC(uint32 output, uint32 name, uint32 device_prefix);
-void shell_sub_8003DF34(uint32 screen);
-void shell_sub_8003DF68(uint32 screen);
-void shell_sub_8003DF8C(uint32 screen);
-void shell_sub_8003E994(uint32 screen);
-void shell_sub_800400AC(uint32 screen);
-void shell_sub_800400D0(uint32 screen);
-void shell_sub_80041DF0(uint32 screen);
-void shell_sub_80041E44(uint32 screen);
-void shell_sub_80042ED4(uint32 screen);
-void shell_sub_80042F40(uint32 screen);
-void shell_sub_80042F64(uint32 screen);
-void shell_sub_80043138(uint32 screen);
-void shell_sub_80043850(uint32 screen);
-void shell_sub_80043874(uint32 screen);
-void shell_sub_800448BC(uint32 screen);
-uint32 shell_sub_80042BAC(void);
-void shell_sub_800437A4(uint32 screen);
-void shell_sub_80048830(uint32 unused, uint32 bit);
-void shell_sub_80048A10(uint32 screen);
-uint32 shell_sub_8004BEEC(uint32 screen);
-void shell_sub_8004C7A0(uint32 element, uint32 mode);
-void shell_sub_8004CA40(uint32 element);
-void shell_sub_8004CCAC(uint32 element);
+const SHELL_DIRECTORY *shell_load_archive_file(const char *name, uint8 reuse_buffer);
+const SHELL_DIRECTORY *shell_read_archive_file(const char *name, SHELL_DIRECTORY *directory);
+char *shell_format_disc_path(char *output, uint32 capacity, const char *name, uint32 device_prefix);
+void audio_menu_enter(SCREEN_STATE *screen);
+void audio_menu_leave(SCREEN_STATE *screen);
+void audio_menu_release(SCREEN_STATE *screen);
+void audio_menu_draw(SCREEN_STATE *screen);
+void calibration_leave(SCREEN_STATE *screen);
+void calibration_release(SCREEN_STATE *screen);
+void movie_screen_leave(SCREEN_STATE *screen);
+void movie_screen_release(SCREEN_STATE *screen);
+void layout_menu_enter(SCREEN_STATE *screen);
+void layout_menu_leave(SCREEN_STATE *screen);
+void layout_menu_release(SCREEN_STATE *screen);
+void layout_menu_draw(SCREEN_STATE *screen);
+void controls_menu_leave(SCREEN_STATE *screen);
+void controls_menu_release(SCREEN_STATE *screen);
+void controls_menu_draw(SCREEN_STATE *screen);
+uint32 movie_poll_skip(void);
+void controls_menu_enter(SCREEN_STATE *screen);
+void enigma_menu_draw(SCREEN_STATE *screen);
+uint32 shell_draw_foreground(SCREEN_STATE *screen);
 void level2p_sub_80049D88(void);
 uint32 level2p_sub_80049E24(void);
 void level2p_sub_8005C828(void);
@@ -1790,52 +2269,104 @@ void sub_80062424(uint32 message);
 #define level2p_sub_80062424 sub_80062424
 
 /* src/batch_187.c */
-uint32 sub_80051A74(uint32 screen);
+uint32 mission_menu_input(SCREEN_STATE *screen);
 
 /* src/game_native_video.c */
-void native_render_movie_screen(uint32 screen);
-sint32 native_play_movie_original(uint32 media);
+void native_render_movie_screen(SCREEN_STATE *screen);
+sint32 shell_play_movie(const SHELL_MOVIE *movie);
 
 /* src/game_native_video.c */
 void native_movie_initialize(void);
 
 /* src/game_batch1.c */
-void shell_sub_80058FB0(uint32 screen);
-void shell_sub_8003F038(uint32 screen);
-uint32 shell_sub_80045234(void);
-void shell_sub_8005FB50(uint32 clear);
-void shell_sub_80058F8C(uint32 screen);
-uint32 shell_sub_8004DE8C(uint32 color);
-uint32 shell_sub_80053150(uint32 model);
-uint32 shell_sub_80052FE8(uint32 sequence);
-uint32 shell_model_build_packets(uint32 model, uint32 source, uint32 flags, XportMemoryRef color);
-void shell_sub_8003C30C(uint32 first, uint32 second, sint32 duration, uint32 output);
-void shell_sub_8003C448(uint32 first, uint32 second, sint32 duration, uint32 output);
-sint32 shell_sub_8003C110(uint32 animation);
-void shell_sub_8004DD9C(void);
-void shell_sub_8005A1EC(uint32 screen);
-uint32 shell_sub_8004BDB4(uint32 screen);
-void shell_sub_8004D694(uint32 color);
-void shell_sub_8004C710(uint32 group, uint32 mode);
-uint32 shell_sub_8004C51C(uint32 screen, uint32 override);
-void shell_sub_8004CAF4(uint32 group);
-uint32 shell_sub_8004BF74(uint32 screen);
-void shell_sub_80063A3C(uint32 parameters);
-void shell_sub_80063AA8(uint32 parameters);
-void shell_sub_8003CCEC(uint32 model, uint32 frame_parameters, uint32 alternate);
-sint32 shell_sub_8003C4AC(uint32 animation);
+void title_menu_release(SCREEN_STATE *screen);
+void briefing_release(SCREEN_STATE *screen);
+uint32 shell_release_arena(void);
+void shell_release_display(uint32 clear);
+void title_menu_leave(SCREEN_STATE *screen);
+uint32 shell_draw_fade(void);
+SHELL_SEQUENCE *shell_append_sequence(SHELL_MODEL *model);
+SHELL_MODEL_FRAME *shell_append_model_frame(SHELL_SEQUENCE *sequence);
+uint32 shell_model_build_packets(SHELL_MODEL *model, uint32 flags, const uint8 *color);
+void shell_fade_in(void);
+void title_menu_draw(SCREEN_STATE *screen);
+uint32 shell_draw_background(SCREEN_STATE *screen);
+void shell_step_color(SHELL_COLOR *color);
+void shell_apply_lighting(SHELL_TRANSFORM *parameters);
+void shell_apply_transform(SHELL_TRANSFORM *parameters);
+typedef struct SHELL_ANIM_ITEM SHELL_ANIM_ITEM;
+typedef struct SHELL_ANIMATION SHELL_ANIMATION;
+typedef struct SHELL_KEYFRAME SHELL_KEYFRAME;
+
+typedef struct
+{
+    uint32 vectors[16][4];
+    uint32 projection[3];
+} SHELL_POSE;
+
+_Static_assert(sizeof(SHELL_POSE) == 0x10C, "SST pose size");
+
+struct SHELL_KEYFRAME
+{
+    SHELL_ANIMATION *owner;
+    SHELL_KEYFRAME *next, *previous;
+    SHELL_POSE initial, current, step;
+    uint32 index, morph, sequence, elapsed, duration, vertex_shift;
+    sint32 event;
+    uint32 argument;
+};
+
+struct SHELL_ANIMATION
+{
+    SHELL_ANIM_ITEM *owner;
+    SHELL_KEYFRAME *first, *last, *current;
+    uint32 count;
+    uint8 alternate, prepared, allocate_vertices;
+    SVECTOR *vertices;
+    uint32 capacity;
+    uint32 (*accumulators)[4], (*steps)[4];
+};
+
+typedef struct
+{
+    SHELL_ANIM_ITEM *first, *last;
+    uint32 count;
+} SHELL_ANIM_LIST;
+
+struct SHELL_ANIM_ITEM
+{
+    SHELL_ANIM_LIST *owner;
+    SHELL_ANIM_ITEM *next, *previous;
+    SHELL_ANIMATION *animation;
+    char model_name[28], texture_name[28], second_texture_name[28];
+    uint32 flags, copy_transform[4], depth_bias, index;
+    uint8 hidden, shared, draw_copy;
+    SHELL_MODEL *model, *copy;
+    SHELL_TEXTURE_LIST *texture, *second_texture;
+};
+
+typedef void (*SHELL_ANIMATION_EVENT)(sint32 sample);
+void shell_animation_vector_step(const uint32 *first, const uint32 *second, sint32 duration, uint32 *output);
+void shell_animation_scalar_step(uint32 first, uint32 second, sint32 duration, uint32 *output);
+sint32 shell_prepare_animation(SHELL_ANIMATION *animation);
+void shell_apply_animation_pose(SHELL_MODEL *model, const SHELL_POSE *pose, uint32 alternate);
+sint32 shell_advance_animation(SHELL_ANIMATION *animation, SHELL_ANIMATION_EVENT on_event);
+uint32 shell_remove_animation_item(SHELL_ANIM_ITEM *item);
+sint32 shell_remove_animation_frame(SHELL_KEYFRAME *frame);
+sint32 shell_destroy_animation(SHELL_ANIMATION *animation);
+sint32 shell_skip_animation_frame(SHELL_ANIMATION *animation);
+SHELL_ANIMATION *shell_create_animation(SHELL_ANIM_ITEM *owner);
+SHELL_KEYFRAME *shell_append_animation_frame(SHELL_ANIMATION *animation, sint32 mode);
+SHELL_ANIM_ITEM *shell_append_animation_item(SCREEN_STATE *screen);
 
 /* src/game_batch2.c */
-uint32 shell_sub_80053C8C(uint32 model, uint32 flags);
-void shell_sub_80059030(uint32 screen, uint32 result);
-uint32 shell_sub_8004BAF0(uint32 screen);
-void shell_sub_8003F068(uint32 screen);
-void shell_sub_8003EF24(uint32 screen);
-void shell_sub_80060D1C(void);
-uint32 shell_sub_800496A0(uint32 group);
-uint32 shell_sub_800498E8(uint32 item);
-sint32 shell_sub_8003C028(uint32 frame);
-sint32 shell_sub_8003BE8C(uint32 animation);
+uint32 shell_draw_model(SHELL_MODEL *model, uint32 flags);
+void title_menu_event(SCREEN_STATE *screen, uint32 result);
+uint32 shell_release_layer_assets(SCREEN_STATE *screen);
+void briefing_set_image_names(SCREEN_STATE *screen);
+void briefing_enter(SCREEN_STATE *screen);
+void shell_shutdown(void);
+uint32 shell_remove_group(SHELL_GROUP *group);
 
 /* src/game_native_gpu.c */
 uint32 native_draw_sync(uint32 mode);
@@ -1843,35 +2374,31 @@ uint32 native_put_draw_env(uint32 guest_environment);
 uint32 native_put_disp_env(uint32 guest_environment);
 uint32 native_put_scanout_disp_env(uint32 guest_environment);
 uint32 native_draw_otag(uint32 guest_ordering_table);
-uint32 shell_sub_8004B894(uint32 screen);
-void shell_sub_8003FA7C(uint32 screen);
-uint32 shell_sub_8003FAA0(uint32 screen);
-void shell_sub_8004CDEC(uint32 group);
-void shell_sub_800630CC(void);
-void shell_sub_80063124(void);
+uint32 shell_release_animation_assets(SCREEN_STATE *screen);
+void briefing_draw(SCREEN_STATE *screen);
+uint32 briefing_input(SCREEN_STATE *screen);
 uint32 native_draw_sync_callback(uint32 callback);
 
 /* src/game_batch3.c */
-uint32 shell_sub_80053418(uint32 model);
-void shell_sub_80053798(uint32 source, uint32 destination);
-void shell_sub_800538C4(uint32 source, uint32 destination);
-uint32 sub_8005A430(uint32 screen);
-sint32 shell_sub_8003CA30(uint32 animation);
-uint32 shell_sub_8004C328(uint32 screen);
-uint32 shell_sub_80053358(uint32 model);
-uint32 shell_sub_80053070(uint32 frame);
-uint32 shell_sub_800532D0(uint32 sequence);
-uint32 shell_sub_800531D8(uint32 sequence);
-uint32 shell_sub_80053314(uint32 model);
-void shell_sub_8003F014(uint32 screen);
-void shell_sub_8003F6EC(uint32 screen, uint32 result);
-uint32 shell_sub_8005F5E4(uint32 resource);
-uint32 shell_sub_80049324(uint32 screen);
-uint32 shell_sub_800492D0(void);
-sint32 shell_sub_80049A6C(uint32 node);
-uint32 shell_sub_80049B54(uint32 node);
-sint32 shell_sub_80049DA8(uint32 node);
-uint32 shell_sub_80049C60(uint32 node);
+uint32 shell_step_lighting(SHELL_MODEL *model);
+void shell_expand_lighting(const SHELL_LIGHTING *source, SHELL_LIGHT_VALUES *destination);
+void shell_pack_lighting(const SHELL_LIGHT_VALUES *source, SHELL_LIGHTING *destination);
+uint32 title_menu_input(SCREEN_STATE *screen);
+uint32 shell_release_group_assets(SCREEN_STATE *screen);
+uint32 shell_release_model(SHELL_MODEL *model);
+uint32 shell_remove_model_frame(SHELL_MODEL_FRAME *frame);
+uint32 shell_clear_model_frames(SHELL_SEQUENCE *sequence);
+uint32 shell_remove_sequence(SHELL_SEQUENCE *sequence);
+uint32 shell_clear_sequences(SHELL_MODEL *model);
+void briefing_leave(SCREEN_STATE *screen);
+void briefing_event(SCREEN_STATE *screen, uint32 result);
+uint32 shell_release_shared_archive(void);
+uint32 shell_destroy_screen(SCREEN_STATE *screen);
+uint32 shell_destroy_screens(void);
+sint32 shell_remove_group_item(SHELL_GROUP *owner, SHELL_GROUP_ITEM *node);
+uint32 shell_remove_image(SHELL_GROUP *owner, SHELL_IMAGE *node);
+sint32 shell_release_movie(SCREEN_STATE *screen);
+uint32 shell_remove_widget(SHELL_GROUP *owner, SHELL_WIDGET *node);
 
 /* src/game_level_camera.c */
 uint32 level_sub_8008E354(uint32 object, uint32 bone, uint32 output, uint32 offset, uint32 matrix);
@@ -1923,16 +2450,16 @@ void level2p_sub_8008B804(uint32 plane);
 void level2p_sub_8008B028(uint32 output, uint32 first_point, uint32 origin, uint32 second_point);
 void level2p_sub_8008B2CC(uint32 view);
 void level2p_sub_80049B20(uint32 object);
-void level2p_sub_8004A164(uint32 offset, uint32 bytes, uint32 slot);
-void level2p_sub_80049D90(void);
-void level2p_sub_80049DF8(void);
-void level2p_sub_8004A23C(uint32 slot, uint32 count);
+void multiplayer_read_stream(uint32 offset, uint32 bytes, uint32 slot);
+void multiplayer_continue_stream(void);
+void multiplayer_initialize_files(void);
+void multiplayer_refill_music(uint32 slot, uint32 count);
 uint32 level2p_sub_80049E2C(uint32 output, uint32 input);
-uint32 level2p_sub_80049F28(uint32 filename);
-uint32 level2p_sub_8004A29C(uint32 filename, uint32 slot, uint32 count, uint32 buffer);
-void level2p_sub_8004A484(void);
-uint32 level2p_sub_8004AB7C(uint32 filename);
-uint32 level2p_sub_8004A4AC(uint32 filename, uint32 size_output, uint32 supplied_buffer);
+FILE_ENTRY *multiplayer_cache_file(uint32 filename);
+uint8 *multiplayer_begin_stream(uint32 filename, uint32 slot, uint32 count, uint8 *buffer);
+void multiplayer_wait_for_read(void);
+FILE_ENTRY *multiplayer_find_cached_file(const char *filename, uint32 bytes);
+uint32 multiplayer_load_cached_file(uint32 filename, uint32 size_output, uint32 supplied_buffer);
 uint32 level2p_sub_8004ACE8(XportMemoryRef header, uint32 count_out);
 uint32 level2p_sub_8004AD5C(uint32 filename, uint32 selected);
 void level2p_sub_8004B01C(void);
@@ -1954,10 +2481,10 @@ void bone_rotation(uint32 first, uint32 second, uint32 matrix[5]);
 void level2p_attachment_point_native(uint32 owner, uint32 model, uint32 bone, XportMemoryRef output, XportMemoryRef offset, XportMemoryRef matrix);
 
 /* src/game_batch7.c */
-void level2p_sub_80041EE0(uint32 bank, uint32 choice, uint32 channel, uint32 left, uint32 right, uint32 parameter6, uint32 parameter7);
-void level2p_sub_80042BEC(uint32 owner, uint32 position, uint32 output);
+void multiplayer_start_sample(uint32 bank, uint32 choice, uint32 channel, uint32 left, uint32 right, uint32 parameter6, uint32 parameter7);
+void multiplayer_relative_sound_position(uint32 owner, const uint16 *position, sint16 *output);
 sint32 level2p_sub_80042D90(sint32 distance, sint32 mode);
-void level2p_sub_80042E9C(uint32 channel, uint32 left, uint32 right, sint32 mode);
+void multiplayer_pan_voice(uint32 channel, sint16 *left_out, sint16 *right_out, sint32 mode);
 void level2p_sub_80069AF0(uint32 data, uint32 parameter2, uint32 parameter3, uint32 parameter4, uint32 parameter5, uint32 parameter6, uint32 parameter7, uint32 parameter8, uint32 parameter9, uint32 parameter10, uint32 parameter11, uint32 parameter12, uint32 parameter13, uint32 parameter14, uint32 parameter15, uint32 parameter16, uint32 parameter17, uint32 parameter18, uint32 parameter19, uint32 parameter20, uint32 parameter21, uint32 parameter22, uint32 parameter23, uint32 parameter24, uint32 parameter25, uint32 parameter26, uint32 parameter27, uint32 parameter28, uint32 parameter29, uint32 parameter30);
 uint32 level2p_sub_80066934(uint32 flags, uint32 extra_bytes, uint32 resource_id,
     uint32 resource_arg, uint32 count72, uint32 count120, uint32 count28, uint32 material);
@@ -2057,13 +2584,13 @@ uint32 level_sub_8004943C(void);
 void sub_80015B68(uint32 left, uint32 right);
 void sub_8001586C(uint32 enabled);
 void sub_80015BE8(uint32 left, uint32 right);
-uint32 level_sub_800869E0(uint32 data);
-void level_sub_80086A94(uint32 table, uint32 first_index);
+uint32 level_upload_taf_images(const uint8 *data, uint32 bytes);
+void level_upload_taf_banks(const uint8 *table, uint32 bytes, uint32 first_slot);
 void level_sub_80087294(void);
 void level_sub_8006B834(uint32 scene);
 void sub_80061130(void);
 void level_sub_800412E0(void);
-uint32 level_sub_8004270C(uint32 sample, uint32 program_count, uint32 bank_header);
+uint32 level_sample_pitch(uint32 sample, uint32 programs, const uint8 *header);
 uint32 level_sub_8006A8FC(uint32 index);
 void level_sub_8006D8A4(uint32 handle_out);
 uint32 level_sub_8006D84C(uint32 handle_out, uint32 object);
@@ -2085,7 +2612,7 @@ uint32 level_sub_8008CDF4(uint32 state);
 uint32 level_sub_8008CFE8(uint32 state);
 uint32 level_sub_8006A910(uint32 identity);
 uint32 level_sub_80074BB8(uint32 type, uint32 resource);
-void level_sub_800425C4(uint32 voice);
+void level_stop_voice(uint32 voice);
 void level_sub_80087080(uint32 material, uint32 bsd, uint32 base);
 
 /* src/game_batch7.c */
@@ -2120,19 +2647,19 @@ sint32 level2p_sub_8003FA98(uint32 owner);
 sint32 level2p_sub_8003FB68(uint32 owner, uint32 target);
 uint32 level2p_sub_800402B4(uint32 owner);
 void level2p_sub_80041104(uint32 owner);
-void level2p_sub_80041628(void);
+void multiplayer_initialize_audio(void);
 void level2p_sub_800416A8(void);
-void level2p_sub_800416E4(void);
-void level2p_sub_80041C94(uint32 index);
-void level2p_sub_80042B88(void);
-void level2p_sub_80089158(void);
-uint32 level2p_sub_80041CC0(uint32 bank, uint32 slot);
-uint32 level2p_sub_80042B04(uint32 sample, uint32 count, uint32 bank);
-void level2p_sub_80041744(void);
-uint32 level2p_sub_800423A0(uint32 bank, uint32 choice, uint32 owner, uint32 volume, uint32 spread, uint32 pitch, uint32 variation, uint32 parameter8, uint32 repeat, uint32 channel, uint32 mode);
-void level2p_sub_800427B4(uint32 channel, uint32 mask);
-void level2p_sub_800425EC(uint32 owner, uint32 fade);
-void level2p_sub_80042674(uint32 owner);
+void multiplayer_reset_sample_banks(void);
+void multiplayer_release_sample_bank(uint32 index);
+void multiplayer_reset_bank_slots(void);
+void multiplayer_reserve_music_blocks(void);
+uint32 multiplayer_upload_sample_bank(const uint8 *vab, uint32 bytes, uint32 slot);
+uint32 multiplayer_sample_pitch(uint32 sample, uint32 programs, const uint8 *header);
+void multiplayer_update_voices(void);
+uint32 multiplayer_restart_voice(uint32 bank, uint32 choice, uint32 owner, uint32 volume, uint32 spread, uint32 pitch, uint32 variation, uint32 parameter8, uint32 repeat, uint32 channel, uint32 mode);
+void multiplayer_queue_voice_stop(uint32 channel, uint32 *mask);
+void multiplayer_fade_object_voices(uint32 owner, uint32 fade);
+void multiplayer_detach_object_voices(uint32 owner);
 void level2p_sub_8004285C(uint32 delay, uint32 choice, uint32 kind, uint32 owner, uint32 volume, uint32 spread, uint32 pitch, uint32 variation, uint32 repeat, uint32 mode, uint32 parameter11, uint32 parameter12);
 void level2p_sub_8004294C(void);
 void level2p_sub_80042BC4(void);
@@ -2277,14 +2804,13 @@ void level2p_sub_80083584(uint32 owner, uint32 trigger);
 uint32 sub_800363FC(uint32 filename, uint32 *size_out, uint32 destination);
 void sub_80036E44(uint32 buffer);
 /* TODO resolve the live resource extent and retarget the legacy count alias */
-uint32 tim_upload_count_guest_native(uint32 image, uint32 data);
 /* TODO query the live resource allocation without extending its readable span */
 uint32 tim_resource_extent_native(uint32 data);
 void tim_upload_payload_native(const uint8 *resource, uint32 readable_bytes, PSX_RECT *rectangle, const uint8 *pixels);
 void printf_no_arguments_guest(uint32 format, uint32 format_bytes);
 
 /* src/batch_215.c */
-uint32 level_sub_80086728(uint32 filename);
+uint32 level_load_return_image(const char *filename);
 
 uint32 resource_lwl_lwr(uint32 address);
 void resource_swl_swr(uint32 address, uint32 value);
@@ -2311,19 +2837,16 @@ void level_sub_80089174(uint32 buffer_index);
 /* src/batch_219.c */
 uint32 level_sub_80089D68(uint32 packet, uint32 end, uint32 object, uint32 ordering_table, uint32 channel);
 
-void level_sub_8008A9E4(void);
-void level2p_sub_80089494(void);
-void level_sub_80049854(uint32 slot, uint32 count);
+void level_rewind_music(void);
+void multiplayer_rewind_music(void);
+void level_refill_music(uint32 slot, uint32 count);
 
 /* src/batch_220.c */
-void level_sub_8008A6D8(void);
-void level_sub_8008A7B8(void);
-void level2p_sub_80089188(void);
-void level2p_sub_80089268(void);
+void level_music_transfer_complete(void);
+void level_music_irq(void);
+void multiplayer_music_transfer_complete(void);
+void multiplayer_music_irq(void);
 
-uint32 spu_transfer_callback_image_guest(uint32 callback, const char *image);
-uint32 spu_irq_callback_image_guest(uint32 callback, const char *image);
-uint32 ds_read_callback_image_guest(uint32 callback, const char *image);
 /* native path transport: TODO borrow it through the original stream initializer */
 uint32 music_stream_start_path_native(uint32 image, const char *path, uint32 path_bytes);
 uint32 level2p_music_start_refs_native(XportMemoryRef filename, uint32 filename_bytes);
@@ -2334,13 +2857,13 @@ uint32 resource_load_path_native(uint32 image, const char *path, uint32 path_byt
 uint32 bsd_load_path_native(uint32 image, const char *path, uint32 path_bytes, uint32 *selected);
 void level2p_sub_8005D490(void);
 void spu_voice_adsr_native(sint32 voice, uint16 attack, uint16 decay, uint16 sustain, uint16 release, uint16 level, sint32 attack_mode, sint32 sustain_mode, sint32 release_mode);
-uint32 level_sub_800498B4(uint32 filename, uint32 slot, uint32 count, uint32 destination);
-void level_sub_80049410(void);
-void level_sub_80049A9C(void);
+uint8 *level_begin_stream(uint32 filename, uint32 slot, uint32 count, uint8 *buffer);
+void level_initialize_files(void);
+void level_wait_for_read(void);
 
 /* src/batch_221.c */
 uint32 level_sub_8008A838(uint32 filename);
-void level_sub_8008AA38(uint32 channel);
+void level_start_music_voice(uint32 channel);
 
 uint32 sub_8008ABF8(uint32 x, uint32 y, uint32 width, uint32 height, uint32 fade_in, uint32 fade_out, sint32 duration, sint32 input_delay, uint32 brightness, uint32 fade_target, uint32 input_mask);
 #define level_sub_8008ABF8 sub_8008ABF8
@@ -2350,11 +2873,11 @@ uint32 sub_8008B35C(uint32 width, uint32 height, uint32 fade_out, sint32 duratio
 
 void printf_guest_string_integer_guest(uint32 format, uint32 format_bytes, uint32 string, sint32 value);
 void printf_integer_pair_guest(uint32 format, uint32 format_bytes, sint32 first, sint32 second);
-uint32 level_sub_80049AC4(uint32 filename, uint32 size_output, uint32 supplied_buffer);
+uint32 level_load_cached_file(uint32 filename, uint32 size_output, uint32 supplied_buffer);
 
 /* src/batch_223.c */
 void level_sub_8008C718(uint32 filename, uint32 index);
-void level_sub_8008C798(uint32 index);
+void level_finish_compartment_read(uint32 index);
 
 void sub_8008A4F8(uint32 allocation, uint32 deferred);
 uint32 level_sub_8008C964(uint32 node, sint32 x, sint32 y, sint32 z, uint32 bound_out);
@@ -2392,8 +2915,7 @@ void level_sub_80090AEC(void);
 /* src/batch_228.c */
 void sub_8008FDF8(uint32 owner);
 
-uint32 sdk_80019E20_native(void);
-sint32 sdk_800195D0_native(uint8 *result);
+sint32 file_poll_read(void);
 uint32 level2p_sub_80058C78(uint32 owner, uint32 command, uint32 flags);
 void level2p_sub_8005C7F0(void);
 void level2p_sub_8005CBB8(void);
@@ -2598,32 +3120,29 @@ uint32 strlen_guest(uint32 string);
 uint32 native_load_bsd_asset(uint32 filename, uint32 count_out, uint32 (*choose_variant)(XportMemoryRef, uint32));
 sint32 native_asset_path(uint32 file_id, char *name, uint32 capacity, uint32 *logical_size);
 sint32 asset_read_bytes_native(uint32 file_id, uint32 offset, uint32 bytes, void *output);
-uint32 file_read_range_native(uint32 image, uint32 file_id, uint32 offset, uint32 bytes, uint32 destination);
+uint32 file_read_range_native(uint32 image, uint32 file_id, uint32 offset, uint32 bytes, uint8 *output);
 void file_stream_read_native(uint32 image, uint32 offset, uint32 bytes, uint32 slot);
 void file_read_complete_native(void);
 void sequence_bind_native(void);
 uint32 read_cached_asset(uint32 lba, uint32 requested, uint32 destination, uint32 *size);
-uint32 file_cache_lookup_refs_native(uint32 peer_overlay, XportMemoryRef filename, uint32 filename_bytes);
-uint32 cached_file_info_native(uint32 image, uint32 filename);
+FILE_ENTRY *file_cache_lookup(const char *path, uint32 path_bytes);
+FILE_ENTRY *cached_file_info_native(uint32 image, uint32 filename);
 uint32 filename_path_refs_native(uint32 resident_profile, XportMemoryRef destination, uint32 capacity, uint32 filename, uint32 cdrom_prefix);
 uint32 file_list_path_refs_native(XportMemoryRef destination, uint32 capacity, uint32 filename);
 uint32 level_file_list_path_native(uint32 filename, char *path, uint32 capacity);
 uint32 level2p_file_list_path_native(uint32 filename, char *path, uint32 capacity);
-uint32 native_find_asset_host(uint32 result, const char *path, uint32 path_bytes);
+uint32 native_find_asset_host(FILE_ENTRY *result, const char *path, uint32 path_bytes);
 uint32 strcpy_guest_from_native(uint32 destination, uint32 destination_bytes, const char *source, uint32 source_bytes);
 sint32 strcmp_guest_native(uint32 left, uint32 left_bytes, const char *right, uint32 right_bytes);
 uint32 strlen_guest_bounded(uint32 string, uint32 string_bytes);
 
 /* src/batch_258.c */
-void level_sub_800493A8(void);
-void level_sub_8004977C(uint32 offset, uint32 bytes, uint32 slot);
-
-/* src/batch_259.c */
-void sub_8001555C(uint32 seed);
+void level_continue_stream(void);
+void level_read_stream(uint32 offset, uint32 bytes, uint32 slot);
 
 /* src/batch_260.c */
-uint32 sub_8001E4BC(void);
-void sub_8001E4CC(void);
+uint32 sound_set_mono(void);
+void sound_set_stereo(void);
 
 /* src/batch_261.c */
 void sub_80016168(uint32 packet);
@@ -2656,7 +3175,7 @@ void sub_8001C748(uint32 packet);
 void sub_8001D120(sint32 voice, uint32 output);
 
 /* src/batch_268.c */
-uint32 sub_8001D3F0(uint32 left, uint32 right);
+uint32 subtract_float_bits(uint32 left, uint32 right);
 
 /* src/batch_269.c */
 void sub_8001DB40(uint32 packet);
@@ -2664,8 +3183,8 @@ sint32 sub_8001DD50(sint32 mode);
 uint32 sub_8001DF70(uint32 address);
 
 /* src/batch_270.c */
-uint16 sub_8001E1CC(uint32 pixels, sint32 x, sint32 y);
-uint16 sub_8001E23C(uint32 pixels, sint32 x, sint32 y);
+uint16 upload_palette_256(const uint8 *pixels, sint32 x, sint32 y);
+uint16 upload_palette_16(const uint8 *pixels, sint32 x, sint32 y);
 sint8 sub_8001E2AC(uint32 character);
 uint32 sub_8001E3FC(uint32 destination, sint32 bytes);
 
@@ -2746,7 +3265,7 @@ void sub_80072EEC(uint32 particle);
 
 /* src/batch_297.c */
 uint32 sub_8001A8DC(void);
-uint32 sub_8001DF40(uint32 callback);
+PsxInterruptCallback sound_set_transfer_callback(PsxInterruptCallback callback);
 
 /* src/batch_298.c */
 void sub_8001EFA8(uint32 destination, uint32 source, uint32 words);
@@ -2765,8 +3284,8 @@ void level2p_sub_8005C624(uint32 owner);
 uint32 level2p_sub_8005C1A8(uint32 owner, uint32 channel, uint32 ordering_table, uint32 buffer);
 
 void level2p_sub_8005CCF4(void);
-uint32 sub_8001575C(uint32 source, uint32 bytes);
-void level2p_sub_8008ACFC(uint32 index);
+uint32 sound_transfer_bank_body(const uint8 *source, uint32 bytes);
+void multiplayer_finish_compartment_read(uint32 index);
 
 void level2p_sub_8005BE40(uint32 buffer_index);
 void level2p_sub_8005BF8C(uint32 buffer_index);
@@ -2786,17 +3305,9 @@ uint32 sub_80022A84(uint8 status);
 uint32 sub_80022AC4(void);
 uint32 sub_80022B1C(uint32 destination);
 uint32 sub_80028B90(uint32 callback);
-uint32 sub_80024858(void);
-uint32 sub_800251D8(uint32 a1);
-uint32 sub_800251F8(void);
 
 /* src/batch_303.c */
 uint32 sub_80026000(uint32 port);
-uint32 sub_80025298(uint32 a1);
-uint32 sub_800253B8(uint32 object);
-uint32 sub_80025464(uint32 a0);
-uint32 sub_80024328(uint32 a1, uint32 a2);
-uint32 sub_8002454C(uint32 a0, uint32 a1);
 
 /* src/batch_304.c */
 sint32 sub_8002C148(uint32 value);
@@ -2807,26 +3318,28 @@ uint32 sub_8001CB3C(uint32 slot, uint32 callback);
 
 /* src/batch_305.c */
 uint32 sub_80022454(uint32 slot, uint32 callback);
-uint32 irq_callback_image_guest(uint32 index, uint32 callback, const char *image);
 uint32 vsync_callback_image_guest(uint32 slot, uint32 callback, const char *image);
 uint32 sub_8001CB08(uint32 a0);
 
 /* src/batch_306.c */
 void sub_8002A980(uint8 voices);
 void sub_8002B758(void);
-void sub_800269C8(void);
+void sound_quit_vm(void);
+void sound_enable_reverb(void);
+void sound_disable_reverb(void);
+void sound_quit_sequence_driver(void);
 
 /* src/batch_307.c */
 sint32 sub_8001DD80(sint32 mode);
 
 uint32 sub_8002BA68(uint32 first, uint32 second);
-void sub_80020138(void);
+void sound_start_sequence_clock(void);
 void sub_8002ADFC(void);
 sint32 bios_write_guest_native(sint32 descriptor, uint32 buffer, sint32 bytes);
-void sub_8001FF08(uint32 vblank_counter);
+void sound_start_sequence_timer(uint32 vblank_counter);
 
 /* src/batch_308.c */
-void sub_8001FDB8(sint32 mode);
+void sound_set_tick_mode(sint32 mode);
 
 /* src/batch_309.c */
 void sub_80021C68(void);
@@ -2838,7 +3351,7 @@ uint32 sub_8002BFC8(uint32 sequence, uint32 track);
 uint32 sdk_sequence_key_off_protected_native(sint16 sequence);
 
 /* src/batch_311.c */
-void sub_800204C8(void);
+void sound_stop_sequence_clock(void);
 uint32 sub_80022B7C(uint32 destination, uint32 words);
 uint32 sub_80022B9C(uint32 destination, uint32 words);
 sint32 CD_getsector(uint32 guest_destination, uint32 words);
@@ -2881,7 +3394,7 @@ char *sub_8001ABC8(char *destination, uint32 destination_bytes, const char *sour
 void sub_80025A6C(void);
 
 /* src/batch_325.c */
-uint32 sub_80086670(uint32 data, uint32 readable_bytes);
+uint32 level_upload_return_images(const uint8 *resource, uint32 readable_bytes);
 
 /* src/batch_326.c */
 uint32 sub_8001DBF4(uint32 data, uint32 metadata);
@@ -2915,7 +3428,7 @@ void sub_80022954(uint8 status, uint32 result);
 sint32 sub_8001FD4C(sint32 bytes, sint16 bank);
 
 /* src/batch_337.c */
-void sub_80020418(sint16 bank);
+void sound_close_vab(sint16 bank);
 
 /* src/batch_338.c */
 NATIVE_CALLBACK_INSTALLER sub_80026708(void);
@@ -2923,14 +3436,14 @@ NATIVE_CALLBACK_INSTALLER sub_80026708(void);
 /* src/batch_339.c */
 uint32 sub_8001BE18(uint32 output, uint32 format, ...);
 
-/* src/batch_340.c */
-void sub_800372C8(uint32 module, uint32 state_base, uint32 pad_buffers, uint32 module_records, uint32 diagnostic_format);
-void sub_800372D4(uint32 module, uint32 state_base, uint32 pad_buffers, uint32 module_records, uint32 diagnostic_format);
-void sub_800372E0(uint32 module, uint32 state_base, uint32 pad_buffers, uint32 module_records, uint32 diagnostic_format);
-void sub_800372EC(uint32 module, uint32 state_base, uint32 pad_buffers, uint32 module_records, uint32 diagnostic_format);
-void sub_800372F8(uint32 module, uint32 state_base, uint32 pad_buffers, uint32 module_records, uint32 diagnostic_format);
-void sub_80037304(uint32 module, uint32 state_base, uint32 pad_buffers, uint32 module_records, uint32 diagnostic_format);
-void sub_8003730C(uint32 module, uint32 state_base, uint32 pad_buffers, uint32 module_records, uint32 diagnostic_format);
+/* src/multiplayer_maps.c */
+void resume_multiplayer_map_3(uint32 module, LEVEL_SELECTION *selection, uint32 pad_buffers, uint32 module_records, uint32 diagnostic_format);
+void resume_multiplayer_map_1(uint32 module, LEVEL_SELECTION *selection, uint32 pad_buffers, uint32 module_records, uint32 diagnostic_format);
+void resume_multiplayer_map_2(uint32 module, LEVEL_SELECTION *selection, uint32 pad_buffers, uint32 module_records, uint32 diagnostic_format);
+void resume_multiplayer_map_5(uint32 module, LEVEL_SELECTION *selection, uint32 pad_buffers, uint32 module_records, uint32 diagnostic_format);
+void resume_multiplayer_map_4(uint32 module, LEVEL_SELECTION *selection, uint32 pad_buffers, uint32 module_records, uint32 diagnostic_format);
+void resume_multiplayer_map_0(uint32 module, LEVEL_SELECTION *selection, uint32 pad_buffers, uint32 module_records, uint32 diagnostic_format);
+void resume_multiplayer_map_6(uint32 module, LEVEL_SELECTION *selection, uint32 pad_buffers, uint32 module_records, uint32 diagnostic_format);
 
 /* src/batch_341.c */
 uint32 sub_8005FC28(uint32 point, uint32 polygon, uint32 vertices, uint32 group, uint32 second_offset, sint32 x, uint32 first);
@@ -3007,7 +3520,7 @@ uint32 level_sub_80073BA8(uint32 position, uint32 spread, sint32 count, uint32 v
 void level2p_sub_800431A0(uint32 owner);
 uint32 level2p_sub_8006CD4C(uint32 parent, sint32 fire_count, sint32 smoke_count, uint32 radius, uint32 scale, uint32 property, uint32 intensity, uint32 collision_scale, uint32 geometry);
 uint32 level2p_sub_8006DF10(uint32 position, uint32 spread, sint32 count, uint32 velocity_base, uint32 velocity_range, uint32 color, uint32 color_range, uint32 texture_x, uint32 texture_y, uint32 clut_x, uint32 clut_y, uint32 texture_mode, uint32 scale, uint32 smoke_enabled, sint32 smoke_count);
-uint32 level2p_sub_800420C4(uint32 bank, uint32 choice, uint32 owner, uint32 parameter4, uint32 parameter5, uint32 parameter6, uint32 parameter7, uint32 parameter8, uint32 parameter9, uint32 parameter10, uint32 parameter11);
+uint32 multiplayer_play_voice(uint32 bank, uint32 choice, uint32 owner, uint32 parameter4, uint32 parameter5, uint32 parameter6, uint32 parameter7, uint32 parameter8, uint32 parameter9, uint32 parameter10, uint32 parameter11);
 uint32 sub_8006D7D0(uint32 handle, uint32 object_view);
 #define level_sub_8006D7D0 sub_8006D7D0
 uint32 sub_80068988(uint32 handle, uint32 object_view);
@@ -3030,13 +3543,13 @@ uint32 actor_reaction_native(uint32 owner, uint32 events, uint32 peer_overlay);
 
 uint32 level2p_dispatch_native(uint32 address);
 void level2p_sub_8003EF14(void);
-sint32 level2p_sub_80041E7C(void);
+sint32 multiplayer_find_free_voice(void);
 void level2p_sub_80046DD8(void);
-void level2p_sub_8004A0BC(void);
+void multiplayer_clear_file_cache(void);
 void level2p_sub_8004EBA8(void);
 void sub_80053548(void);
 void sub_80053688(void);
-void level2p_sub_80053CF0(void);
+void multiplayer_find_replaceable_compartments(void);
 void level2p_sub_8005CAB8(void);
 void sub_8005D850(void);
 void sub_8005F45C(void);
@@ -3050,7 +3563,7 @@ void level2p_sub_80087CE0(void);
 void level2p_sub_80087D9C(void);
 void level2p_sub_80089030(void);
 void level2p_sub_800890E4(void);
-void level2p_sub_800895F8(void);
+void multiplayer_stop_music(void);
 void level2p_sub_8008A62C(void);
 void level2p_sub_8008CD00(void);
 void level2p_sub_8008CDBC(void);
@@ -3111,39 +3624,28 @@ void sub_800816BC(uint32 geometry, uint32 state);
 void sub_80083058(uint32 object, uint32 mode, uint32 geometry, uint32 state);
 void sub_800832B8(uint32 object, uint32 mode, uint32 geometry, uint32 state);
 
-/* src/batch_364.c */
-void sub_800487B4(uint32 screen, uint32 code);
-void sub_80048850(uint32 screen, uint32 code);
-void sub_8004889C(uint32 screen, uint32 code);
-void sub_800488F4(uint32 screen, uint32 code);
-void sub_80048918(uint32 screen, uint32 code);
-void sub_80048A00(uint32 screen, uint32 code);
-void shell_cheat_callback_native(uint32 callback, uint32 screen, uint32 code);
-
 /* src/batch_365.c */
 void sub_80087E78(uint32 buffer_index);
 
 /* src/batch_366.c */
-void shell_ui_sound_native(uint32 data, sint32 sample, uint32 voice_offset);
-uint32 sub_8003E9B8(uint32 screen);
-uint32 sub_8004315C(uint32 screen);
+uint32 audio_menu_input(SCREEN_STATE *screen);
+uint32 layout_menu_input(SCREEN_STATE *screen);
 
 /* src/batch_366.c */
-void shell_ui_sound_bank_native(uint32 bank, sint32 sample, uint32 voice_offset);
 
 /* src/batch_367.c */
-uint32 sub_800448E0(uint32 screen);
+uint32 controls_menu_input(SCREEN_STATE *screen);
 
 /* src/batch_368.c */
-uint32 sub_80048A34(uint32 screen);
+uint32 enigma_menu_input(SCREEN_STATE *screen);
 
 /* src/batch_176.c */
-uint32 sub_80056A28(uint32 screen);
+uint32 options_input(SCREEN_STATE *screen);
 
 /* src/batch_369.c */
-uint32 sub_80058444(uint32 screen);
-uint32 sub_8005BE94(uint32 screen);
-uint32 sub_8005CDCC(uint32 screen);
+uint32 play_menu_input(SCREEN_STATE *screen);
+uint32 uniform_menu_input(SCREEN_STATE *screen);
+uint32 war_menu_input(SCREEN_STATE *screen);
 
 /* src/batch_370.c */
 uint32 sub_800476E8(uint32 object, uint32 flags);
@@ -3181,7 +3683,7 @@ void level2p_sub_80046EAC(uint32 state);
 
 /* src/game_level_motion.c */
 void level_sub_80040DF4(uint32 object);
-void level_sub_80042524(uint32 object);
+void level_detach_object_voices(uint32 object);
 void level_sub_8006B89C(uint32 object);
 void level_sub_8006DA50(uint32 object);
 void sub_8006A37C(uint32 object);
@@ -3211,8 +3713,8 @@ sint32 level_sub_800787C0(uint32 point, uint32 radius, uint32 height, uint32 mov
     uint32 auxiliary, uint32 planes, uint32 distances, uint32 capacity, uint32 filter, uint32 mode);
 void level_sub_80089A0C(uint32 view);
 void level_sub_80088280(uint32 view, uint32 buffer_index, uint32 ordering_table);
-uint32 level_sub_80088368(uint32 view);
-void sub_80053B8C(uint32 buffer);
+uint32 level_draw_background(uint32 view);
+void level_select_packet_buffer(uint32 buffer);
 void level_sub_8006C08C(uint32 head);
 void level_sub_8007D5C8(uint32 object, uint32 yaw, uint32 pitch, uint32 enabled);
 void level_sub_8007B350(uint32 object);
@@ -3272,8 +3774,8 @@ uint32 level2p_sub_80085BF8(uint32 owner);
 uint32 level2p_sub_80077FA4(uint32 owner, uint32 state);
 void level2p_sub_800864E0(uint32 owner, uint32 scene, uint32 base);
 void level2p_sub_800867C0(uint32 filename);
-uint32 level2p_sub_80085E40(uint32 data);
-void level2p_sub_80085EF4(uint32 data, uint32 bank);
+uint32 multiplayer_upload_taf_images(const uint8 *data, uint32 bytes);
+void multiplayer_upload_taf_banks(const uint8 *table, uint32 bytes, uint32 first_slot);
 void level2p_sub_800860FC(uint32 scene);
 void level2p_sub_80086178(uint32 scene);
 void level2p_sub_800861EC(uint32 scene);
@@ -3284,14 +3786,14 @@ void level2p_sub_800863F8(uint32 data);
 uint32 sub_8005DA58(uint32 player);
 uint32 sub_8005DAD0(uint32 player);
 uint32 sub_800705BC(uint32 player, uint32 record, uint32 source, uint32 gated);
-uint32 level2p_sub_80085AD0(uint32 data);
-uint32 level2p_sub_80085B88(uint32 filename);
-void sub_8005F548(uint32 mode);
+uint32 multiplayer_upload_return_images(const uint8 *resource, uint32 readable_bytes);
+uint32 multiplayer_load_return_image(const char *filename);
+void multiplayer_show_return_screen(uint32 mode);
 uint32 level2p_sub_80089E0C(uint32 width, uint32 height, uint32 fade_out, sint32 duration, sint32 input_delay, uint32 fade_target);
 void sub_8005D790(uint32 mode);
 void level2p_sub_80085F80(uint32 mode);
 void level2p_sub_80087B60(uint32 positions, uint32 count);
-void level2p_sub_800894E8(uint32 channel);
+void multiplayer_start_music_voice(uint32 channel);
 uint32 level2p_sub_800892E8(uint32 filename);
 void level2p_sub_800707D4(uint32 player, uint32 mode);
 uint32 level2p_sub_80070980(uint32 player, uint32 layout, uint32 inverted);
@@ -3316,15 +3818,15 @@ void level_sub_80088744(uint32 positions, uint32 count);
 void level_sub_8007DD4C(uint32 player);
 void level_sub_80080240(uint32 object, uint32 delta);
 uint32 level_sub_8006B1C4(uint32 instance, uint32 identity, uint32 flags, uint32 object);
-void level_sub_8004249C(uint32 object, uint32 value);
+void level_fade_object_voices(uint32 object, uint32 value);
 void level_sub_8006DCAC(uint32 destination, uint32 object, uint32 mode, uint32 kind, uint32 values);
 void level_sub_8006E004(uint32 destination, uint32 x, uint32 y, uint32 width,
     uint32 height, uint32 depth, uint32 clut_x, uint32 clut_y, uint32 mode, uint32 enabled);
-sint32 level_sub_80041AA0(void);
-void level_sub_80041B04(sint32 bank, sint32 sample, uint32 voice, sint32 left, sint32 right, uint32 pitch, uint32 pitch_random);
-void level_sub_800427F4(uint32 camera, uint32 position, uint32 output);
+sint32 level_find_free_voice(void);
+void level_start_sample(sint32 bank, sint32 sample, uint32 voice, sint32 left, sint32 right, uint32 pitch, uint32 pitch_random);
+void level_relative_sound_position(uint32 camera, const uint16 *position, sint16 *output);
 sint32 level_sub_80042998(sint32 distance, sint32 mode);
-void level_sub_80042AA4(uint32 voice, uint32 left_out, uint32 right_out, sint32 mode);
+void level_pan_voice(uint32 voice, sint16 *left_out, sint16 *right_out, sint32 mode);
 void sub_80069D04(void);
 void sub_80052DC4(uint32 operation, uint32 value);
 void sub_80069DEC(void);
@@ -3415,7 +3917,7 @@ void level_sub_8008406C(uint32 object, uint32 packet);
 uint32 level_sub_80087308(uint32 mission, uint32 level);
 void level_sub_80086B20(uint32 mode);
 uint32 level_sub_8004A300(XportMemoryRef header, uint32 count_out);
-sint32 level_sub_800418E4(uint32 vab, uint32 bank);
+sint32 level_upload_sample_bank(const uint8 *vab, uint32 bytes, uint32 slot);
 void level_sub_80086C9C(uint32 bsd);
 void level_sub_80086D18(uint32 bsd);
 void level_sub_80086D8C(uint32 bsd);
@@ -3465,7 +3967,7 @@ void level_sub_80086F98(uint32 record);
 uint32 level_sub_80049444(uint32 destination, uint32 filename);
 uint32 level_sub_8006B5B8(uint32 flags, uint32 extra_bytes, uint32 resource_id,
     uint32 resource_arg, uint32 count72, uint32 count120, uint32 count28, uint32 material);
-uint32 level_sub_80049540(uint32 filename);
+FILE_ENTRY *level_cache_file(uint32 filename);
 uint32 level_sub_8004A374(uint32 filename, uint32 count_out);
 uint32 sub_800625BC(void);
 void level_sub_80090D38(void);
@@ -3478,9 +3980,6 @@ uint32 bsd_choose_variant_refs_native(XportMemoryRef header, XportMemoryRef coun
 
 /* src/game_runtime.c */
 uint32 native_music_enabled(void);
-uint32 native_screen_initialized(uint32 screen);
-void native_note_screen_initialized(uint32 screen);
-void native_forget_screen(uint32 screen);
 void draft_fail_fast(const char *operation, uint32 address);
 void xport_bind_native_spu_transfer(void);
 void native_irq_prepare(uint32 environment, uint32 (*handler)(void));
@@ -3493,7 +3992,6 @@ uint32 native_find_asset(uint32 result, uint32 filename);
 uint32 read_asset(uint32 filename, uint32 destination, uint32 *size);
 uint32 native_load_file(uint32 filename, uint32 size_address, uint32 destination);
 uint32 native_load_resource(uint32 filename, uint32 destination, uint32 capacity);
-uint32 native_load_resource_host(const char *filename, uint8 reuse_buffer);
 sint32 native_load_overlay(uint32 filename, uint32 destination);
 uint32 native_cd_reset(void);
 
@@ -3513,7 +4011,7 @@ void sdk_cd_scalar_352ec_native(uint32 value);
 void sub_80027DBC(uint32 value);
 
 /* src/batch_372.c */
-uint32 sub_80078B20(void);
+uint32 shell_read_mdec_status(void);
 
 /* src/batch_373.c */
 uint32 script_command_dispatch_native(uint32 handler, uint32 owner, uint32 command, uint32 flags, uint32 peer_overlay);
@@ -3528,10 +4026,109 @@ void level_object_update_native(uint32 callback, uint32 owner);
 void level_object_draw_native(uint32 callback, uint32 owner, uint32 view);
 void level_object_destroy_native(uint32 callback, uint32 owner);
 
-/* src\batch_376.c */
-void shell_screen_call_native(uint32 callback, uint32 screen);
-uint32 shell_screen_result_native(uint32 callback, uint32 screen);
-void shell_screen_event_native(uint32 callback, uint32 screen, uint32 result);
+/* src/screen_callbacks.c */
+typedef enum
+{
+    SCREEN_NORMAL,
+    SCREEN_SAVE,
+    SCREEN_LOAD
+} SCREEN_PROGRESS;
+
+typedef struct
+{
+    void (*release)(SCREEN_STATE *screen);
+    void (*enter)(SCREEN_STATE *screen);
+    void (*leave)(SCREEN_STATE *screen);
+    void (*draw)(SCREEN_STATE *screen);
+    uint32 (*input)(SCREEN_STATE *screen);
+    void (*event)(SCREEN_STATE *screen, uint32 result);
+    void (*movie_event)(SCREEN_STATE *screen);
+    SCREEN_PROGRESS progress;
+} SCREEN_CALLBACKS;
+
+typedef struct
+{
+    uint32 left, top, right, bottom;
+} CALIBRATION_BOUNDS;
+
+typedef union
+{
+    uint32 title_enabled[2][7];
+    CALIBRATION_BOUNDS stick;
+    uint32 slot_positions[15][2];
+} SCREEN_LAYOUT;
+
+typedef struct
+{
+    SHELL_IMAGE *images[6];
+    uint32 frame, ticks;
+} PLAY_MENU;
+
+typedef struct
+{
+    uint32 action;
+    uint8 saved, saving, final_stage;
+} POSTMISSION_MENU;
+
+typedef struct
+{
+    uint32 mission, page;
+    uint32 bonus_mode, bonus_page;
+} SLIDE_MENU;
+
+typedef struct
+{
+    const uint8 *sequence;
+    uint32 frame, timer;
+} VIDEO_PREVIEW;
+
+typedef struct
+{
+    SCREEN_STATE *active, *first, *last;
+    VIDEO_PREVIEW preview;
+    POSTMISSION_MENU postmission;
+    SLIDE_MENU slides;
+    uint32 count, frames;
+    uint16 rating;
+    uint8 exit_requested, progress_loaded, audio_menu_initialized;
+} SCREEN_LIST;
+
+extern SCREEN_LIST shell_screens;
+
+struct SCREEN_STATE
+{
+    const char *name;
+    SCREEN_STATE *next, *previous;
+    SHELL_GROUP *first_group, *last_group, *selected;
+    SHELL_GROUP *layers[2];
+    uint32 group_count;
+    const SCREEN_CALLBACKS *callbacks;
+    PLAY_MENU play;
+    SHELL_GROUP *title_selection;
+    SHELL_STATISTICS *statistics;
+    SHELL_ANIMATION_EVENT animation_event;
+    SHELL_ANIM_LIST animations;
+    SHELL_MOVIE movie;
+    SCREEN_LAYOUT layout;
+    uint32 feedback_frames, disconnect_frames;
+    uint32 *selection;
+    uint8 volume_forward[2], launch_mission;
+    uint32 gallery_selection, saved_layout;
+    uint8 advance_after_feedback, back_requested;
+    uint8 has_layout;
+    uint8 enter;
+    uint8 leave;
+    uint8 draw;
+    uint8 input;
+    uint8 event;
+};
+
+SCREEN_STATE *shell_screen_slot(const char *name);
+uint32 shell_name_equal(const char *left, const char *right);
+void shell_reset_screens(void);
+void shell_bind_screen(SCREEN_STATE *screen, SHELL_ANIMATION_EVENT on_event);
+uint8 shell_enable_screen(SCREEN_STATE *screen, uint32 state_bytes);
+uint32 shell_run_callbacks(SCREEN_STATE *screen);
 
 /* src/game_level_camera.c */
 void level_attachment_point_native(uint32 owner, uint32 model, uint32 bone,

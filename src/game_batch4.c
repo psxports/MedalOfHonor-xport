@@ -155,16 +155,6 @@ uint32 sub_800218B0(void)
     return result;
 }
 
-uint32 sub_80024858(void)
-{
-    uint32 port, ready;
-    FUNCTION_MARKER(0x80024858, "SLUS_009.74");
-    port = r_u32(0x800347AC);
-    do {
-        ready = r_u16(port + 4) & 2;
-    } while (!ready);
-    return ready;
-}
 
 uint32 sub_8002BA68(uint32 first, uint32 second)
 {

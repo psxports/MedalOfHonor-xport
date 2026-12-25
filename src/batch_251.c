@@ -31,7 +31,7 @@ void level2p_sub_800806A8(uint32 unused_owner, uint32 target, uint32 record, uin
         value = r_u32(record);
         gain = value < 3 ? 0x10000 : 0x8000;
         sample = r_u32(record + 0x1C);
-        level2p_sub_800420C4(0, sample, target, 0x20000, 0, gain, 0x1999, 0, 0, 0, 0);
+        multiplayer_play_voice(0, sample, target, 0x20000, 0, gain, 0x1999, 0, 0, 0, 0);
     }
 }
 

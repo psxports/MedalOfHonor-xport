@@ -1,117 +1,77 @@
 #include "batch.h"
 
-static void dev_cycle_item(uint32 screen, uint32 reverse)
+void developer_enter(SCREEN_STATE *screen)
 {
-    uint32 item, binding, id;
-    uint8 disabled;
-    sint32 count, steps = 0;
-    uint32 head_offset = reverse ? 0x24 : 0x20;
-    uint32 next_offset = reverse ? 0xB0 : 0xB4;
-    if (!screen || !r_u32(screen + head_offset)) return;
-    count = r_s32(screen + 0x28);
-    item = r_u32(screen + 0x1C);
-    if (count <= 0) return;
-    do {
-        item = r_u32(item + next_offset);
-        if (!item) item = r_u32(screen + head_offset);
-        disabled = r_u8(item + 0x51);
-        ++steps;
-        if (!disabled) {
-            binding = r_u32(screen + 0x2C);
-            w_u32(screen + 0x1C, item);
-            if (binding) {
-                id = r_u32(item + 0x38);
-                w_u32(binding, id);
-            }
-            return;
-        }
-    } while (steps < r_s32(screen + 0x28));
-}
-
-void sub_8006FCC4(uint32 screen)
-{
-    uint32 data, mode;
+    uint32 mode;
     FUNCTION_MARKER(0x8006FCC4, "SHELL.BIN");
-    w_u32(0x8007E898, 0);
-    data = r_u32(screen + 0x50);
-    w_u32(0x8007E89C, 0);
-    w_u32(0x8007E8A0, 0);
-    sub_8007006C(screen);
-    mode = r_u32(0x8007E8A0);
-    sub_80070260(screen, mode, 0);
-    shell_sub_8004E0BC(data, 0x8003B898);
-    w_u8(0x8007E8A8, 0);
+    developer_menu.category = 0;
+    developer_menu.stage = 0;
+    developer_menu.choosing_stage = 0;
+    developer_hide_images(screen);
+    mode = developer_menu.choosing_stage;
+    developer_set_page(screen, mode, 0);
+    shell_load_screen_resource(screen, "data\\scr2\\mdev.rsc", 0);
+    developer_menu.return_to_title = 0;
 }
 
-void sub_8006FD3C(uint32 screen)
+void developer_leave(SCREEN_STATE *screen)
 {
-    uint32 data;
     FUNCTION_MARKER(0x8006FD3C, "SHELL.BIN");
-    data = r_u32(screen + 0x50);
-    shell_sub_8004E16C(data);
+    shell_release_screen_resources(screen);
 }
 
-void sub_8006FD60(uint32 screen)
+void developer_release(SCREEN_STATE *screen)
 {
-    uint32 data;
     FUNCTION_MARKER(0x8006FD60, "SHELL.BIN");
-    sub_8006FD3C(screen);
-    data = r_u32(screen + 0x50);
-    shell_sub_80045328(data);
+    developer_leave(screen);
 }
 
-void sub_8006FD90(uint32 screen, uint32 event)
+void developer_event(SCREEN_STATE *screen, uint32 event)
 {
-    uint32 selected, id;
+    SHELL_GROUP *selected;
+    uint32 id;
+    SCREEN_STATE *destination;
     FUNCTION_MARKER(0x8006FD90, "SHELL.BIN");
-    if (!r_u8(0x8007BB10)) return;
-    if (r_u32(0x8007BB14) == 2) {
-        w_u8(screen + 0x75, 1);
-        if (!r_u8(0x8007E8A8)) {
-            w_u8(0x8007BFFD, 1);
+    if (!screen_transition.complete) return;
+    if (screen_transition.direction == 2) {
+        screen->leave = 1;
+        if (!developer_menu.return_to_title) {
+            shell_screens.exit_requested = 1;
         } else {
-            selected = shell_title_find_screen(0x8003B8AC, NULL);
-            w_u32(0x8007BA68, selected);
+            destination = shell_find_screen("m_title");
+            shell_screens.active = destination;
         }
         return;
     }
     if (event == 2 || event == 5 || event == 6) {
-        if (event == 6) w_u8(0x8007E8A8, 1);
-        shell_sub_8004DE14();
+        if (event == 6) developer_menu.return_to_title = 1;
+        shell_fade_out();
         return;
     }
-    if (event == 3) dev_cycle_item(screen, 1);
-    if (event == 4) dev_cycle_item(screen, 0);
-    if (r_u32(0x8007E8A0) == 1) {
-        selected = r_u32(screen + 0x1C);
-        id = r_u32(selected + 0x38);
-        w_u32(0x8007E89C, id - 8);
+    if (event == 3) shell_move_selection(screen, 0);
+    if (event == 4) shell_move_selection(screen, 1);
+    if (developer_menu.choosing_stage == 1) {
+        selected = screen->selected;
+        id = selected->index;
+        developer_menu.stage = id - 8;
     }
 }
 
-void sub_8007006C(uint32 screen)
+void developer_hide_images(SCREEN_STATE *screen)
 {
-    uint32 group, last, image;
+    SHELL_GROUP *group;
+    SHELL_IMAGE *image;
     FUNCTION_MARKER(0x8007006C, "SHELL.BIN");
-    group = r_u32(screen + 0x40);
-    if (!group) return;
-    last = r_u32(group + 0x80) - 1;
-    if ((sint32)last < 3) return;
-    image = r_u32(group + 0x78);
+    group = screen->layers[0];
+    image = shell_find_image(group, 3);
     while (image) {
-        if (r_u32(image + 0xD8) == 3) break;
-        image = r_u32(image + 0xD0);
-    }
-    while (image) {
-        w_u8(image + 0x39, 1);
-        image = r_u32(image + 0xD0);
+        image->hidden = 1;
+        image = image->next;
     }
 }
 
-void sub_80070620(uint32 screen)
+void developer_draw(SCREEN_STATE *screen)
 {
-    uint32 data;
     FUNCTION_MARKER(0x80070620, "SHELL.BIN");
-    data = r_u32(screen + 0x50);
-    shell_sub_8004E1B8(data, 0);
+    shell_draw_screen(screen, 0);
 }

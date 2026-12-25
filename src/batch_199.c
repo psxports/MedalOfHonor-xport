@@ -65,10 +65,10 @@ uint32 level2p_sub_80074A2C(uint32 owner)
     if (r_u32(other_state + 0x7D0) != 0)
         level2p_sub_8007D0DC(other, other_state);
     level2p_sub_80082270(other);
-    random = sub_8001552C();
+    random = random_next();
     choice = ((sint32)(random << 1) >> 15) + 3;
     port = r_u8(state + 0x726);
-    level2p_sub_800420C4(port + 4, choice, owner, 0x20000, 0, 0x8000, 0x1999, 0, 0, 0, 0);
+    multiplayer_play_voice(port + 4, choice, owner, 0x20000, 0, 0x8000, 0x1999, 0, 0, 0, 0);
     return 1;
 }
 

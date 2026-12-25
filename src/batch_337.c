@@ -2,7 +2,7 @@
 #include "psx_spu.h"
 
 /* original sha256: cab26e63c91e7d58cb47a2a238928e246fcb35b00a651b4cc426f1c5da604c38 */
-void sub_80020418(sint16 bank)
+void sound_close_vab(sint16 bank)
 {
     SpuVabNativeView view;
 

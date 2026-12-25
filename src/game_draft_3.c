@@ -58,7 +58,7 @@ uint32 sub_80017EB8(uint32 x, uint32 y)
     FUNCTION_MARKER(0x80017EB8, "SLUS_009.74");
     return SYS_OBJ_185CPSX(x, y);
 }
-void sub_800201F8(void)
+void sound_disable_reverb(void)
 {
     FUNCTION_MARKER(0x800201F8, "SLUS_009.74");
     SpuSetReverb(0);
@@ -77,14 +77,6 @@ uint32 sub_80022B9C(uint32 destination, uint32 words)
 {
     FUNCTION_MARKER(0x80022B9C, "SLUS_009.74");
     return CD_getsector(destination, words);
-}
-uint32 sub_800251D8(uint32 a1)
-{
-    uint32 value;
-    FUNCTION_MARKER(0x800251D8u, "SLUS_009.74");
-    value = r_u16(0x1F801120u);
-    w_u32(0x800D0A94u, a1); w_u32(0x800D0A90u, value);
-    return value;
 }
 uint32 sub_80036BF0(uint32 size)
 {
@@ -150,28 +142,34 @@ void sub_80023C18(uint32 a1, uint32 a2)
     uint32 i;
     if (a1) { if (a2) for (i = 0u; i < 4u; ++i) w_u8(a1 + i, r_u8(a2 + i)); else w_u8(a1, 0u); }
 }
-uint32 sub_80025298(uint32 a1)
+uint32 sound_upload_samples(const void *samples, uint32 bytes)
 {
-    uint32 result, buffer;
-    FUNCTION_MARKER(0x80025298u, "SLUS_009.74");
-    result = draft_indirect_call(r_u32(0x8003474Cu), a1);
-    buffer = r_u32(a1 + 60u);
-    w_u32(0x800347B4u, result);
-    w_u8(buffer, 0u);
-    return sub_80024328(a1, 0xFFFFFFFEu);
-}
-uint32 sub_8001575C(uint32 source, uint32 bytes)
-{
-    const void *mapped;
-    FUNCTION_MARKER(0x8001575C, "SLUS_009.74");
-    if (bytes > 0x7EFF0) bytes = 0x7EFF0;
-    mapped = psx_addr(source, bytes ? bytes : 1);
-    if (!mapped) draft_fail_fast("Invalid SPU write source", source);
-    SpuWrite(mapped, bytes);
+    SpuWrite(samples, bytes);
     if (spu_transfer_failed()) draft_fail_fast("Unsupported SPU write binding", 0x8001575C);
     if (bytes && spu_native_transfer_state->normalized_mode == 0)
         spu_sequence_vm_dma();
     return bytes;
+}
+
+void music_upload_pending(void)
+{
+    uint8 *samples = level_audio.samples + level_audio.cursor;
+    if (!level_audio.block) {
+        uint32 length = level_audio.remaining;
+        uint32 flag = (sint32)length < 0x5000 ? length - 15 : 0x4FF1;
+        if (flag >= 0x5000)
+            draft_fail_fast("Invalid music loop flag", length);
+        samples[flag] = 3;
+    }
+    sound_upload_samples(samples, 0x5000);
+    level_audio.transfer_pending = 0;
+}
+
+uint32 sound_transfer_bank_body(const uint8 *source, uint32 bytes)
+{
+    FUNCTION_MARKER(0x8001575C, "SLUS_009.74");
+    if (bytes > 0x7EFF0) bytes = 0x7EFF0;
+    return sound_upload_samples(source, bytes);
 }
 uint32 sub_8001F67C(uint32 a1, uint32 a2, uint32 a3)
 {
@@ -226,32 +224,6 @@ uint32 sub_8002A8F0(uint32 a1)
         if (flags & 0x40000000u) return 0u;
         if (start >= value || value < start + r_u32(p + 4u)) return 1u;
     }
-}
-uint32 sub_800247C8(void)
-{
-    uint32 p = r_u32(0x800347ACu);
-    w_u32(r_u32(0x800347A8u), 0xFFFFFF7Fu);
-    if (r_u16(p + 4u) & 0x80u)
-        for (;;) { if (sub_800251F8()) return 0u; if (!(r_u16(r_u32(0x800347ACu) + 4u) & 0x80u)) break; }
-    p = r_u32(0x800347ACu); w_u16(p + 10u, r_u16(p + 10u) | 0x10u); return 1u;
-}
-uint32 sub_800251F8(void)
-{
-    uint32 value, base, mode, limit;
-    FUNCTION_MARKER(0x800251F8u, "SLUS_009.74");
-    value = r_u16(0x1F801120u);
-    base = r_u32(0x800D0A90u);
-    if ((sint32)value < (sint32)base)
-    {
-        uint32 span = r_u16(0x1F801128u);
-        value += span ? r_u16(0x1F801128u) : 0x10000u;
-    }
-    mode = r_u16(0x1F801124u);
-    base = r_u32(0x800D0A90u);
-    limit = r_u32(0x800D0A94u);
-    value -= base;
-    if (!(mode & 0x200u)) value = (uint32)((sint32)value >> 3);
-    return (sint32)value >= (sint32)limit;
 }
 uint32 sub_80017E20(uint32 a1, uint32 a2)
 {
@@ -326,7 +298,7 @@ PsxCallbackDriver *sub_8001CBC4(void)
 }
 /* original sha256: 67f23417a0674890e712e22261d3ff39791d6dbcabb9a829eec86402e3ef2279 */
 /* shared continuation at 0x800370B8 with semantic incoming values */
-void main_loop_native(uint32 module, uint32 state_base, uint32 pad_buffers, uint32 module_records, uint32 diagnostic_format)
+void main_loop_native(uint32 module, LEVEL_SELECTION *selection, uint32 pad_buffers, uint32 module_records, uint32 diagnostic_format)
 {
     uint32 record, i, state, heap_base, heap_size, entry;
     for (;;)
@@ -363,13 +335,13 @@ void main_loop_native(uint32 module, uint32 state_base, uint32 pad_buffers, uint
             sub_8001AB5C(0xF2000000 | i);
         sub_80016B60(1);
         sub_8001D0F0(0);
-        sub_80019640(0);
+        file_set_read_callback(FILE_MODULE_ANY, NULL);
         sub_8001D1B0(0);
         sub_8001D140(0);
         sub_80016D40(0);
         sub_8001CB08(0);
         for (i = 0; i < 10; ++i) {
-            sub_8001CAA8(i, 0);
+            set_interrupt_callback(i, NULL);
             sub_80015B28(diagnostic_format, (sint32)i);
         }
         sub_8001CB6C();
@@ -380,33 +352,33 @@ void main_loop_native(uint32 module, uint32 state_base, uint32 pad_buffers, uint
             continue;
         }
         module = 1;
-        if (r_s32(state_base + 0x94) < 11)
+        if ((sint32)selection->mission < 11)
             continue;
         module = 2;
-        state = r_u32(0x80039C74);
-        w_u32(state_base + 0x98, state);
+        state = multiplayer_settings.map;
+        selection->level = state;
         switch (state)
         {
-        case 0: w_u32(state_base + 0x98, 3); break;
-        case 1: w_u32(state_base + 0x98, 1); break;
-        case 2: w_u32(state_base + 0x98, 2); break;
-        case 3: w_u32(state_base + 0x98, 5); break;
-        case 4: w_u32(state_base + 0x98, 4); break;
-        case 5: w_u32(state_base + 0x98, 0); break;
-        case 6: w_u32(state_base + 0x98, 6); break;
+        case 0: selection->level = 3; break;
+        case 1: selection->level = 1; break;
+        case 2: selection->level = 2; break;
+        case 3: selection->level = 5; break;
+        case 4: selection->level = 4; break;
+        case 5: selection->level = 0; break;
+        case 6: selection->level = 6; break;
         default: break;
         }
     }
 }
 
-void sub_80037060(void)
+void game_start_modules(void)
 {
     FUNCTION_MARKER(0x80037060, "SLUS_009.74");
     sub_8001E07C();
     sub_8001CA78();
     sub_80016B60(0);
     sub_80016CD4(0);
-    main_loop_native(0, 0x800385CC, 0x80038DF0, 0x800385A8, 0x80039D14);
+    main_loop_native(0, &level_selection, 0x80038DF0, 0x800385A8, 0x80039D14);
 }
 
 void sub_80036E44(uint32 allocation)

@@ -222,18 +222,18 @@ uint32 level_sub_8008CBE4(uint32 visible_out)
 {
     uint32 result = 0, index = 0, region = 0x80098D8C, count;
     FUNCTION_MARKER(0x8008CBE4, "LEVEL.BIN");
-    count = r_u32(0x80098984);
+    count = compartments.slot_count;
     if (!count) return 0;
     if ((sint32)(count - 1) > 0) {
         do {
-            if (index != r_u32(0x800AA184))
+            if (index != compartments.reading)
                 result |= level_sub_8008CB58(region, visible_out);
-            count = r_u32(0x80098984);
+            count = compartments.slot_count;
             ++index;
             region += 176;
         } while ((sint32)index < (sint32)(count - 1));
     }
-    if (index != r_u32(0x800AA184))
+    if (index != compartments.reading)
         result |= level_sub_8008CB58(0x80098D8C + index * 176, visible_out);
     return result;
 }
@@ -380,17 +380,17 @@ void sub_80053C20(uint32 owner, uint32 view)
     visible = level_sub_8008CBE4(0x800AA17C);
     w_u32(0x800AA178, visible);
     sub_8008D850(owner);
-    count = r_u32(0x80098984);
+    count = compartments.slot_count;
     if ((sint32)count > 0)
     {
         do
         {
-            if (index != r_u32(0x800AA184))
+            if (index != compartments.reading)
             {
                 first = r_u32(view + 0x2218); second = r_u32(view + 0x221C);
                 level_sub_8008BF00(packet, first, second, index);
             }
-            count = r_u32(0x80098984); ++index; packet += 0xB0;
+            count = compartments.slot_count; ++index; packet += 0xB0;
         } while ((sint32)index < (sint32)count);
     }
     w_u32(0x800AA160, 0);
@@ -774,15 +774,15 @@ void level_sub_8007A050(uint32 player, uint32 state, uint32 controller)
     }
     w_u8(state + 0x153u, r_u8(0x80093B78u + controller));
     if (controller) {
-        mode = r_u32(0x800386D8u);
-        configuration = r_u32(0x800386BCu);
-        invert = r_u32(0x800386C8u);
-        sensitivity = r_u32(0x800386CCu);
+        mode = game_settings.controls[1].layout;
+        configuration = game_settings.controls[1].invert_y;
+        invert = game_settings.controls[1].auto_center;
+        sensitivity = game_settings.controls[1].zoom;
     } else {
-        mode = r_u32(0x800386D4u);
-        configuration = r_u32(0x800386A8u);
-        invert = r_u32(0x800386B4u);
-        sensitivity = r_u32(0x800386B8u);
+        mode = game_settings.controls[0].layout;
+        configuration = game_settings.controls[0].invert_y;
+        invert = game_settings.controls[0].auto_center;
+        sensitivity = game_settings.controls[0].zoom;
     }
     if (sensitivity) {
         w_u16(state + 0xB4u, 0xD0u);
@@ -1241,7 +1241,7 @@ void level_sub_8003F8F0(uint32 owner)
                 w_u16(current_model + 0x5E, 0);
                 if (stream) break;
                 selected = 0;
-                random = sub_8001552C();
+                random = random_next();
                 product = random * 100;
                 wide = (sint64)(sint32)product * -2147418109;
                 asset = r_u32(model + 8);
@@ -1537,33 +1537,31 @@ uint32 level_sub_8006B5B8(uint32 flags, uint32 extra_bytes, uint32 resource_id,
     return 0;
 }
 
-uint32 file_list_add_path_native(uint32 head, uint32 tail, const char *path, uint32 path_bytes)
+FILE_ENTRY *file_list_add_path_native(const char *path, uint32 path_bytes)
 {
-    const char *basename = NULL;
-    uint32 next, node, result, cursor, basename_bytes;
-    if (tail) {
-        while ((next = r_u32(tail)) != 0) tail = next;
+    FILE_ENTRY **tail = &level_files.first;
+    FILE_ENTRY *node;
+    const char *basename;
+    uint32 basename_bytes;
+    while (*tail) {
+        tail = &(*tail)->next;
     }
-    node = sub_80036BF0(28);
+    node = malloc(sizeof(*node));
     if (!node) {
-        printf_no_arguments_guest(0x80039E18, 25);
-        return 0;
+        printf("FILELIST Malloc Failed!\n");
+        return NULL;
     }
-    w_u32(node, 0);
-    result = native_find_asset_host(node + 4, path, path_bytes);
-    if (result + 1 <= 1) {
-        sub_80036E44(node);
-        return 0;
+    if (!native_find_asset_host(node, path, path_bytes)) {
+        free(node);
+        return NULL;
     }
-    if (r_u32(head)) w_u32(tail, node);
-    else w_u32(head, node);
-    cursor = 0;
-    while (path[cursor]) {
-        if (path[cursor] == '\\') basename = path + cursor + 1;
-        ++cursor;
-    }
-    basename_bytes = basename ? path_bytes - (uint32)(basename - path) : 0;
-    strcpy_guest_from_native(node + 12, 16, basename, basename_bytes);
+    basename = strrchr(path, '\\') + 1;
+    basename_bytes = path_bytes - (uint32)(basename - path);
+    if (basename_bytes > sizeof(node->name))
+        draft_fail_fast("File-list basename exceeds capacity", basename_bytes);
+    memcpy(node->name, basename, basename_bytes);
+    node->next = NULL;
+    *tail = node;
     return node;
 }
 
@@ -1588,34 +1586,30 @@ uint32 file_name_path_native(char *path, uint32 capacity, const char *filename, 
     return output + 3;
 }
 
-uint32 file_list_add_name_native(uint32 head, const char *filename, uint32 filename_bytes)
+FILE_ENTRY *file_list_add_name_native(const char *filename, uint32 filename_bytes)
 {
     char path[128];
-    uint32 tail, path_bytes;
-    if (head != 0x80093B10 && head != 0x8008FDF0)
-        draft_fail_fast("Invalid native file-list root", head);
-    tail = r_u32(head);
-    path_bytes = file_name_path_native(path, sizeof(path), filename, filename_bytes);
-    return file_list_add_path_native(head, tail, path, path_bytes);
+    uint32 path_bytes = file_name_path_native(path, sizeof(path), filename, filename_bytes);
+    return file_list_add_path_native(path, path_bytes);
 }
 
-uint32 level_sub_80049540(uint32 filename)
+FILE_ENTRY *level_cache_file(uint32 filename)
 {
     char path[128];
-    uint32 tail, path_bytes;
+    uint32 path_bytes;
     FUNCTION_MARKER(0x80049540, "LEVEL.BIN");
-    tail = r_u32(0x80093B10);
     path_bytes = level_file_list_path_native(filename, path, sizeof(path));
-    return file_list_add_path_native(0x80093B10, tail, path, path_bytes);
+    return file_list_add_path_native(path, path_bytes);
 }
 
-uint32 sub_80053E68(void)
+uint32 level_create_compartments(void)
 {
     char *filename;
     uint32 owner, flags, resource, value, next_id = 1, selected = 0;
-    uint32 scanned = 0, found, identifier, count, size, row = 0, destination = 0x8009904C;
+    FILE_ENTRY *found;
+    uint32 scanned = 0, identifier, count, size, row = 0, destination = 0x8009904C;
     FUNCTION_MARKER(0x80053E68, "LEVEL.BIN");
-    w_u32(0x80098960, 0);
+    compartments.largest_file = 0;
     owner = level_sub_8006B5B8(0, 0x1C, 0xFFFFFFFF, 0, 0, 0, 0, 0);
     if (!owner) return 0;
     w_u32(owner + 8, 3); w_u32(owner + 0x10, 0x203);
@@ -1629,15 +1623,16 @@ uint32 sub_80053E68(void)
     w_u32(owner + 0x284, 1); w_u32(owner + 0xC, flags | 0x08020000);
     value = r_u32(resource + 0x98); value = sub_80036BF0(value << 1);
     resource = r_u32(0x8009CC64); w_u32(0x80098980, value);
-    value = r_u32(resource + 0x80); w_u32(0x8009905C, value);
-    value = r_u32(resource + 0x84); w_u32(0x80098984, value);
-    while ((sint32)scanned < (sint32)r_u32(0x8009905C))
+    value = r_u32(resource + 0x80); compartments.file_count = value;
+    value = r_u32(resource + 0x84); if (value > 4u) draft_fail_fast("Invalid compartment count", value);
+    compartments.slot_count = value;
+    while ((sint32)scanned < (sint32)compartments.file_count)
     {
         do
         {
             identifier = next_id++; resource = r_u32(0x8009CC64);
             filename = tsp_filename_native(resource, (sint32)identifier);
-            found = file_list_add_name_native(0x80093B10, filename, (uint32)strlen(filename) + 1);
+            found = file_list_add_name_native(filename, (uint32)strlen(filename) + 1);
             free(filename);
         } while (!found);
         resource = r_u32(0x8009CC64); value = r_u32(resource + 0x88);
@@ -1646,22 +1641,22 @@ uint32 sub_80053E68(void)
             count = r_u32(resource + 0x84);
             if ((sint32)selected < (sint32)count)
             {
-                w_u32(0x80099060 + (selected << 2), next_id - 1); ++selected;
+                compartments.initial[selected] = next_id - 1; ++selected;
             }
         }
-        size = r_u32(found + 8); value = r_u32(0x80098960);
-        if (value < size) w_u32(0x80098960, size);
+        size = found->size; value = compartments.largest_file;
+        if (value < size) compartments.largest_file = size;
         ++scanned;
     }
-    count = r_u32(0x80098984);
+    count = compartments.slot_count;
     if ((sint32)count > 0)
     {
         do
         {
-            value = r_u32(0x80098960); ++row;
+            value = compartments.largest_file; ++row;
             value = sub_80036BF0(value + 0x7FF);
             w_u32(destination, value);
-            count = r_u32(0x80098984); destination += 4;
+            count = compartments.slot_count; destination += 4;
         } while ((sint32)row < (sint32)count);
     }
     return owner;
@@ -1760,7 +1755,7 @@ static uint32 level_pause_direction(void)
 static void level_pause_sound(sint32 sound, uint32 volume, uint32 pitch)
 {
     uint32 player = r_u32(0x8009D654);
-    level_sub_80041CE8(0, sound, player, volume, 0, pitch, 0, 0, 0, 0, 0);
+    level_play_voice(0, sound, player, volume, 0, pitch, 0, 0, 0, 0, 0);
 }
 
 static void level_pause_text(uint32 text, uint32 x, uint32 y, uint32 red, uint32 green, uint32 blue)
@@ -1835,7 +1830,7 @@ static void level_pause_draw_menu(void)
     level_pause_text(0x8003C52Cu, 148u, 48u, 128u, 128u, 128u);
     level_pause_text(0x8003C540u, 100u, 68u, 100u, 100u, 100u);
     /* unsigned 32-bit decimal needs at most ten digits and a terminator */
-    snprintf((char *)psx_addr(0x8009D314, 11), 11, "%lu", (unsigned long)r_u32(0x80039CB8));
+    snprintf((char *)psx_addr(0x8009D314, 11), 11, "%lu", (unsigned long)mission_stats.score);
     level_pause_text(0x8009D314u, 416u, 68u, 128u, 96u, 20u);
     level_pause_text(0x8003C560u, 48u, 188u, 94u, 94u, 94u);
     if (r_u32(0x8009A600u) != 0u) {
@@ -2068,18 +2063,10 @@ void level_sub_80090D38(void)
     }
 }
 
-static void level_loading_bar(uint32 width)
+void level_loading_bar(uint32 width)
 {
-    uint32 red, green, blue;
-    PSX_RECT rectangle;
-    red = r_u8(0x80039D27);
-    green = r_u8(0x80039D28);
-    blue = r_u8(0x80039D29);
-    rectangle.x = 142;
-    rectangle.y = 207;
-    rectangle.w = (sint16)width;
-    rectangle.h = 6;
-    ClearImage(&rectangle, red, green, blue);
+    PSX_RECT rectangle = {142, 207, (sint16)width, 6};
+    ClearImage(&rectangle, loading_colors.to_level[0], loading_colors.to_level[1], loading_colors.to_level[2]);
     DrawSync(0);
 }
 
@@ -2132,7 +2119,7 @@ frame_loop:
         if (flags & 0xF5)
             sub_800663B8();
     } else {
-        level_sub_8004137C();
+        level_update_voices();
     }
     flags = r_u32(0x8009C840);
     if (!(flags & 0xF7))
@@ -2146,7 +2133,7 @@ change_level:
         mode = 4;
     else
         goto outer;
-    sub_80062298(mode);
+    level_exit(mode);
     flags = r_u32(0x8009C840);
     w_u32(0x8009C840, flags | 0x20);
     goto outer;
@@ -2163,7 +2150,7 @@ exit_level:
             return;
         mode = 2;
     }
-    sub_80062298(mode);
+    level_exit(mode);
     flags = r_u32(0x8009C840);
     w_u32(0x8009C840, flags | 0x60);
 }
@@ -2202,14 +2189,14 @@ void level_sub_8007B780(void)
     static const uint32 second_names[5] = {0x8003D188u, 0x8003D118u, 0x8003D134u, 0x8003D150u, 0x8003D16Cu};
     uint32 first, second, name;
     FUNCTION_MARKER(0x8007B780u, "LEVEL.BIN");
-    first = r_u32(0x800386D4u); second = r_u32(0x800386D8u);
+    first = game_settings.controls[0].layout; second = game_settings.controls[1].layout;
     name = first_names[first >= 1u && first <= 4u ? first : 0u];
     printf("%s", (const char *)psx_addr(name, 27));
-    name = r_u32(0x800386A8u) ? 0x8003D0F4u : 0x8003D108u;
+    name = game_settings.controls[0].invert_y ? 0x8003D0F4u : 0x8003D108u;
     printf("%s", (const char *)psx_addr(name, name == 0x8003D0F4u ? 18 : 16));
     name = second_names[second >= 1u && second <= 4u ? second : 0u];
     printf("%s", (const char *)psx_addr(name, 27));
-    name = r_u32(0x800386BCu) ? 0x8003D0F4u : 0x8003D108u;
+    name = game_settings.controls[1].invert_y ? 0x8003D0F4u : 0x8003D108u;
     printf("%s", (const char *)psx_addr(name, name == 0x8003D0F4u ? 18 : 16));
 }
 

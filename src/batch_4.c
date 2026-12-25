@@ -4,7 +4,7 @@ void sub_80054378(uint32 value)
 {
     FUNCTION_MARKER(0x80054378, "LEVEL.BIN");
     w_u32(0x80099070, value);
-    sub_8005439C();
+    level_update_compartments();
 }
 
 void sub_8006149C(void)

@@ -19,17 +19,6 @@ static uint32 callback_object(uint32 handle)
     return handle ? r_u32(0x80099460 + ((handle & 0xFFFF) << 2)) : 0;
 }
 
-uint32 sub_8001552C(void)
-{
-    uint32 state;
-    sint32 value;
-    FUNCTION_MARKER(0x8001552C, "SLUS_009.74");
-    state = r_u32(0x800CA2A4);
-    value = psyq_rand_next(&state);
-    w_u32(0x800CA2A4, state);
-    return value;
-}
-
 void sub_8001C6D8(sint32 distance, sint32 projection)
 {
     FUNCTION_MARKER(0x8001C6D8, "SLUS_009.74");
@@ -607,7 +596,7 @@ void sub_80052A94(uint32 owner, uint32 instance, uint32 command)
     case 0:
     case 5:
         level2p_sub_8006CD4C(owner, 4, 4, 60, 0x10000, 0x1000, 0x40000, 7, r_u32(instance + 4));
-        random = sub_8001552C();
+        random = random_next();
         count = (random * 5 >> 15) + 15;
         level2p_sub_8006DF10(position, 5, count, 40, 25, 80, 30, 0x3FF, 0x3F,
             0x3E0, 255, 1, 0x17FFF, 0, 0);
@@ -615,20 +604,20 @@ void sub_80052A94(uint32 owner, uint32 instance, uint32 command)
         break;
     case 1:
     case 6:
-        random = sub_8001552C();
+        random = random_next();
         count = (random * 3 >> 15) + 2;
-        random = sub_8001552C();
+        random = random_next();
         variation = (random * 4 >> 15) + 6;
         level2p_sub_8006DF10(position, 1, count, 30, 25, 15, 100, 0x3F4, 0xE0,
             0x3E0, 254, 15, 0x10000, 1, variation);
         if (command == 1)
         {
-            random = sub_8001552C();
+            random = random_next();
             if ((random * 100 >> 15) < 50)
             {
-                random = sub_8001552C();
+                random = random_next();
                 variation = random % 4;
-                level2p_sub_800420C4(0, variation, owner, 0xCCCC, 0, 0x8000, 0x2000, 0, 0, 0, 0);
+                multiplayer_play_voice(0, variation, owner, 0xCCCC, 0, 0x8000, 0x2000, 0, 0, 0, 0);
             }
         }
         break;
@@ -643,7 +632,7 @@ void sub_80052A94(uint32 owner, uint32 instance, uint32 command)
         level2p_sub_80066BA8(result);
         break;
     case 3:
-        random = sub_8001552C();
+        random = random_next();
         count = (random * 5 >> 15) + 15;
         level2p_sub_8006DF10(position, 5, count, 40, 25, 15, 100, 0x3F4, 0xE0,
             0x3E0, 254, 15, 0x17FFF, 0, 0);
@@ -657,9 +646,9 @@ void sub_80052A94(uint32 owner, uint32 instance, uint32 command)
     case 7:
     case 8:
         level2p_sub_8006CD4C(owner, 6, 10, 15, 0x3000, 0x200, 0x20000, 5, r_u32(instance + 4));
-        random = sub_8001552C();
+        random = random_next();
         count = (random * 3 >> 15) + 2;
-        random = sub_8001552C();
+        random = random_next();
         variation = (random * 4 >> 15) + 6;
         level2p_sub_8006DF10(position, 1, count, 30, 25, 15, 100, 0x3F4, 0xE0,
             0x3E0, 254, 15, 0x10000, 1, variation);
@@ -674,14 +663,14 @@ uint32 sub_80052F54(uint32 owner, uint32 unused, uint32 command, uint32 bank, ui
     FUNCTION_MARKER(0x80052F54, "LEVEL2P.BIN");
 
     if (bank) --bank;
-    return level2p_sub_800420C4((sint16)bank, sample, owner, volume, volume_random,
+    return multiplayer_play_voice((sint16)bank, sample, owner, volume, volume_random,
         pitch, pitch_random, 0, command == 3, 0, 0);
 }
 
 void sub_80052FC4(uint32 channel)
 {
     FUNCTION_MARKER(0x80052FC4, "LEVEL2P.BIN");
-    level2p_sub_80042714(channel);
+    multiplayer_stop_voice(channel);
 }
 
 void sub_80052FE4(uint32 unused_instance, uint32 unused_owner, uint32 text_id)
@@ -774,13 +763,13 @@ void sub_80053430(uint32 id)
 void sub_8005348C(uint32 id)
 {
     FUNCTION_MARKER(0x8005348C, "LEVEL2P.BIN");
-    sub_80054198(id);
+    multiplayer_advance_face_animation(id);
 }
 
 void sub_800534AC(uint32 first, uint32 second)
 {
     FUNCTION_MARKER(0x800534AC, "LEVEL2P.BIN");
-    sub_800543E8(first, second);
+    multiplayer_set_face_frame(first, second);
 }
 
 uint32 sub_800534CC(uint32 id)
@@ -856,27 +845,28 @@ void level2p_sub_80066C64(uint32 owner)
         value = r_u32(instance);
         w_u32(instance, value & 0xFFFFFFFE);
     }
-    level2p_sub_80042674(owner);
+    multiplayer_detach_object_voices(owner);
     level2p_sub_80066C10(owner);
     level2p_sub_80068C08(owner);
     callback = r_u32(owner + 0x384);
     if (callback) level2p_object_destroy_native(callback, owner);
 }
 
-void level2p_sub_80042714(uint32 channel)
+void multiplayer_stop_voice(uint32 channel)
 {
-    uint32 record;
+    LEVEL_VOICE *record;
     FUNCTION_MARKER(0x80042714, "LEVEL2P.BIN");
     if ((sint32)channel <= 0) return;
+    if (channel >= 24) draft_fail_fast("Invalid sound voice", channel);
     SpuSetVoiceVolume((sint32)channel, 0, 0);
     SpuSetVoicePitch((sint32)channel, 0);
     SpuSetKey(0, 1u << (channel & 31));
-    record = 0x8008D440 + channel * 52;
-    w_u8(0x8008D3B4 + channel, 0);
-    w_u8(record + 0x12, 0);
-    w_u8(record + 0xE, 0);
-    level2p_sub_80068A04(record + 4, 0);
-    w_u16(record + 0x28, 0);
+    record = &level_audio.voices[channel];
+    level_audio.key_status[channel] = 0;
+    record->fade_remaining = (uint8)0;
+    record->repeat = (uint8)0;
+    record->owner = 0;
+    record->age = (uint16)0;
 }
 
 uint32 level2p_sub_8006EDF8(void)
@@ -904,102 +894,104 @@ void level2p_sub_80066BA8(uint32 owner)
     w_u32(head + 4, owner);
 }
 
-void sub_80054198(uint32 id)
+void multiplayer_advance_face_animation(uint32 id)
 {
-    uint32 group = 0, base = 0x80095378, index, entry, descriptor, mode, value, step, mapped_id;
+    uint32 group = 0, index, mode, value, step, mapped_id;
     sint32 limit;
     FUNCTION_MARKER(0x80054198, "LEVEL2P.BIN");
-    while (group < r_u32(0x80094C64))
+    while (group < compartments.slot_count)
     {
-        if (group != r_u32(0x800A94C8) && r_u32(base + 0x284))
+        TSP_ANIMATIONS *animations = &compartments.animations[group];
+        if (group != compartments.reading && animations->count)
         {
-            entry = base; index = 0;
-            while (index < r_u32(base + 0x280))
+            index = 0;
+            while (index < animations->count)
             {
-                descriptor = r_u32(entry);
-                if (r_u32(descriptor + 0xC) == id)
+                TSP_ANIMATION *entry = &animations->entries[index];
+                if (entry->id == id)
                 {
-                    mode = r_u32(descriptor + 8);
+                    mode = entry->mode;
                     switch (mode)
                     {
                     case 0:
-                        value = r_u32(entry + 0xC); step = r_u32(entry + 0x10);
-                        value += step; w_u32(entry + 0xC, value);
-                        limit = r_u16(descriptor + 0x10);
+                        value = entry->frame; step = entry->step;
+                        value += step; entry->frame = value;
+                        limit = entry->frame_count;
                         if ((sint32)value >= limit)
                         {
-                            w_u32(entry + 0xC, limit - 1); w_u32(entry + 0x10, 0);
+                            entry->frame = limit - 1; entry->step = 0;
                         }
                         break;
                     case 1:
-                        value = r_u32(entry + 0xC) + 23;
-                        w_u32(entry + 0xC, value);
-                        limit = r_u16(descriptor + 0x10);
+                        value = entry->frame + 23;
+                        entry->frame = value;
+                        limit = entry->frame_count;
                         if (!limit)
                         {
                             /* TODO: permitted native boundary for the original guest BREAK */
                             draft_fail_fast("Original animation division BREAK 0x1C00", 0x800542E0);
                             return;
                         }
-                        w_u32(entry + 0xC, (sint32)value % limit);
+                        entry->frame = (sint32)value % limit;
                         break;
                     case 2:
-                        value = r_u32(entry + 0xC) + 1;
-                        w_u32(entry + 0xC, value);
-                        limit = r_u16(descriptor + 0x10);
-                        if ((sint32)value >= limit) w_u32(entry + 0xC, 0);
+                        value = entry->frame + 1;
+                        entry->frame = value;
+                        limit = entry->frame_count;
+                        if ((sint32)value >= limit) entry->frame = 0;
                         break;
                     case 3:
-                        value = r_u32(entry + 0xC); step = r_u32(entry + 0x10);
-                        value += step; w_u32(entry + 0xC, value);
+                        value = entry->frame; step = entry->step;
+                        value += step; entry->frame = value;
                         if ((sint32)value < 0)
                         {
-                            w_u32(entry + 0xC, 1); w_u32(entry + 0x10, 1);
+                            entry->frame = 1; entry->step = 1;
                         }
                         else
                         {
-                            limit = r_u16(descriptor + 0x10);
+                            limit = entry->frame_count;
                             if ((sint32)value >= limit)
                             {
-                                w_u32(entry + 0xC, limit - 2); w_u32(entry + 0x10, 0xFFFFFFFF);
+                                entry->frame = limit - 2; entry->step = 0xFFFFFFFF;
                             }
                         }
                         break;
                     }
-                    mapped_id = r_u32(descriptor + 0xC);
-                    if (mapped_id < 99) w_u8(0x80095D98 + mapped_id, r_u8(entry + 0xC));
-                    sub_80053EF0(entry, group);
+                    mapped_id = entry->id;
+                    if (mapped_id < 99) compartments.frames[mapped_id] = (uint8)entry->frame;
+                    multiplayer_apply_face_frame(entry, group);
                 }
-                entry += 20; ++index;
+                ++index;
             }
         }
-        base += 0x288; ++group;
+        ++group;
     }
 }
 
-void sub_800543E8(uint32 id, uint32 frame)
+void multiplayer_set_face_frame(uint32 id, uint32 frame)
 {
-    uint32 group = 0, base = 0x80095378, index, entry, descriptor, mapped_id;
+    uint32 group = 0, index, mapped_id;
     FUNCTION_MARKER(0x800543E8, "LEVEL2P.BIN");
-    while (group < r_u32(0x80094C64))
+    while (group < compartments.slot_count)
     {
-        if (group != r_u32(0x800A94C8) && r_u32(base + 0x284))
+        TSP_ANIMATIONS *animations = &compartments.animations[group];
+        if (group != compartments.reading && animations->count)
         {
-            entry = base; index = 0;
-            while (index < r_u32(base + 0x280))
+            index = 0;
+            while (index < animations->count)
             {
-                descriptor = r_u32(entry);
-                if (r_u32(descriptor + 0xC) == id)
+                TSP_ANIMATION *entry = &animations->entries[index];
+                if (entry->id == id)
                 {
-                    w_u32(entry + 0xC, frame);
-                    mapped_id = r_u32(descriptor + 0xC);
-                    if (mapped_id < 99) w_u8(0x80095D98 + mapped_id, r_u8(entry + 0xC));
-                    sub_80053EF0(entry, group);
+                    entry->frame = frame;
+                    mapped_id = entry->id;
+                    if (mapped_id < 99) compartments.frames[mapped_id] = (uint8)entry->frame;
+                    multiplayer_apply_face_frame(entry, group);
                 }
-                entry += 20; ++index;
+                ++index;
             }
         }
-        base += 0x288; ++group;
+        ++group;
     }
 }
 
@@ -1010,15 +1002,15 @@ void level2p_sub_800431A0(uint32 owner)
     FUNCTION_MARKER(0x800431A0u, "LEVEL2P.BIN");
     kind = r_u32(owner + 8u);
     if (kind == 0x13F1u || kind == 0x13F3u) {
-        random = sub_8001552C();
+        random = random_next();
         choice = (sint16)(((sint32)(random << 1) >> 15) + 9);
-        level2p_sub_800420C4(0u, (uint32)choice, owner, 0x40000u, 0u, 0x10000u, 0x40ACu, 0u, 0u, 3u, 0u);
+        multiplayer_play_voice(0u, (uint32)choice, owner, 0x40000u, 0u, 0x10000u, 0x40ACu, 0u, 0u, 3u, 0u);
         if (kind == 0x13F1u) pitch = 0x7FFFu;
     }
-    random = sub_8001552C();
+    random = random_next();
     choice = (sint16)(((sint32)(random << 1) >> 15) + 9);
-    level2p_sub_800420C4(0u, (uint32)choice, owner, 0x40000u, 0u, pitch, 0x40ACu, 0u, 0u, 3u, 0u);
-    level2p_sub_800420C4(0u, (uint32)choice, owner, 0x40000u, 0u, 0x10000u, 0x40ACu, 0u, 0u, 3u, 0u);
+    multiplayer_play_voice(0u, (uint32)choice, owner, 0x40000u, 0u, pitch, 0x40ACu, 0u, 0u, 3u, 0u);
+    multiplayer_play_voice(0u, (uint32)choice, owner, 0x40000u, 0u, 0x10000u, 0x40ACu, 0u, 0u, 3u, 0u);
 }
 
 uint32 sub_8005ABFC(uint32 text, uint32 x, uint32 y, uint32 red, uint32 green, uint32 blue, uint32 kind, uint32 duration, uint32 identifier, uint32 mask, uint32 output)
@@ -1039,7 +1031,7 @@ uint32 sub_8005ABFC(uint32 text, uint32 x, uint32 y, uint32 red, uint32 green, u
     if ((identifier & 255) == 0xFE)
     {
         scan = 0;
-        generated = (sub_8001552C() & 0x7F) + 120;
+        generated = (random_next() & 0x7F) + 120;
         if (r_s32(0x80096198) > 0)
         {
             do
@@ -1049,7 +1041,7 @@ uint32 sub_8005ABFC(uint32 text, uint32 x, uint32 y, uint32 red, uint32 green, u
                 if (current == (generated & 255))
                 {
                     scan = 0;
-                    generated = (sub_8001552C() & 0x7F) + 120;
+                    generated = (random_next() & 0x7F) + 120;
                 }
             } while ((sint32)scan < r_s32(0x80096198));
         }
@@ -1065,32 +1057,33 @@ uint32 sub_8005ABFC(uint32 text, uint32 x, uint32 y, uint32 red, uint32 green, u
     return slot;
 }
 
-uint32 level2p_sub_800420C4(uint32 bank, uint32 choice, uint32 owner, uint32 parameter4, uint32 parameter5, uint32 parameter6, uint32 parameter7, uint32 parameter8, uint32 parameter9, uint32 parameter10, uint32 parameter11)
+uint32 multiplayer_play_voice(uint32 bank, uint32 choice, uint32 owner, uint32 parameter4, uint32 parameter5, uint32 parameter6, uint32 parameter7, uint32 parameter8, uint32 parameter9, uint32 parameter10, uint32 parameter11)
 {
-    uint32 channel, record, scaled, spread, divisor, random, value;
+    LEVEL_VOICE *record;
+    uint32 channel, scaled, spread, divisor, random, value;
     sint16 left = 0, right = 0;
     FUNCTION_MARKER(0x800420C4u, "LEVEL2P.BIN");
     bank &= 0xFFFFu;
     if (bank >= 8u || (sint32)choice < 0) return 0xFFFFFFFFu;
-    if (!r_u32(0x8008D40Cu + (bank << 2))) return 0xFFFFFFFFu;
-    channel = (uint32)level2p_sub_80041E7C();
+    if (!level_audio.banks[bank].loaded) return 0xFFFFFFFFu;
+    channel = (uint32)multiplayer_find_free_voice();
     if (channel == 0xFFFFFFFFu) return 0xFFFFFFFFu;
-    record = 0x8008D440u + channel * 52u;
-    w_u16(record + 0xCu, bank);
-    w_u32(record + 8u, choice);
+    record = &level_audio.voices[channel];
+    record->bank = (sint16)bank;
+    record->sample = choice;
     scaled = parameter4 << 7;
-    w_u32(record + 0x14u, scaled);
-    if ((sint32)scaled > 0xFF0000) w_u32(record + 0x14u, 0xFF0000u);
-    w_u32(record + 0x18u, parameter4);
-    w_u32(record + 0x1Cu, parameter5);
-    w_u32(record + 0x20u, parameter6);
-    w_u8(record + 0xEu, parameter9);
-    w_u16(record + 0x28u, 0u);
-    w_u32(record + 0x24u, parameter7);
-    w_u8(record + 0x13u, parameter10);
+    record->scaled_volume = scaled;
+    if ((sint32)scaled > 0xFF0000) record->scaled_volume = 0xFF0000u;
+    record->volume = parameter4;
+    record->spread = parameter5;
+    record->pitch = parameter6;
+    record->repeat = (uint8)parameter9;
+    record->age = (uint16)0u;
+    record->variation = parameter7;
+    record->distance_mode = (uint8)parameter10;
     if (parameter5) {
-        random = sub_8001552C();
-        scaled = r_u32(record + 0x14u);
+        random = random_next();
+        scaled = record->scaled_volume;
         spread = scaled * parameter5;
         divisor = spread << 1;
         if (!divisor)
@@ -1098,38 +1091,38 @@ uint32 level2p_sub_800420C4(uint32 bank, uint32 choice, uint32 owner, uint32 par
         if (divisor == 0xFFFFFFFFu && random == 0x80000000u)
             draft_fail_fast("Original sound division BREAK 0x1800", 0x80042230u);
         value = spread - (uint32)((sint32)random % (sint32)divisor);
-        w_u32(record + 0x14u, scaled + value);
+        record->scaled_volume = scaled + value;
     }
-    w_u8(record + 0xFu, parameter8);
-    w_u8(record + 0x12u, 0u);
-    w_u8(record + 0x10u, 0u);
-    level2p_sub_80068A04(record + 4u, owner);
-    w_u32(record, parameter11);
+    record->ramp_limit = (uint8)parameter8;
+    record->fade_remaining = (uint8)0u;
+    record->ramp_counter = (uint8)0u;
+    record->owner = owner ? r_u32(owner) : 0;
+    record->flags = parameter11;
     if (!owner || (r_u32(owner + 0xCu) & 0x40000000u)) {
-        scaled = r_u32(record + 0x14u);
-        w_u16(record + 0x2Cu, 0u);
-        w_u16(record + 0x2Eu, 0u);
-        w_u16(record + 0x30u, 0u);
+        scaled = record->scaled_volume;
+        record->position[0] = (uint16)0u;
+        record->position[1] = (uint16)0u;
+        record->position[2] = (uint16)0u;
         value = r_u8(0x8008FCDEu);
         scaled = (uint32)((sint32)scaled >> 10) * value;
-        value = r_u32(record);
-        w_u32(record, value | 1u);
+        value = record->flags;
+        record->flags = value | 1u;
         left = (sint16)((sint32)scaled >> 8);
         right = left;
     } else {
         value = r_u16(owner + 0x20Eu);
-        w_u16(record + 0x2Cu, value);
+        record->position[0] = (uint16)value;
         value = r_u16(owner + 0x212u);
-        w_u16(record + 0x2Eu, value);
+        record->position[1] = (uint16)value;
         value = r_u16(owner + 0x216u);
-        w_u16(record + 0x30u, value);
-        sound_pan_peer_refs_native(channel, xport_host_ref(&left), xport_host_ref(&right), (sint32)parameter10);
+        record->position[2] = (uint16)value;
+        multiplayer_pan_voice(channel, &left, &right, (sint32)parameter10);
         if (!left && !right) {
             right = 1;
             left = 1;
         }
     }
-    level2p_sub_80041EE0(bank, choice, channel, (uint32)(sint32)left, (uint32)(sint32)right, parameter6, parameter7);
+    multiplayer_start_sample(bank, choice, channel, (uint32)(sint32)left, (uint32)(sint32)right, parameter6, parameter7);
     return channel;
 }
 
@@ -1318,7 +1311,7 @@ uint32 level2p_sub_8006CD4C(uint32 parent, sint32 fire_count, sint32 smoke_count
             position = r_u32(result + 0x20C + axis * 4);
             offset = (0 - radius) << 16;
             if (radius2) {
-                random = sub_8001552C();
+                random = random_next();
                 signed_product = random * radius2;
                 offset = (0 - radius + (signed_product >> 15)) << 16;
             }
@@ -1327,23 +1320,23 @@ uint32 level2p_sub_8006CD4C(uint32 parent, sint32 fire_count, sint32 smoke_count
         w_u32(item + 0x30, 0);
         w_u32(item + 0x34, 0);
         w_u32(item + 0x38, 0);
-        random = sub_8001552C();
+        random = random_next();
         w_u16(item + 8, (random * 50 >> 15) - 25);
-        random = sub_8001552C();
+        random = random_next();
         w_u16(item + 0xA, random >> 3);
         w_u32(item + 0x10, 0x140000);
         w_u32(item + 0x18, 0x400000);
         w_u32(item + 0x14, 0x400000);
         w_u8(item + 2, 5);
         w_u8(item + 1, 5);
-        random = sub_8001552C();
+        random = random_next();
         w_u32(item + 0x1C, ((random * 2 >> 15) + 3) << 16);
-        random = sub_8001552C();
+        random = random_next();
         w_u16(item + 0xC, ((random * 100 >> 15) + 35) * 2);
-        random = sub_8001552C();
+        random = random_next();
         w_u16(item + 0xE, ((random * 100 >> 15) + 35) * 2);
         w_u16(item + 6, sequence);
-        random = sub_8001552C();
+        random = random_next();
         sequence += random >> 15;
         w_u8(item + 3, 0);
         w_u16(item + 4, 1);
@@ -1370,7 +1363,7 @@ uint32 level2p_sub_8006CD4C(uint32 parent, sint32 fire_count, sint32 smoke_count
             position = r_u32(result + 0x20C + axis * 4);
             offset = (0 - radius) << 16;
             if (radius2) {
-                random = sub_8001552C();
+                random = random_next();
                 signed_product = random * radius2;
                 offset = (0 - radius + (signed_product >> 15)) << 16;
             }
@@ -1379,12 +1372,12 @@ uint32 level2p_sub_8006CD4C(uint32 parent, sint32 fire_count, sint32 smoke_count
         w_u32(item + 0x30, 0);
         w_u32(item + 0x34, 0);
         w_u32(item + 0x38, 0);
-        random = sub_8001552C();
+        random = random_next();
         w_u16(item + 8, random * 3 >> 13);
-        random = sub_8001552C();
+        random = random_next();
         w_u16(item + 0xA, random >> 3);
         w_u32(item + 0x10, 0x50000);
-        random = sub_8001552C();
+        random = random_next();
         value = ((random * 10 >> 15) + 20) << 16;
         w_u8(item + 2, 45);
         w_u8(item + 1, 45);
@@ -1393,7 +1386,7 @@ uint32 level2p_sub_8006CD4C(uint32 parent, sint32 fire_count, sint32 smoke_count
         w_u32(item + 0x1C, 0x50000);
         w_u16(item + 0xC, 120);
         w_u16(item + 0xE, 120);
-        random = sub_8001552C();
+        random = random_next();
         w_u16(item + 6, (random * 20 >> 15) + 8);
         w_u8(item + 3, 0);
         w_u16(item + 4, 2);
@@ -1510,13 +1503,13 @@ uint32 level2p_sub_8006DF10(uint32 position, uint32 spread, sint32 count, uint32
     for (index = 0; index < count; ++index, item += 52) {
         w_u8(item, 1);
         w_u8(item + 1, 0);
-        random = sub_8001552C();
+        random = random_next();
         w_u8(item + 2, (random * 10 >> 15) + 25);
         for (axis = 0; axis < 3; ++axis) {
             base = r_u32(owner + 0x20C + axis * 4);
             offset = (0 - spread) << 16;
             if (spread2) {
-                random = sub_8001552C();
+                random = random_next();
                 signed_product = random * spread2;
                 offset = (0 - spread + (signed_product >> 15)) << 16;
             }
@@ -1525,34 +1518,34 @@ uint32 level2p_sub_8006DF10(uint32 position, uint32 spread, sint32 count, uint32
         for (axis = 0; axis < 3; ++axis) {
             offset = (0 - velocity_base) << 16;
             if (velocity2) {
-                random = sub_8001552C();
+                random = random_next();
                 signed_product = random * velocity2;
                 offset = (0 - velocity_base + (signed_product >> 15)) << 16;
             }
             w_u32(item + 0x10 + axis * 4, offset);
         }
-        random = sub_8001552C();
+        random = random_next();
         w_u16(item + 0x1C, random >> 3);
-        random = sub_8001552C();
+        random = random_next();
         w_u16(item + 0x1E, random >> 3);
-        random = sub_8001552C();
+        random = random_next();
         w_u16(item + 0x20, random >> 3);
         w_u16(item + 0x24, 150);
         w_u16(item + 0x26, 100);
         w_u16(item + 0x28, 200);
         value = color & 255;
         if (color_range & 255) {
-            random = sub_8001552C();
+            random = random_next();
             value += random * (color_range & 255) >> 15;
         }
         w_u8(item + 0x2E, value);
         w_u8(item + 0x2D, value);
         w_u8(item + 0x2C, value);
-        random = sub_8001552C();
+        random = random_next();
         w_u8(item + 3, (random * 100 >> 15) >= 51);
-        random = sub_8001552C();
+        random = random_next();
         w_u16(item + 0x30, (random * 7 >> 15) + 5);
-        random = sub_8001552C();
+        random = random_next();
         w_u16(item + 0x32, (random * 7 >> 15) + 5);
     }
     if (!smoke_enabled) {
@@ -1578,14 +1571,14 @@ uint32 level2p_sub_8006DF10(uint32 position, uint32 spread, sint32 count, uint32
         for (index = 0; index < smoke_count; ++index, item += 52) {
             w_u8(item, 1);
             w_u8(item + 1, index);
-            random = sub_8001552C();
+            random = random_next();
             w_u8(item + 2, (random * 2 >> 15) + 20);
             w_u32(item + 4, r_u32(owner + 0x20C));
             w_u32(item + 8, r_u32(owner + 0x210));
             value = r_u32(owner + 0x214);
             w_u32(item + 0x10, 0);
             w_u32(item + 0xC, value);
-            random = sub_8001552C();
+            random = random_next();
             signed_product = -random * 2;
             offset = (signed_product >> 15) - 2;
             w_u32(item + 0x14, offset << 16);
@@ -1660,19 +1653,18 @@ void level2p_sub_8006F21C(uint32 instance)
     if (tail + 1 >= 64) w_u32(0x8009A074, tail - 63);
 }
 
-void level2p_sub_80042674(uint32 owner)
+void multiplayer_detach_object_voices(uint32 owner)
 {
-    uint32 index, record = 0x8008D474, current;
+    LEVEL_VOICE *record = &level_audio.voices[1];
+    uint32 index, current;
     FUNCTION_MARKER(0x80042674, "LEVEL2P.BIN");
-    /* native-local adapter TODO: permitted readonly four-byte boundary */
-    
-    for (index = 1; index < 24; ++index, record += 52) {
-        if (object_handle_equals_refs_native(record + 4, xport_host_ref(&owner), 1)) {
+    for (index = 1; index < 24; ++index, ++record) {
+        if ((actor_handle_expired(record->owner, 1) ? 0u : resolve_actor_handle(record->owner, 1)) == owner) {
             current = owner;
-            w_u16(record + 0x2C, r_u16(current + 0x20E));
-            w_u16(record + 0x2E, r_u16(current + 0x212));
-            w_u16(record + 0x30, r_u16(current + 0x216));
-            level2p_sub_80068A04(record + 4, 0);
+            record->position[0] = (uint16)r_u16(current + 0x20E);
+            record->position[1] = (uint16)r_u16(current + 0x212);
+            record->position[2] = (uint16)r_u16(current + 0x216);
+            record->owner = 0;
         }
     }
 }
@@ -1913,14 +1905,14 @@ uint32 level2p_sub_80065BF8(uint32 id)
     return 0xFFFFFFFF;
 }
 
-sint32 level2p_sub_80041E7C(void)
+sint32 multiplayer_find_free_voice(void)
 {
-    uint32 channel, record = 0x8008D474, state;
+    uint32 channel, state;
     FUNCTION_MARKER(0x80041E7C, "LEVEL2P.BIN");
-    for (channel = 1; channel < 24; channel++, record += 52)
+    for (channel = 1; channel < 24; channel++)
     {
-        if (r_u8(record + 0xE)) continue;
-        state = r_u8(0x8008D3B4 + channel);
+        if (level_audio.voices[channel].repeat) continue;
+        state = level_audio.key_status[channel];
         if (!state || state == 3) return channel;
     }
     return -1;

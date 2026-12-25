@@ -2,101 +2,103 @@
 #include "game_draft_signatures.h"
 #include "xport_trace.h"
 
-void sub_80054740(uint32 id)
+void level_advance_face_animation(uint32 id)
 {
-    uint32 group = 0, base = 0x80099098, index, entry, descriptor, mode, value, step, mapped_id;
+    uint32 group = 0, index, mode, value, step, mapped_id;
     sint32 limit;
     FUNCTION_MARKER(0x80054740, "LEVEL.BIN");
-    while (group < r_u32(0x80098984))
+    while (group < compartments.slot_count)
     {
-        if (group != r_u32(0x800AA184) && r_u32(base + 0x284))
+        TSP_ANIMATIONS *animations = &compartments.animations[group];
+        if (group != compartments.reading && animations->count)
         {
-            entry = base; index = 0;
-            while (index < r_u32(base + 0x280))
+            index = 0;
+            while (index < animations->count)
             {
-                descriptor = r_u32(entry);
-                if (r_u32(descriptor + 0xC) == id)
+                TSP_ANIMATION *entry = &animations->entries[index];
+                if (entry->id == id)
                 {
-                    mode = r_u32(descriptor + 8);
+                    mode = entry->mode;
                     switch (mode)
                     {
                     case 0:
-                        value = r_u32(entry + 0xC); step = r_u32(entry + 0x10);
-                        value += step; w_u32(entry + 0xC, value);
-                        limit = r_u16(descriptor + 0x10);
+                        value = entry->frame; step = entry->step;
+                        value += step; entry->frame = value;
+                        limit = entry->frame_count;
                         if ((sint32)value >= limit)
                         {
-                            w_u32(entry + 0xC, limit - 1); w_u32(entry + 0x10, 0);
+                            entry->frame = limit - 1; entry->step = 0;
                         }
                         break;
                     case 1:
-                        value = r_u32(entry + 0xC) + 23;
-                        w_u32(entry + 0xC, value);
-                        limit = r_u16(descriptor + 0x10);
+                        value = entry->frame + 23;
+                        entry->frame = value;
+                        limit = entry->frame_count;
                         if (!limit)
                         {
                             /* TODO: permitted native boundary for the original guest BREAK */
                             draft_fail_fast("Original animation division BREAK 0x1C00", 0x80054888);
                             return;
                         }
-                        w_u32(entry + 0xC, (sint32)value % limit);
+                        entry->frame = (sint32)value % limit;
                         break;
                     case 2:
-                        value = r_u32(entry + 0xC) + 1;
-                        w_u32(entry + 0xC, value);
-                        limit = r_u16(descriptor + 0x10);
-                        if ((sint32)value >= limit) w_u32(entry + 0xC, 0);
+                        value = entry->frame + 1;
+                        entry->frame = value;
+                        limit = entry->frame_count;
+                        if ((sint32)value >= limit) entry->frame = 0;
                         break;
                     case 3:
-                        value = r_u32(entry + 0xC); step = r_u32(entry + 0x10);
-                        value += step; w_u32(entry + 0xC, value);
+                        value = entry->frame; step = entry->step;
+                        value += step; entry->frame = value;
                         if ((sint32)value < 0)
                         {
-                            w_u32(entry + 0xC, 1); w_u32(entry + 0x10, 1);
+                            entry->frame = 1; entry->step = 1;
                         }
                         else
                         {
-                            limit = r_u16(descriptor + 0x10);
+                            limit = entry->frame_count;
                             if ((sint32)value >= limit)
                             {
-                                w_u32(entry + 0xC, limit - 2); w_u32(entry + 0x10, 0xFFFFFFFF);
+                                entry->frame = limit - 2; entry->step = 0xFFFFFFFF;
                             }
                         }
                         break;
                     }
-                    mapped_id = r_u32(descriptor + 0xC);
-                    if (mapped_id < 99) w_u8(0x80099AB8 + mapped_id, r_u8(entry + 0xC));
-                    sub_80054498(entry, group);
+                    mapped_id = entry->id;
+                    if (mapped_id < 99) compartments.frames[mapped_id] = (uint8)entry->frame;
+                    level_apply_face_frame(entry, group);
                 }
-                entry += 20; ++index;
+                ++index;
             }
         }
-        base += 0x288; ++group;
+        ++group;
     }
 }
 
-void sub_80054990(uint32 id, uint32 frame)
+void level_set_face_frame(uint32 id, uint32 frame)
 {
-    uint32 group = 0, base = 0x80099098, index, entry, descriptor, mapped_id;
+    uint32 group = 0, index, mapped_id;
     FUNCTION_MARKER(0x80054990, "LEVEL.BIN");
-    while (group < r_u32(0x80098984))
+    while (group < compartments.slot_count)
     {
-        if (group != r_u32(0x800AA184) && r_u32(base + 0x284))
+        TSP_ANIMATIONS *animations = &compartments.animations[group];
+        if (group != compartments.reading && animations->count)
         {
-            entry = base; index = 0;
-            while (index < r_u32(base + 0x280))
+            index = 0;
+            while (index < animations->count)
             {
-                descriptor = r_u32(entry);
-                if (r_u32(descriptor + 0xC) == id)
+                TSP_ANIMATION *entry = &animations->entries[index];
+                if (entry->id == id)
                 {
-                    w_u32(entry + 0xC, frame);
-                    mapped_id = r_u32(descriptor + 0xC);
-                    if (mapped_id < 99) w_u8(0x80099AB8 + mapped_id, r_u8(entry + 0xC));
-                    sub_80054498(entry, group);
+                    entry->frame = frame;
+                    mapped_id = entry->id;
+                    if (mapped_id < 99) compartments.frames[mapped_id] = (uint8)entry->frame;
+                    level_apply_face_frame(entry, group);
                 }
-                entry += 20; ++index;
+                ++index;
             }
         }
-        base += 0x288; ++group;
+        ++group;
     }
 }

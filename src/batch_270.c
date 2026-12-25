@@ -1,26 +1,20 @@
 #include "batch.h"
 
-uint16 sub_8001E1CC(uint32 pixels, sint32 x, sint32 y)
+uint16 upload_palette_256(const uint8 *pixels, sint32 x, sint32 y)
 {
     PSX_RECT rectangle = {(sint16)x, (sint16)y, 256, 1};
-    uint32 *native_pixels;
     FUNCTION_MARKER(0x8001E1CC, "SLUS_009.74");
-    native_pixels = psx_addr(pixels, 512);
-    if (!native_pixels || (pixels & 3))
+    if (gpu_load_image_span(&rectangle, pixels, 512) < 0)
         xport_unimplemented_failfast();
-    LoadImagePSX(&rectangle, native_pixels);
     return GetClut(x, y);
 }
 
-uint16 sub_8001E23C(uint32 pixels, sint32 x, sint32 y)
+uint16 upload_palette_16(const uint8 *pixels, sint32 x, sint32 y)
 {
     PSX_RECT rectangle = {(sint16)x, (sint16)y, 16, 1};
-    uint32 *native_pixels;
     FUNCTION_MARKER(0x8001E23C, "SLUS_009.74");
-    native_pixels = psx_addr(pixels, 32);
-    if (!native_pixels || (pixels & 3))
+    if (gpu_load_image_span(&rectangle, pixels, 32) < 0)
         xport_unimplemented_failfast();
-    LoadImagePSX(&rectangle, native_pixels);
     return GetClut(x, y);
 }
 

@@ -2,8 +2,8 @@
 #include "xport_trace.h"
 
 /* the original wrapper sign-extends flags and returns the created object */
-uint32 sub_80051EC0(uint32 source, uint32 parameters, sint16 flags, uint32 color, uint32 callback)
+SHELL_MODEL *shell_create_animated_model(const uint8 *data, uint32 bytes, sint16 flags)
 {
     FUNCTION_MARKER(0x80051EC0u, "SHELL.BIN");
-    return shell_sub_80051EF4(source, parameters, flags, color, callback, 1u);
+    return shell_create_model(data, bytes, NULL, (uint32)(sint32)flags, NULL, 0);
 }

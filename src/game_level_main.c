@@ -1,4 +1,5 @@
 #include "game_level_signatures.h"
+#include "batch.h"
 #include "xport_trace.h"
 #include "psx.h"
 
@@ -19,18 +20,19 @@ uint32 level_sub_80064374(void)
     uint32 index, width, height;
     uint8 red, green, blue;
     FUNCTION_MARKER(0x80064374, "LEVEL.BIN");
-    if (r_u32(0x800386A4) & 8) w_u32(0x800AA174, 1);
+    if (player_progress.active_cheats & 8) w_u32(0x800AA174, 1);
     draft_missing_call(0x80015B28, 0x8003C5E8, 20);
     draft_missing_call(0x8001D1D8);
     draft_missing_call(0x8001CA78);
-    for (index = 0; index < 4; ++index)
+    for (index = 0; index < 4; ++index) {
         draft_missing_call(0x8001AB2C, 0xF2000000 | index);
+    }
     level_sub_8004A634();
     sub_80061598();
     level_sub_8004943C();
-    red = r_u8(0x80039D27);
-    green = r_u8(0x80039D28);
-    blue = r_u8(0x80039D29);
+    red = loading_colors.to_level[0];
+    green = loading_colors.to_level[1];
+    blue = loading_colors.to_level[2];
     rectangle.x = 142;
     rectangle.y = 207;
     rectangle.w = 60;
@@ -42,7 +44,7 @@ uint32 level_sub_80064374(void)
         width = r_u32(0x8009A5C8);
         height = r_u32(0x8009A5CC);
         sub_800502B4(0x8009A620, width, height, 400);
-        w_u32(0x8009A618, (r_u32(0x800386A4) & 2) != 0);
+        w_u32(0x8009A618, (player_progress.active_cheats & 2) != 0);
         sub_800640B4();
     }
     draft_missing_call(0x8001CB08, 0);

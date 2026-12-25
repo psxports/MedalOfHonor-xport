@@ -53,10 +53,10 @@ uint32 level2p_sub_8006C4B8(uint32 owner, uint32 group)
                 if (flags & 1)
                 {
                     value = r_u16(record + 20); w_u16(record + 20, value - 1);
-                    random = sub_8001552C();
+                    random = random_next();
                     step = (uint32)((sint32)(random * 20) >> 15) - 10;
                     value = r_u16(record + 12); w_u16(record + 12, value + step);
-                    random = sub_8001552C();
+                    random = random_next();
                     step = (uint32)((sint32)(random * 20) >> 15) - 10;
                     value = r_u16(record + 14); w_u16(record + 14, value + step);
                 }
@@ -78,7 +78,7 @@ uint32 level2p_sub_8006C4B8(uint32 owner, uint32 group)
         if (!(flags & 1)) continue;
         kind = r_u8(record);
         if (kind == 6 || kind == 5) continue;
-        random = sub_8001552C(); step = (uint32)((sint32)(random << 2) >> 15) + 12;
+        random = random_next(); step = (uint32)((sint32)(random << 2) >> 15) + 12;
         value = r_u16(record + 12);
         if (value < 170) w_u16(record + 12, value + step);
         value = r_u16(record + 14);

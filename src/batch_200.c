@@ -126,14 +126,14 @@ uint32 level_sub_80079D10(uint32 owner, uint32 unused, uint32 reason)
             if (reason == 0x31) {
                 w_u32(source_state + 0x10, 3);
             } else {
-                random = sub_8001552C();
+                random = random_next();
                 product = random * 100;
                 if ((uint32)((sint32)product >> 15) < 0x32) {
-                    random = sub_8001552C();
+                    random = random_next();
                     product = random * 3;
                     selection = ((sint32)product >> 15) + 10;
                 } else {
-                    random = sub_8001552C();
+                    random = random_next();
                     product = random * 3;
                     selection = (sint32)product >> 15;
                 }

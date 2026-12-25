@@ -18,16 +18,15 @@ const uint32 xport_cd_status_address = 0x800345ECu;
 const uint32 xport_cd_setloc_table_address = 0u;
 
 static uint32 dma_pending;
-static uint32 files_ready;
-static sint32 file_read_status;
-static void (*file_read_callback)(void);
-static uint32 file_read_pending;
+ASSET_READER asset_reader;
+LEVEL_FILES level_files;
+LEVEL_COMPARTMENTS compartments;
+LEVEL_AUDIO level_audio;
 static uint32 overlay_kind;
 static uint32 overlay_entry_bytes;
 static uint32 overlay_entry_pending;
 static uint32 resident_image_base;
 static uint32 resident_image_bytes;
-static uint32 initialized_screens[64];
 
 typedef struct {
     uint32 data, bytes, allocation, flags, streaming;
@@ -41,32 +40,6 @@ uint32 native_music_enabled(void)
     /* TODO Connect native ADPCM streaming before enabling music by default */
     return setting && strcmp(setting, "1") == 0;
 }
-
-uint32 native_screen_initialized(uint32 screen)
-{
-    uint32 index;
-    for (index = 0u; index < 64u; ++index)
-        if (initialized_screens[index] == screen) return 1u;
-    return 0u;
-}
-
-void native_note_screen_initialized(uint32 screen)
-{
-    uint32 index;
-    if (native_screen_initialized(screen)) return;
-    for (index = 0u; index < 64u; ++index)
-        if (!initialized_screens[index]) { initialized_screens[index] = screen; return; }
-    abort();
-}
-
-void native_forget_screen(uint32 screen)
-{
-    uint32 index;
-    for (index = 0u; index < 64u; ++index)
-        if (initialized_screens[index] == screen) initialized_screens[index] = 0u;
-}
-
-
 
 __declspec(noreturn) static void runtime_error(const char *operation, uint32 address)
 {
@@ -118,73 +91,24 @@ void spu_voice_adsr_native(sint32 voice, uint16 attack, uint16 decay, uint16 sus
     SpuSetVoiceAttr(&attributes);
 }
 
-static void spu_level_irq_callback_native(void)
+void spu_level_irq_callback_native(void)
 {
     if (overlay_kind != 1u)
         runtime_error("Inactive SPU callback overlay", 0x8008A7B8u);
-    level_sub_8008A7B8();
+    level_music_irq();
 }
 
-static void spu_level2p_irq_callback_native(void)
+void spu_level2p_irq_callback_native(void)
 {
     if (overlay_kind != 2u)
         runtime_error("Inactive SPU callback overlay", 0x80089268u);
-    level2p_sub_80089268();
+    multiplayer_music_irq();
 }
 
-typedef struct
+void require_active_level(uint32 module)
 {
-    uint32 guest;
-    uint32 image;
-    PsxInterruptCallback callback;
-} SPU_IRQ_CALLBACK_BINDING;
-
-static const SPU_IRQ_CALLBACK_BINDING spu_irq_callback_bindings[] = {
-    {0x8008A7B8u, 1u, spu_level_irq_callback_native},
-    {0x80089268u, 2u, spu_level2p_irq_callback_native}
-};
-
-static uint32 spu_callback_image_kind_native(const char *image)
-{
-    uint32 kind;
-    if (!image) {
-        if (overlay_kind > 2u)
-            runtime_error("Unknown active SPU callback overlay", overlay_kind);
-        return overlay_kind;
-    }
-    if (!strcmp(image, "LEVEL.BIN")) kind = 1u;
-    else if (!strcmp(image, "LEVEL2P.BIN")) kind = 2u;
-    else runtime_error("Unknown SPU callback image", 0u);
-    if (kind != overlay_kind)
-        runtime_error("Inactive SPU callback image", kind);
-    return kind;
-}
-
-uint32 spu_irq_callback_image_guest(uint32 callback, const char *image)
-{
-    uint32 kind = spu_callback_image_kind_native(image);
-    uint32 index;
-    PsxInterruptCallback next = NULL, previous;
-    if (callback) {
-        for (index = 0u; index < sizeof(spu_irq_callback_bindings) / sizeof(spu_irq_callback_bindings[0]); ++index) {
-            const SPU_IRQ_CALLBACK_BINDING *binding = &spu_irq_callback_bindings[index];
-            if (binding->guest == callback && binding->image == kind) {
-                next = binding->callback;
-                break;
-            }
-        }
-        if (!next)
-            runtime_error("Unknown guest SPU IRQ callback profile", callback);
-    }
-    previous = InterruptCallback(9, next);
-    if (!previous) return 0u;
-    for (index = 0u; index < sizeof(spu_irq_callback_bindings) / sizeof(spu_irq_callback_bindings[0]); ++index) {
-        const SPU_IRQ_CALLBACK_BINDING *binding = &spu_irq_callback_bindings[index];
-        if (binding->callback == previous)
-            return binding->guest;
-    }
-    InterruptCallback(9, previous);
-    runtime_error("Unknown previous native SPU IRQ callback", callback);
+    if (overlay_kind != module)
+        runtime_error("Inactive level module", module);
 }
 
 uint32 sdk_fixunssfsi_bits(uint32 value)
@@ -391,9 +315,9 @@ void dma_require_native_irq_profile(void)
 void ds_read_break_native(uint32 mode)
 {
 
-    if (file_read_status > 0)
+    if (asset_reader.status > 0)
         runtime_error("Cannot cancel reentrant native file I/O", 0u);
-    file_read_pending = 0u;
+    asset_reader.pending = 0u;
 }
 
 void ds_read_recovery_mode_native(uint32 enabled)
@@ -453,37 +377,6 @@ void format_guest_string_native(char *destination, uint32 capacity, uint32 forma
         xport_guest_ref(format), xport_guest_ref(defaults), format_read_argument, &arguments);
 }
 
-void format_indexed_path_native(char *destination, uint32 capacity, uint32 format, uint32 defaults, const char *prefix, uint32 prefix_bytes, sint32 chapter, sint32 page)
-{
-    FORMAT_ARGUMENTS arguments = {0};
-    const char *expected;
-    uint32 index;
-    if (!prefix || !prefix_bytes || memchr(prefix, 0, prefix_bytes) != prefix + prefix_bytes - 1u)
-        runtime_error("Invalid initialized path prefix span", prefix_bytes);
-    switch (format) {
-    case 0x8003B6B4u: expected = "data\\scr3\\%s\\%d\\%d.rsc"; break;
-    case 0x8003B6CCu: expected = "%s\\%d\\%d\\l.tim"; break;
-    case 0x8003B6DCu: expected = "%s\\%d\\%d\\r.tim"; break;
-    case 0x8003B6ECu: expected = "%s\\%d\\%d\\s.tim"; break;
-    default: runtime_error("Unknown indexed path format", format);
-    }
-    for (index = 0u; ; ++index) {
-        if (r_u8(format + index) != (uint8)expected[index])
-            runtime_error("Changed indexed path format", format);
-        if (!expected[index]) break;
-    }
-    if (r_u32(defaults) & 4u)
-        runtime_error("Length-prefixed native path string is unavailable", format);
-    arguments.count = 3u;
-    arguments.kinds[0] = PSX_FORMAT_STRING_REFERENCE;
-    arguments.values[0].reference = xport_host_ref((void *)prefix);
-    arguments.kinds[1] = PSX_FORMAT_SIGNED_WORD;
-    arguments.values[1].value = (uint32)chapter;
-    arguments.kinds[2] = PSX_FORMAT_SIGNED_WORD;
-    arguments.values[2].value = (uint32)page;
-    psx_format_arguments_bounded(xport_host_ref(destination), capacity,
-        xport_guest_ref(format), xport_guest_ref(defaults), format_read_argument, &arguments);
-}
 
 void format_integer_native(char *destination, uint32 capacity, uint32 format, uint32 defaults, sint32 value)
 {
@@ -495,11 +388,6 @@ void format_integer_native(char *destination, uint32 capacity, uint32 format, ui
         xport_guest_ref(format), xport_guest_ref(defaults), format_read_argument, &arguments);
 }
 
-uint32 format_no_arguments_native(char *destination, uint32 capacity, uint32 format, uint32 defaults)
-{
-    return psx_format_arguments_bounded(xport_host_ref(destination), capacity,
-        xport_guest_ref(format), xport_guest_ref(defaults), NULL, NULL);
-}
 
 const GpuPsyqSubmit *gpu_queue_profile_native(void)
 {
@@ -544,37 +432,6 @@ const GpuPsyqTimeout *gpu_timeout_profile_native(void)
 void gpu_timeout_recover_native(void)
 {
     runtime_error("Unavailable SDK/ABI boundary: gpu_timeout_recover_native", 0u);
-}
-
-uint32 irq_callback_image_guest(uint32 index, uint32 callback, const char *image)
-{
-    PsxInterruptCallback next = NULL, previous;
-#if !defined(XPORT_NATIVE_CALLBACK_BOOTSTRAP) || !XPORT_NATIVE_CALLBACK_BOOTSTRAP
-    runtime_error("IRQ callback requires native bootstrap profile", index);
-#endif
-    if (!psx_callback_driver.initialized)
-        runtime_error("IRQ callback driver is not initialized", index);
-    if (index >= 11u)
-        runtime_error("Invalid native IRQ callback index", index);
-    if (image && strcmp(image, "SLUS_009.74"))
-        (void)spu_callback_image_kind_native(image);
-    if (index == 9u)
-        return spu_irq_callback_image_guest(callback,
-            image && !strcmp(image, "SLUS_009.74") ? NULL : image);
-    if (callback) {
-        if (index == 0u && callback == 0x800223E8u)
-            next = trapIntrVSync;
-        else if (index == 3u && callback == 0x80026754u)
-            next = sub_80026754;
-        else
-            runtime_error("Unknown guest IRQ callback profile", callback);
-    }
-    previous = InterruptCallback(index, next);
-    if (!previous) return 0u;
-    if (previous == trapIntrVSync) return 0x800223E8u;
-    if (previous == sub_80026754) return 0x80026754u;
-    InterruptCallback(index, previous);
-    runtime_error("Unknown previous native IRQ callback", callback);
 }
 
 uint32 memcpy_guest(uint32 destination, uint32 source, sint32 bytes)
@@ -697,8 +554,8 @@ void native_music_frame(void)
     } else { web_music_stop(); return; }
     if (!mission || !level) return;
     snprintf(filename, sizeof(filename), "MUSIC/M%u_%u%s.VAG", mission, level,
-        r_u32(0x80038658) ? "A" : "");
-    web_music_update(filename, r_u32(0x8003864C), (sint32)paused);
+        game_settings.dialogue ? "A" : "");
+    web_music_update(filename, game_settings.music_volume, (sint32)paused);
 }
 #endif
 
@@ -722,12 +579,11 @@ uint32 script_selector_call_native(uint32 target, uint32 owner, uint32 instance,
     runtime_error("Unknown or inactive selector callback", target);
 }
 
-sint32 sdk_800195D0_native(uint8 *result)
+sint32 file_poll_read(void)
 {
-
-    if (!files_ready) return -1;
+    if (!asset_reader.ready) return -1;
     file_read_complete_native();
-    return file_read_status;
+    return asset_reader.status;
 }
 
 void sdk_8002257C_ready_image_guest(uint32 callback, sint32 count, const char *image)
@@ -755,12 +611,18 @@ void sdk_cd_scalar_352ec_native(uint32 value)
 
 void sdk_ds_command_queue_flush_native(void)
 {
-    file_read_pending = 0u;
+    asset_reader.pending = 0u;
 }
 
 uint32 libds_initialize_native(void)
 {
-    return sdk_80019E20_native();
+    FILE *file;
+    asset_reader = (ASSET_READER){0};
+    file = xport_fopen("DATA/DATA/GLOBAL.RSC", "rb");
+    if (!file) runtime_error("Initial GLOBAL.RSC unavailable", 0);
+    if (fclose(file)) runtime_error("Cannot close GLOBAL.RSC", 0);
+    asset_reader.ready = 1;
+    return 1;
 }
 
 uint32 libds_reset_native(void)
@@ -769,8 +631,8 @@ uint32 libds_reset_native(void)
     web_music_stop();
 #endif
     sdk_ds_command_queue_flush_native();
-    file_read_callback = NULL;
-    file_read_status = 0;
+    file_set_read_callback(FILE_MODULE_ANY, NULL);
+    asset_reader.status = 0;
     return native_cd_reset();
 }
 
@@ -788,8 +650,8 @@ uint32 sdk_ds_command_write_native(uint8 command, uint32 parameters)
 
 void sdk_ds_stop_native(void)
 {
-    file_read_pending = 0u;
-    file_read_status = 0;
+    asset_reader.pending = 0u;
+    asset_reader.status = 0;
 }
 
 typedef struct {
@@ -1123,43 +985,18 @@ sint32 sprintf_variadic_argument_native(void *context, PsxFormatArgumentKind kin
     return 1;
 }
 
-uint32 spu_transfer_callback_guest_native(uint32 callback)
-{
-    return spu_transfer_callback_image_guest(callback, NULL);
-}
-
-static void spu_level_transfer_callback_native(void)
+void spu_level_transfer_callback_native(void)
 {
     if (overlay_kind != 1u)
         runtime_error("Inactive SPU transfer callback overlay", 0x8008A6D8u);
-    level_sub_8008A6D8();
+    level_music_transfer_complete();
 }
 
-static void spu_level2p_transfer_callback_native(void)
+void spu_level2p_transfer_callback_native(void)
 {
     if (overlay_kind != 2u)
         runtime_error("Inactive SPU transfer callback overlay", 0x80089188u);
-    level2p_sub_80089188();
-}
-
-uint32 spu_transfer_callback_image_guest(uint32 callback, const char *image)
-{
-    uint32 kind = spu_callback_image_kind_native(image);
-    PsxInterruptCallback next = NULL, previous;
-    if (callback) {
-        if (kind == 1u && callback == 0x8008A6D8u)
-            next = spu_level_transfer_callback_native;
-        else if (kind == 2u && callback == 0x80089188u)
-            next = spu_level2p_transfer_callback_native;
-        else
-            runtime_error("Unknown guest SPU transfer callback", callback);
-    }
-    previous = SpuSetTransferCallback(next);
-    if (!previous) return 0u;
-    if (previous == spu_level_transfer_callback_native) return 0x8008A6D8u;
-    if (previous == spu_level2p_transfer_callback_native) return 0x80089188u;
-    SpuSetTransferCallback(previous);
-    runtime_error("Unknown previous native SPU transfer callback", callback);
+    multiplayer_music_transfer_complete();
 }
 
 uint32 strcat_guest(uint32 destination, uint32 source)
@@ -1284,7 +1121,7 @@ sint32 tsp_resource_span_native(uint32 root, uint32 *data, uint32 *bytes)
             continue;
         if ((root & 3) || root < span->data || root - span->data >= span->bytes)
             return 0;
-        if (span->streaming && r_u32(image ? 0x800A94C8 : 0x800AA184) == slot)
+        if (span->streaming && compartments.reading == slot)
             return 0;
         if (!heap_allocation_native(span->data, &allocation, &capacity) ||
             allocation != span->allocation || r_u32(allocation - 8) != span->flags)
@@ -1355,16 +1192,6 @@ uint32 tim_resource_extent_native(uint32 data)
     return available;
 }
 
-uint32 tim_upload_count_guest_native(uint32 image, uint32 data)
-{
-    uint32 available;
-    if (image > 1 || overlay_kind != image + 1)
-        runtime_error("TIM upload belongs to a different overlay", image);
-    available = tim_resource_extent_native(data);
-    if (!image) return sub_80086670(data, available);
-    return level2p_sub_80085AD0(data);
-}
-
 const char *tsp_prefix_native(uint32 resource)
 {
     uint32 available = resource_bytes_native(resource);
@@ -1377,34 +1204,9 @@ const char *tsp_prefix_native(uint32 resource)
     return prefix;
 }
 
-sint16 vab_open_head_guest(uint32 header, uint32 header_bytes, sint16 requested_bank)
-{
-    uint32 base, capacity;
-    const uint8 *view;
-    if (!heap_allocation_native(header, &base, &capacity) ||
-        header_bytes > capacity - (header - base)) return -1;
-    view = psx_addr(header, header_bytes);
-    if (!view) return -1;
-    return spu_vab_open_head_allocated(view, header_bytes, requested_bank);
-}
-
 void vab_require_native_close_profile(sint16 bank)
 {
     if ((uint16)bank >= 16u) runtime_error("Invalid native VAB bank", (uint32)(sint32)bank);
-}
-
-sint16 vab_transfer_body_guest(uint32 resource, uint32 header_bytes, sint16 bank)
-{
-    SpuVabNativeView view;
-    uint32 available = resource_bytes_native(resource), declared;
-    const uint8 *body;
-    if (available < 24u || header_bytes > available || !spu_vab_native_view(bank, &view)) return -1;
-    declared = r_u32(resource + 12u);
-    if (declared > available || declared < header_bytes || view.body_bytes > declared - header_bytes)
-        return -1;
-    body = psx_addr(resource + header_bytes, view.body_bytes);
-    if (!body) return -1;
-    return sub_8001FB68(body, view.body_bytes, bank);
 }
 
 static void level_vsync_callback(void)
@@ -1489,14 +1291,6 @@ void xport_bind_native_spu_transfer(void)
     binding.address_shift = r_u32(0x800302E4u);
     if (!spu_bind_native_transfer_guest(&binding)) runtime_error("Invalid native SPU transfer binding", 0u);
 }
-
-
-
-
-
-
-
-
 
 void native_irq_prepare(uint32 environment, uint32 (*handler)(void))
 {
@@ -1629,7 +1423,7 @@ static uint32 find_asset_metadata(uint32 result, char name[128])
 uint32 native_find_asset(uint32 result, uint32 filename)
 {
     char name[128];
-    if (!files_ready) runtime_error("Native files are not initialized", filename);
+    if (!asset_reader.ready) runtime_error("Native files are not initialized", filename);
     if (r_u8(filename) != 0x5C) return 0;
     if (!r_u8(filename + 1)) return 0;
     if (r_u8(filename + 1) == 0x5C) return 0xFFFFFFFF;
@@ -1640,15 +1434,15 @@ uint32 native_find_asset(uint32 result, uint32 filename)
 static size_t native_read(FILE *file, void *buffer, uint32 bytes)
 {
     size_t received;
-    file_read_status = 1;
+    asset_reader.status = 1;
     received = xport_fread(buffer, 1u, bytes, file);
-    file_read_status = received == bytes ? 0 : -1;
+    asset_reader.status = received == bytes ? 0 : -1;
     return received;
 }
 
 static sint32 native_cd_read_status(uint32 result)
 {
-    sint32 status = file_read_status;
+    sint32 status = asset_reader.status;
     uint32 pending = 0u;
     if (r_u32(0x800CBB34u) == 1u) pending = 0x800CBB34u;
     else if (r_u32(0x800CBB24u) == 1u) pending = 0x800CBB24u;
@@ -1690,7 +1484,7 @@ static uint32 read_asset_stream(FILE *file, uint32 bytes, uint32 destination,
     if (!buffer) {
         fclose(file);
         if (owned) sub_80036E44(destination);
-        file_read_status = -1;
+        asset_reader.status = -1;
         return 0;
     }
     received = xport_fread(buffer, 1, *size, file);
@@ -1698,14 +1492,25 @@ static uint32 read_asset_stream(FILE *file, uint32 bytes, uint32 destination,
     if (fclose(file)) failed = 1;
     if (failed) {
         if (owned) sub_80036E44(destination);
-        file_read_status = -1;
+        asset_reader.status = -1;
         return 0;
     }
     w_u8(destination + *size, 0);
-    file_read_status = 0;
+    asset_reader.status = 0;
     if (overlay != 0xFFFFFFFF) {
         tsp_resource_forget_native(0);
+        clear_file_cache();
+        level_files = (LEVEL_FILES){0};
+        compartments = (LEVEL_COMPARTMENTS){0};
+        compartments.reading = 0xFFFFFFFFu;
+        memset(&level_audio, 0, sizeof(level_audio));
+        level_audio.next_spu_address = 0x1010u;
         overlay_kind = overlay;
+        if (overlay == 0u)
+        {
+            shell_init_pads();
+            enigma_reset();
+        }
         overlay_entry_bytes = bytes;
         overlay_entry_pending = 1;
     }
@@ -1722,13 +1527,13 @@ uint32 read_asset(uint32 filename, uint32 destination, uint32 *size)
         overlay_entry_bytes = 0;
         overlay_entry_pending = 0;
     }
-    if (!files_ready) runtime_error("Native files are not initialized", filename);
+    if (!asset_reader.ready) runtime_error("Native files are not initialized", filename);
     if (destination == 0x80039D90) {
         asset_name(filename, name);
         overlay = asset_overlay_kind(name, destination);
     }
     *size = 0;
-    file_read_status = -1;
+    asset_reader.status = -1;
     file = open_asset(filename);
     if (!file) return 0;
     if (fseek(file, 0, SEEK_END) || (bytes = ftell(file)) < 0 ||
@@ -1747,13 +1552,12 @@ uint32 native_load_file(uint32 filename, uint32 size_address, uint32 destination
     return result;
 }
 
-static uint32 read_resource_file(FILE *file, uint32 filename, uint32 destination, uint32 capacity, uint32 global_capacity)
+static uint32 resource_file_size(FILE *file, uint32 filename)
 {
-    uint32 size, rounded;
+    uint32 size;
     long length;
-    void *buffer;
-    if (!files_ready) runtime_error("Native files are not initialized", filename);
-    file_read_status = -1;
+    if (!asset_reader.ready) runtime_error("Native files are not initialized", filename);
+    asset_reader.status = -1;
     if (!file) runtime_error("Cannot open resource file", filename);
     if (fseek(file, 0, SEEK_END) || (length = ftell(file)) < 0 || fseek(file, 0, SEEK_SET)) {
         fclose(file);
@@ -1761,14 +1565,19 @@ static uint32 read_resource_file(FILE *file, uint32 filename, uint32 destination
     }
     size = (uint32)length;
     if (size > 0x7FFFF000) { fclose(file); runtime_error("Resource file too large", filename); }
+    return size;
+}
+
+static uint32 read_resource_file(FILE *file, uint32 filename, uint32 destination, uint32 capacity)
+{
+    uint32 size, rounded;
+    void *buffer;
+    size = resource_file_size(file, filename);
     if (!size) { fclose(file); return 0; }
     rounded = size + 1;
-    if (destination) {
-        if (global_capacity) capacity = r_u32(0x8007A22C);
-        if (rounded < 2 || (global_capacity ? (sint32)capacity < (sint32)rounded : rounded > capacity)) {
-            fclose(file);
-            return 0;
-        }
+    if (destination && (rounded < 2 || rounded > capacity)) {
+        fclose(file);
+        return 0;
     }
     if (!destination) destination = sub_80036BF0(rounded);
     if (!destination) { fclose(file); return 0; }
@@ -1785,13 +1594,7 @@ static uint32 read_resource_file(FILE *file, uint32 filename, uint32 destination
 uint32 native_load_resource(uint32 filename, uint32 destination, uint32 capacity)
 {
     FILE *file = open_asset(filename);
-    return read_resource_file(file, filename, destination, capacity, 0);
-}
-
-uint32 native_load_shell_resource(uint32 filename, uint32 destination)
-{
-    FILE *file = open_asset(filename);
-    return read_resource_file(file, filename, destination, 0, 1);
+    return read_resource_file(file, filename, destination, capacity);
 }
 
 static void asset_name_host(const char *filename, char name[128])
@@ -1812,18 +1615,19 @@ static void asset_name_host(const char *filename, char name[128])
     if (!index || strstr(name, "..")) runtime_error("Invalid native asset name", 0);
 }
 
-uint32 native_find_asset_host(uint32 result, const char *path, uint32 path_bytes)
+uint32 native_find_asset_host(FILE_ENTRY *result, const char *path, uint32 path_bytes)
 {
     char name[128];
-    if (!files_ready) runtime_error("Native files are not initialized", result);
+    if (!asset_reader.ready) runtime_error("Native files are not initialized", 0);
     if (!path || !path_bytes || !xport_memory_readable(path, path_bytes) ||
         memchr(path, 0, path_bytes) != path + path_bytes - 1)
-        runtime_error("Invalid bounded native metadata path", result);
+        runtime_error("Invalid bounded native metadata path", 0);
     if (path[0] != 0x5C) return 0;
     if (path_bytes == 2) return 0;
-    if (path[1] == 0x5C) return 0xFFFFFFFF;
+    if (path[1] == 0x5C) return 0;
     asset_name_host(path, name);
-    return find_asset_metadata(result, name);
+    result->id = native_asset_info(name, &result->size);
+    return result->id && result->size;
 }
 
 static FILE *open_host_asset(const char *filename)
@@ -1833,6 +1637,36 @@ static FILE *open_host_asset(const char *filename)
     memcpy(path, "DATA/", 5);
     memcpy(path + 5, name, strlen(name) + 1);
     return xport_fopen(path, "rb");
+}
+
+uint8 *read_asset_bytes(const char *filename, uint32 *size)
+{
+    long length;
+    if (!asset_reader.ready) runtime_error("Native files are not initialized", 0);
+    *size = 0;
+    asset_reader.status = -1;
+    FILE *file = open_host_asset(filename);
+    if (!file) return NULL;
+    if (fseek(file, 0, SEEK_END) || (length = ftell(file)) < 0 ||
+        (uint64)length > 0xFFFFFFFE || fseek(file, 0, SEEK_SET)) {
+        fclose(file);
+        return NULL;
+    }
+    *size = (uint32)length;
+    uint8 *data = malloc(*size + 1u);
+    if (!data) {
+        fclose(file);
+        return NULL;
+    }
+    size_t received = xport_fread(data, 1, *size, file);
+    uint32 failed = received != *size || ferror(file);
+    if (fclose(file) || failed) {
+        free(data);
+        return NULL;
+    }
+    data[*size] = 0;
+    asset_reader.status = 0;
+    return data;
 }
 
 uint32 read_cached_asset(uint32 file_id, uint32 requested, uint32 destination, uint32 *size)
@@ -1845,9 +1679,9 @@ uint32 read_cached_asset(uint32 file_id, uint32 requested, uint32 destination, u
         overlay_entry_bytes = 0;
         overlay_entry_pending = 0;
     }
-    if (!files_ready) runtime_error("Native files are not initialized", file_id);
+    if (!asset_reader.ready) runtime_error("Native files are not initialized", file_id);
     *size = 0;
-    file_read_status = -1;
+    asset_reader.status = -1;
     if (requested > 0xFFFFFFFE ||
         !native_asset_path(file_id, name, sizeof(name), &logical_size) || requested > logical_size) return 0;
     file = open_host_asset(name);
@@ -1865,7 +1699,8 @@ uint32 read_cached_asset(uint32 file_id, uint32 requested, uint32 destination, u
 uint32 file_load_refs_native(uint32 image, XportMemoryRef filename, uint32 filename_bytes, uint32 *size, uint32 buffer)
 {
     char path[128];
-    uint32 path_bytes, cached;
+    uint32 path_bytes;
+    FILE_ENTRY *cached;
     FILE *file;
     long bytes;
     if (image > 1 || overlay_kind != image + 1)
@@ -1874,19 +1709,19 @@ uint32 file_load_refs_native(uint32 image, XportMemoryRef filename, uint32 filen
     if (filename.kind == XPORT_MEMORY_REF_GUEST) {
         cached = cached_file_info_native(image, filename.guest_address);
         if (cached)
-            return read_cached_asset(r_u32(cached), r_u32(cached + 4), buffer, size);
+            return read_cached_asset(cached->id, cached->size, buffer, size);
         return read_asset(filename.guest_address, buffer, size);
     }
     if (filename.kind != XPORT_MEMORY_REF_HOST)
         runtime_error("Invalid file-name reference", image);
     path_bytes = file_name_path_native(path, sizeof(path),
         (const char *)filename.host_pointer, filename_bytes);
-    cached = file_cache_lookup_refs_native(image, xport_host_ref(path), path_bytes);
+    cached = file_cache_lookup(path, path_bytes);
     if (cached)
-        return read_cached_asset(r_u32(cached), r_u32(cached + 4), buffer, size);
-    if (!files_ready) runtime_error("Native files are not initialized", image);
+        return read_cached_asset(cached->id, cached->size, buffer, size);
+    if (!asset_reader.ready) runtime_error("Native files are not initialized", image);
     *size = 0;
-    file_read_status = -1;
+    asset_reader.status = -1;
     file = open_host_asset(path);
     if (!file) return 0;
     if (fseek(file, 0, SEEK_END) || (bytes = ftell(file)) < 0 ||
@@ -1897,13 +1732,52 @@ uint32 file_load_refs_native(uint32 image, XportMemoryRef filename, uint32 filen
     return read_asset_stream(file, (uint32)bytes, buffer, 0xFFFFFFFF, size);
 }
 
-uint32 native_load_resource_host(const char *filename, uint8 reuse_buffer)
+const SHELL_DIRECTORY *native_load_shell_resource(const char *filename, SHELL_DIRECTORY *directory)
 {
-    uint32 destination = 0;
-    FILE *file;
-    if (reuse_buffer) destination = r_u32(0x8007A228);
-    file = open_host_asset(filename);
-    return read_resource_file(file, 0, destination, 0, 1);
+    FILE *file = open_host_asset(filename);
+    directory->count = 0;
+    directory->size = 0;
+    uint32 size = resource_file_size(file, 0);
+    uint32 required = size + 1;
+    if (!size || (directory->file && (sint32)directory->capacity < (sint32)required)) {
+        fclose(file);
+        return NULL;
+    }
+    if (!directory->file) {
+        directory->file = malloc(required);
+        if (!directory->file) {
+            fclose(file);
+            return NULL;
+        }
+        directory->capacity = required;
+    }
+    uint8 *data = directory->file;
+    if (native_read(file, data, size) != size) {
+        fclose(file);
+        runtime_error("Short resource file read", 0);
+    }
+    fclose(file);
+    uint32 count;
+    if (size < 72) runtime_error("Short shell archive header", size);
+    memcpy(&count, data + 64, sizeof(count));
+    if (count > sizeof(directory->entries) / sizeof(directory->entries[0]) || count > (size - 72) / 80)
+        runtime_error("Invalid shell archive directory", count);
+    for (uint32 i = 0; i < count; ++i) {
+        uint8 *record = data + 72 + 80 * i;
+        SHELL_ARCHIVE_ENTRY *entry = &directory->entries[i];
+        uint32 offset;
+        memcpy(entry->name, record, sizeof(entry->name));
+        memcpy(&entry->size, record + 68, sizeof(entry->size));
+        memcpy(&offset, record + 72, sizeof(offset));
+        if (!memchr(entry->name, 0, sizeof(entry->name)) || offset < 72 + count * 80 ||
+            offset > size || entry->size > size - offset)
+            runtime_error("Invalid shell archive entry", i);
+        entry->data = data + offset;
+    }
+    directory->count = count;
+    directory->size = size;
+    data[0] = 0;
+    return directory;
 }
 
 uint32 resource_load_path_native(uint32 image, const char *path, uint32 path_bytes)
@@ -1916,8 +1790,8 @@ uint32 resource_load_path_native(uint32 image, const char *path, uint32 path_byt
     if (!path || !path_bytes || !xport_memory_readable(path, path_bytes) ||
         memchr(path, 0, path_bytes) != path + path_bytes - 1)
         runtime_error("Invalid bounded native resource path", image);
-    if (!files_ready) runtime_error("Native files are not initialized", image);
-    file_read_status = -1;
+    if (!asset_reader.ready) runtime_error("Native files are not initialized", image);
+    asset_reader.status = -1;
     file = open_host_asset(path);
     if (!file) return 0;
     if (fseek(file, 0, SEEK_END) || (bytes = ftell(file)) < 0 ||
@@ -2142,125 +2016,82 @@ uint32 strcpy_guest_from_native(uint32 destination, uint32 destination_bytes, co
     return destination;
 }
 
-uint32 cached_file_info_native(uint32 image, uint32 filename)
+FILE_ENTRY *cached_file_info_native(uint32 image, uint32 filename)
 {
     char path[128];
     uint32 bytes;
     if (image > 1 || overlay_kind != image + 1)
         runtime_error("File cache belongs to a different overlay", image);
     bytes = filename_path_refs_native(1, xport_host_ref(path), sizeof(path), filename, 0);
-    return file_cache_lookup_refs_native(image, xport_host_ref(path), bytes);
+    return file_cache_lookup(path, bytes);
 }
 
-uint32 sdk_80019E20_native(void)
+uint32 file_read_range_native(uint32 image, uint32 file_id, uint32 offset, uint32 bytes, uint8 *output)
 {
-    uint32 filename = r_u32(0x800385AC);
-    FILE *file;
-    files_ready = 0u;
-    file_read_pending = 0u;
-    file_read_callback = NULL;
-    file_read_status = 0;
-    file = open_asset(filename);
-    if (!file) runtime_error("Initial native asset unavailable", filename);
-    if (fclose(file)) runtime_error("Cannot close initial native asset", filename);
-    files_ready = 1;
-    return 1;
-}
-
-uint32 file_read_range_native(uint32 image, uint32 file_id, uint32 offset, uint32 bytes, uint32 destination)
-{
-    uint8 *output;
     if (image > 1 || overlay_kind != image + 1)
         runtime_error("File read belongs to a different overlay", image);
-    if (!files_ready) runtime_error("Native files are not initialized", file_id);
-    output = bytes && destination ? psx_addr(destination, bytes) : NULL;
-    if (!output) runtime_error("Invalid native file-read destination", destination);
-    file_read_status = 1;
+    if (!asset_reader.ready) runtime_error("Native files are not initialized", file_id);
+    if (!output || !bytes) runtime_error("Invalid native file-read destination", file_id);
+    asset_reader.status = 1;
     if (!asset_read_bytes_native(file_id, offset, bytes, output)) {
-        file_read_status = -1;
+        asset_reader.status = -1;
         return 0;
     }
-    file_read_status = 0;
-    file_read_pending = 1;
+    asset_reader.status = 0;
+    asset_reader.pending = 1;
     return 1;
 }
 
 void file_read_complete_native(void)
 {
-    void (*callback)(void);
-    if (!file_read_pending) return;
-    callback = file_read_callback;
-    file_read_pending = 0;
-    if (callback) callback();
+    FILE_READ_CALLBACK callback;
+    if (!asset_reader.pending) return;
+    callback = asset_reader.callback;
+    asset_reader.pending = 0;
+    if (callback) {
+        file_require_module(asset_reader.owner);
+        callback();
+    }
 }
 
 void file_stream_read_native(uint32 image, uint32 offset, uint32 bytes, uint32 slot)
 {
-    uint32 state, size, consumed, output, file_id, requested = bytes;
+    LEVEL_STREAM *state;
+    uint32 requested = bytes;
+    uint8 *output;
     if (image > 1 || slot > 1 || overlay_kind != image + 1)
         runtime_error("Invalid native file stream", image);
-    state = (image ? 0x8008FDF4 : 0x80093B14) + slot * 32;
-    size = r_u32(state + 8);
-    consumed = r_u32(state + 12);
-    if (consumed > size || offset != r_u32(state + 4))
+    state = &level_files.streams[slot];
+    if (state->consumed > state->size || offset != state->offset)
         runtime_error("Invalid byte cursor in file stream", offset);
-    if (bytes > size - consumed) bytes = size - consumed;
-    if (!bytes) { w_u8(state + 0x1C, 0); return; }
-    output = r_u32(state + 0x14);
-    file_id = r_u32(r_u32(state));
-    if (slot == 1 && bytes < requested)
-        memset(draft_guest_pointer(output, requested), 0, requested);
-    if (!file_read_range_native(image, file_id, offset, bytes, output)) {
-        w_u8(state + 0x1D, 1);
-        w_u8(state + 0x1C, 0);
-        runtime_error("File stream read failed", file_id);
+    if (bytes > state->size - state->consumed) bytes = state->size - state->consumed;
+    if (!bytes) {
+        state->active = 0;
+        return;
     }
-    w_u32(state + 0x14, output + bytes);
-    w_u32(state + 4, offset + bytes);
-    w_u32(state + 12, consumed + bytes);
-    requested = r_u32(state + 0x10);
-    w_u32(state + 0x10, requested > bytes ? requested - bytes : 0);
-    w_u8(state + 0x1C, consumed + bytes < size);
+    if (state->written > state->capacity ||
+        (slot ? requested : bytes) > state->capacity - state->written)
+        runtime_error("File stream exceeds buffer capacity", state->file_id);
+    output = state->buffer + state->written;
+    if (slot == 1 && bytes < requested)
+        memset(output, 0, requested);
+    if (!file_read_range_native(image, state->file_id, offset, bytes, output)) {
+        state->failed = 1;
+        state->active = 0;
+        runtime_error("File stream read failed", state->file_id);
+    }
+    state->written += bytes;
+    state->offset += bytes;
+    state->consumed += bytes;
+    state->remaining = state->remaining > bytes ? state->remaining - bytes : 0;
+    state->active = state->consumed < state->size;
     file_read_complete_native();
 }
 
-static void level_file_read_complete(void)
+void file_require_module(FILE_MODULE owner)
 {
-    if (overlay_kind != 1)
-        runtime_error("Expired LEVEL file-read callback", 0x800493A8);
-    level_sub_800493A8();
-}
-
-static void level2p_file_read_complete(void)
-{
-    if (overlay_kind != 2)
-        runtime_error("Expired LEVEL2P file-read callback", 0x80049D90);
-    level2p_sub_80049D90();
-}
-
-uint32 ds_read_callback_image_guest(uint32 callback, const char *image)
-{
-    void (*next)(void) = NULL;
-    void (*previous)(void);
-    uint32 kind = overlay_kind;
-    if (image) {
-        if (!strcmp(image, "LEVEL.BIN")) kind = 1;
-        else if (!strcmp(image, "LEVEL2P.BIN")) kind = 2;
-        else runtime_error("Unsupported file-read callback image", callback);
-        if (kind != overlay_kind)
-            runtime_error("Inactive file-read callback image", callback);
-    }
-    if (callback) {
-        if (kind == 1 && callback == 0x800493A8) next = level_file_read_complete;
-        else if (kind == 2 && callback == 0x80049D90) next = level2p_file_read_complete;
-        else runtime_error("Unresolved file-read callback", callback);
-    }
-    previous = file_read_callback;
-    file_read_callback = next;
-    file_read_pending = 0u;
-    if (previous == level_file_read_complete) return 0x800493A8;
-    if (previous == level2p_file_read_complete) return 0x80049D90;
-    return 0u;
+    if (owner != FILE_MODULE_ANY && (uint32)owner != overlay_kind)
+        runtime_error("Inactive file-read callback module", (uint32)owner);
 }
 
 sint32 native_load_overlay(uint32 filename, uint32 destination)
@@ -2281,7 +2112,23 @@ void main_overlay_entry_native(uint32 module, uint32 entry)
         runtime_error("Overlay entry has no complete matching load", entry);
     overlay_entry_pending = 0;
     switch (module) {
-    case 0: shell_sub_8005FC28(); break;
+    case 0:
+        shell_reset_screens();
+        shell_resources = (SHELL_RESOURCES){0};
+        shell_renderer = (SHELL_RENDERER){.bounds_color = {0, 16, 32}};
+        shell_audio = (SHELL_AUDIO){0};
+        mission_menu = (MISSION_MENU){.choosing_mission = 1};
+        war_menu = (WAR_MENU){0};
+        movie_route = (MOVIE_ROUTE){0};
+        uniform_choices[0] = (UNIFORM_CHOICE){0};
+        uniform_choices[1] = (UNIFORM_CHOICE){0};
+        title_menu = (TITLE_MENU){.variant = 2, .initial_selection = 1, .demo_toggle = 1};
+        name_entry = (NAME_ENTRY){0};
+        screen_transition = (SCREEN_TRANSITION){.input_enabled = 1, .duration = 6, .input_delay = 8};
+        developer_menu = (DEVELOPER_MENU){0};
+        control_options = NULL;
+        shell_run();
+        break;
     case 1: level_sub_80064374(); break;
     case 2: level2p_sub_8005F280(); break;
     }
@@ -2289,7 +2136,7 @@ void main_overlay_entry_native(uint32 module, uint32 entry)
 
 uint32 native_cd_reset(void)
 {
-    return files_ready;
+    return asset_reader.ready;
 }
 
 static uint32 load_bsd_name_native(const char *name, XportMemoryRef count_out,
@@ -2305,24 +2152,24 @@ static uint32 load_bsd_name_native(const char *name, XportMemoryRef count_out,
         (uint64)file_bytes < sizeof(header) ||
         (uint64)file_bytes > 0xFFFFFFFFu || fseek(file, 0, SEEK_SET)) {
         fclose(file);
-        file_read_status = -1;
+        asset_reader.status = -1;
         return 0;
     }
     logical_size = (uint32)file_bytes;
     if (native_read(file, header, sizeof(header)) != sizeof(header) || ferror(file)) {
         fclose(file);
-        file_read_status = -1;
+        asset_reader.status = -1;
         return 0;
     }
     if ((sint32)header[0] >= 512) {
         fclose(file);
-        file_read_status = -1;
+        asset_reader.status = -1;
         return 0;
     }
     asset = count_out.kind == XPORT_MEMORY_REF_GUEST ?
         choose_variant(xport_host_ref(header), count_out.guest_address) :
         bsd_choose_variant_refs_native(xport_host_ref(header), count_out);
-    if (!asset) { file_read_status = -1; fclose(file); return 0u; }
+    if (!asset) { asset_reader.status = -1; fclose(file); return 0u; }
     if (count_out.kind == XPORT_MEMORY_REF_GUEST) selected = r_u32(count_out.guest_address);
     else memcpy(&selected, count_out.host_pointer, sizeof(selected));
     /* retain the format prefix length and define allocation padding */
@@ -2332,12 +2179,12 @@ static uint32 load_bsd_name_native(const char *name, XportMemoryRef count_out,
     received = native_read(file, draft_guest_pointer(asset, bytes), bytes);
     if (received != bytes || ferror(file)) {
         fclose(file); sub_80036E44(asset);
-        file_read_status = -1;
+        asset_reader.status = -1;
         return 0;
     }
     if (fclose(file)) {
         sub_80036E44(asset);
-        file_read_status = -1;
+        asset_reader.status = -1;
         return 0;
     }
     return asset;
@@ -2348,8 +2195,8 @@ uint32 native_load_bsd_asset(uint32 filename, uint32 count_out,
 {
     char name[128];
     w_u32(count_out, 0u);
-    if (!files_ready) runtime_error("Native files are not initialized", filename);
-    file_read_status = -1;
+    if (!asset_reader.ready) runtime_error("Native files are not initialized", filename);
+    asset_reader.status = -1;
     asset_name(filename, name);
     return load_bsd_name_native(name, xport_guest_ref(count_out), choose_variant);
 }
@@ -2366,8 +2213,8 @@ uint32 bsd_load_path_native(uint32 image, const char *path, uint32 path_bytes, u
     if (!selected)
         runtime_error("Invalid native BSD selection output", image);
     memcpy(selected, &value, sizeof(value));
-    if (!files_ready) runtime_error("Native files are not initialized", image);
-    file_read_status = -1;
+    if (!asset_reader.ready) runtime_error("Native files are not initialized", image);
+    asset_reader.status = -1;
     asset_name_host(path, name);
     return load_bsd_name_native(name, xport_host_ref(selected),
         image ? level2p_sub_8004ACE8 : level_sub_8004A300);
@@ -2787,11 +2634,10 @@ static uint32 game_call_dispatch(uint32 address, va_list arguments)
             a[0] = va_arg(arguments, uint32); a[1] = va_arg(arguments, uint32);
             a[2] = va_arg(arguments, uint32);
             level_sub_80087080(a[0], a[1], a[2]); return 0u;
-        case 0x80053E68u: return sub_80053E68();
+        case 0x80053E68u: return level_create_compartments();
         case 0x8006B5B8u:
             for (i = 0u; i < 8u; ++i) a[i] = va_arg(arguments, uint32);
             return level_sub_8006B5B8(a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7]);
-        case 0x80049540u: return level_sub_80049540(va_arg(arguments, uint32));
         case 0x80049444u:
             a[0] = va_arg(arguments, uint32); a[1] = va_arg(arguments, uint32);
             return level_sub_80049444(a[0], a[1]);
@@ -2967,10 +2813,10 @@ static uint32 game_call_dispatch(uint32 address, va_list arguments)
         case 0x80046700u:
             for (i = 0u; i < 4u; ++i) a[i] = va_arg(arguments, uint32);
             level_sub_80046700(a[0], (sint32)a[1], a[2], a[3]); return 0u;
-        case 0x8008AB48u: level_sub_8008AB48(); return 0u;
-        case 0x80049A9Cu: level_sub_80049A9C(); return 0u;
+        case 0x8008AB48u: level_stop_music(); return 0u;
+        case 0x80049A9Cu: level_wait_for_read(); return 0u;
         case 0x80066290u: sub_80066290(); return 0u;
-        case 0x80041AA0u: return (uint32)level_sub_80041AA0();
+        case 0x80041AA0u: return (uint32)level_find_free_voice();
         case 0x80069D04u: sub_80069D04(); return 0u;
         case 0x80069DECu: sub_80069DEC(); return 0u;
         case 0x80069A74u: sub_80069A74(); return 0u;
@@ -3052,12 +2898,12 @@ static uint32 game_call_dispatch(uint32 address, va_list arguments)
             sub_8005F69C(); return 0u;
         case 0x80050548u:
             a[0] = va_arg(arguments, uint32);
-            sub_80050548(a[0]); return 0u;
+            level_begin_scene(a[0]); return 0u;
         case 0x800503D4u:
-            sub_800503D4(); return 0u;
+            level_draw_scene(); return 0u;
         case 0x80053B8Cu:
             a[0] = va_arg(arguments, uint32);
-            sub_80053B8C(a[0]); return 0u;
+            level_select_packet_buffer(a[0]); return 0u;
         case 0x80053BD4u:
             for (i = 0u; i < 2u; ++i) a[i] = va_arg(arguments, uint32);
             return sub_80053BD4(a[0], (uint32 *)psx_addr(a[1], sizeof(uint32)));
@@ -3069,7 +2915,7 @@ static uint32 game_call_dispatch(uint32 address, va_list arguments)
             level_sub_80088280(a[0], a[1], a[2]); return 0u;
         case 0x80088368u:
             a[0] = va_arg(arguments, uint32);
-            return level_sub_80088368(a[0]);
+            return level_draw_background(a[0]);
         case 0x80089A0Cu:
             a[0] = va_arg(arguments, uint32);
             level_sub_80089A0C(a[0]); return 0u;
@@ -3117,7 +2963,7 @@ static uint32 game_call_dispatch(uint32 address, va_list arguments)
         case 0x8004301Cu:
             for (i = 0u; i < 3u; ++i) a[i] = va_arg(arguments, uint32);
             level_sub_8004301C(a[0], a[1], a[2]); return 0u;
-        case 0x80042524u: level_sub_80042524(va_arg(arguments, uint32)); return 0u;
+        case 0x80042524u: level_detach_object_voices(va_arg(arguments, uint32)); return 0u;
         case 0x8006B89Cu: level_sub_8006B89C(va_arg(arguments, uint32)); return 0u;
         case 0x8006DA50u: level_sub_8006DA50(va_arg(arguments, uint32)); return 0u;
         case 0x8006A318u: sub_8006A318(va_arg(arguments, uint32)); return 0u;
@@ -3189,7 +3035,7 @@ static uint32 game_call_dispatch(uint32 address, va_list arguments)
         case 0x80090AECu: level_sub_80090AEC(); return 0u;
         case 0x80066318u: return sub_80066318();
         case 0x8006A204u: return sub_8006A204(va_arg(arguments, uint32));
-        case 0x8004137Cu: level_sub_8004137C(); return 0u;
+        case 0x8004137Cu: level_update_voices(); return 0u;
         case 0x8005D138u:
             a[0] = va_arg(arguments, uint32); a[1] = va_arg(arguments, uint32);
             return sub_8005D138(a[0], a[1]);
@@ -3202,11 +3048,11 @@ static uint32 game_call_dispatch(uint32 address, va_list arguments)
         case 0x8007B4B8u:
             a[0] = va_arg(arguments, uint32); a[1] = va_arg(arguments, uint32);
             return level_sub_8007B4B8(a[0], a[1]);
-        case 0x80054100u: sub_80054100(); return 0u;
-        case 0x800540C8u: return sub_800540C8(va_arg(arguments, uint32));
-        case 0x80054238u: return sub_80054238(va_arg(arguments, uint32));
-        case 0x80054298u: sub_80054298(); return 0u;
-        case 0x8005439Cu: sub_8005439C(); return 0u;
+        case 0x80054100u: level_find_missing_compartments(); return 0u;
+        case 0x800540C8u: return level_has_compartment(va_arg(arguments, uint32));
+        case 0x80054238u: return level_compartment_not_requested(va_arg(arguments, uint32));
+        case 0x80054298u: level_find_replaceable_compartments(); return 0u;
+        case 0x8005439Cu: level_update_compartments(); return 0u;
         case 0x8006DA88u: level_sub_8006DA88(); return 0u;
         case 0x80074F9Cu: return level_sub_80074F9C();
         case 0x80080480u:
@@ -3355,12 +3201,9 @@ static uint32 game_call_dispatch(uint32 address, va_list arguments)
             if (address == 0x8008C514u) return level_sub_8008C514(a[0], a[1]);
             return level_sub_8003F1B8(a[0], a[1]);
         case 0x8003EB44u: return level_sub_8003EB44(va_arg(arguments, uint32));
-        case 0x800545D8u:
-            for (i = 0u; i < 3u; ++i) a[i] = va_arg(arguments, uint32);
-            sub_800545D8(a[0], a[1], a[2]); return 0u;
         case 0x80049AC4u:
             for (i = 0u; i < 3u; ++i) a[i] = va_arg(arguments, uint32);
-            return level_sub_80049AC4(a[0], a[1], a[2]);
+            return level_load_cached_file(a[0], a[1], a[2]);
         case 0x8006028Cu:
         case 0x8005FB94u:
         case 0x80060138u:
@@ -3380,21 +3223,15 @@ static uint32 game_call_dispatch(uint32 address, va_list arguments)
         case 0x80052DC4u:
             a[0] = va_arg(arguments, uint32); a[1] = va_arg(arguments, uint32);
             sub_80052DC4(a[0], a[1]); return 0u;
-        case 0x80042AA4u:
-            for (i = 0u; i < 4u; ++i) a[i] = va_arg(arguments, uint32);
-            level_sub_80042AA4(a[0], a[1], a[2], (sint32)a[3]); return 0u;
-        case 0x800427F4u:
-            for (i = 0u; i < 3u; ++i) a[i] = va_arg(arguments, uint32);
-            level_sub_800427F4(a[0], a[1], a[2]); return 0u;
         case 0x80042998u:
             a[0] = va_arg(arguments, uint32); a[1] = va_arg(arguments, uint32);
             return (uint32)level_sub_80042998((sint32)a[0], (sint32)a[1]);
         case 0x80041CE8u:
             for (i = 0u; i < 11u; ++i) a[i] = va_arg(arguments, uint32);
-            return (uint32)level_sub_80041CE8(a[0], (sint32)a[1], a[2], a[3], a[4], a[5], a[6], a[7], a[8], a[9], a[10]);
+            return (uint32)level_play_voice(a[0], (sint32)a[1], a[2], a[3], a[4], a[5], a[6], a[7], a[8], a[9], a[10]);
         case 0x80041B04u:
             for (i = 0u; i < 7u; ++i) a[i] = va_arg(arguments, uint32);
-            level_sub_80041B04((sint32)a[0], (sint32)a[1], a[2], (sint32)a[3], (sint32)a[4], a[5], a[6]); return 0u;
+            level_start_sample((sint32)a[0], (sint32)a[1], a[2], (sint32)a[3], (sint32)a[4], a[5], a[6]); return 0u;
         case 0x8006B234u:
             for (i = 0u; i < 3u; ++i) a[i] = va_arg(arguments, uint32);
             sub_8006B234(a[0], a[1], a[2]); return 0u;
@@ -3403,7 +3240,7 @@ static uint32 game_call_dispatch(uint32 address, va_list arguments)
             return level_sub_8006B1C4(a[0], a[1], a[2], a[3]);
         case 0x8004249Cu:
             a[0] = va_arg(arguments, uint32); a[1] = va_arg(arguments, uint32);
-            level_sub_8004249C(a[0], a[1]); return 0u;
+            level_fade_object_voices(a[0], a[1]); return 0u;
         case 0x8006DCACu:
             for (i = 0u; i < 5u; ++i) a[i] = va_arg(arguments, uint32);
             level_sub_8006DCAC(a[0], a[1], a[2], a[3], a[4]); return 0u;
@@ -3416,7 +3253,7 @@ static uint32 game_call_dispatch(uint32 address, va_list arguments)
         case 0x8008A4F8u:
             a[0] = va_arg(arguments, uint32); a[1] = va_arg(arguments, uint32);
             sub_8008A4F8(a[0], a[1]); return 0u;
-        case 0x8006192Cu: sub_8006192C(); return 0u;
+        case 0x8006192Cu: level_reset_statistics(); return 0u;
         case 0x80061A2Cu:
             a[0] = va_arg(arguments, uint32); a[1] = va_arg(arguments, uint32);
             sub_80061A2C(a[0], a[1]); return 0u;
@@ -3425,7 +3262,7 @@ static uint32 game_call_dispatch(uint32 address, va_list arguments)
         case 0x80080240u:
             a[0] = va_arg(arguments, uint32); a[1] = va_arg(arguments, uint32);
             level_sub_80080240(a[0], a[1]); return 0u;
-        case 0x80054554u: sub_80054554(va_arg(arguments, uint32)); return 0u;
+        case 0x80054554u: level_clear_face_animations(va_arg(arguments, uint32)); return 0u;
         case 0x80088744u:
             a[0] = va_arg(arguments, uint32); a[1] = va_arg(arguments, uint32);
             level_sub_80088744(a[0], a[1]); return 0u;
@@ -3434,8 +3271,8 @@ static uint32 game_call_dispatch(uint32 address, va_list arguments)
             a[0] = va_arg(arguments, uint32); a[1] = va_arg(arguments, uint32);
             sub_80061D08(a[0], a[1]); return 0u;
         case 0x80074EA8u: level_sub_80074EA8(); return 0u;
-        case 0x800540ACu: sub_800540AC(); return 0u;
-        case 0x80054580u: sub_80054580(); return 0u;
+        case 0x800540ACu: level_reset_compartment_request(); return 0u;
+        case 0x80054580u: level_reset_face_animations(); return 0u;
         case 0x80075684u: level_sub_80075684(); return 0u;
         case 0x80075208u: level_sub_80075208(); return 0u;
         case 0x80061158u: sub_80061158(); return 0u;
@@ -3443,7 +3280,7 @@ static uint32 game_call_dispatch(uint32 address, va_list arguments)
         case 0x800888C4u: level_sub_800888C4(); return 0u;
         case 0x80088980u: level_sub_80088980(); return 0u;
         case 0x80061DE0u: sub_80061DE0(); return 0u;
-        case 0x80053DB0u: sub_80053DB0(); return 0u;
+        case 0x80053DB0u: level_load_initial_compartments(); return 0u;
         case 0x8004F748u:
             for (i = 0u; i < 11u; ++i) a[i] = va_arg(arguments, uint32);
             return sub_8004F748(a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7], a[8], a[9], a[10]);
@@ -3470,7 +3307,7 @@ static uint32 game_call_dispatch(uint32 address, va_list arguments)
         case 0x8006A96Cu:
             for (i = 0u; i < 4u; ++i) a[i] = va_arg(arguments, uint32);
             return level_sub_8006A96C(a[0], a[1], a[2], a[3]);
-        case 0x800425C4u: level_sub_800425C4(va_arg(arguments, uint32)); return 0u;
+        case 0x800425C4u: level_stop_voice(va_arg(arguments, uint32)); return 0u;
         case 0x8007BE04u: level_sub_8007BE04(va_arg(arguments, uint32)); return 0u;
         case 0x80048DC8u:
             a[0] = va_arg(arguments, uint32); a[1] = va_arg(arguments, uint32);
@@ -3486,17 +3323,6 @@ static uint32 game_call_dispatch(uint32 address, va_list arguments)
         case 0x80086E34u: level_sub_80086E34(va_arg(arguments, uint32)); return 0u;
         case 0x80086EB0u: level_sub_80086EB0(va_arg(arguments, uint32)); return 0u;
         case 0x80086F24u: level_sub_80086F24(va_arg(arguments, uint32)); return 0u;
-        case 0x800418E4u:
-            a[0] = va_arg(arguments, uint32); a[1] = va_arg(arguments, uint32);
-            return (uint32)level_sub_800418E4(a[0], a[1]);
-        case 0x8004270Cu:
-            a[0] = va_arg(arguments, uint32); a[1] = va_arg(arguments, uint32);
-            a[2] = va_arg(arguments, uint32);
-            return level_sub_8004270C(a[0], a[1], a[2]);
-        case 0x800869E0u: return level_sub_800869E0(va_arg(arguments, uint32));
-        case 0x80086A94u:
-            a[0] = va_arg(arguments, uint32); a[1] = va_arg(arguments, uint32);
-            level_sub_80086A94(a[0], a[1]); return 0u;
         case 0x8004A374u:
             a[0] = va_arg(arguments, uint32); a[1] = va_arg(arguments, uint32);
             return level_sub_8004A374(a[0], a[1]);
@@ -3508,15 +3334,15 @@ static uint32 game_call_dispatch(uint32 address, va_list arguments)
         case 0x8004DDACu: sub_8004DDAC(); return 0u;
         case 0x80061590u: sub_80061590(); return 0u;
         case 0x80061568u: sub_80061568(); return 0u;
-        case 0x80049410u: level_sub_80049410(); return 0u;
-        case 0x80041260u: level_sub_80041260(); return 0u;
+        case 0x80049410u: level_initialize_files(); return 0u;
+        case 0x80041260u: level_initialize_audio(); return 0u;
         case 0x8005F260u: sub_8005F260(); return 0u;
         case 0x800606E0u: sub_800606E0(va_arg(arguments, uint32)); return 0u;
         case 0x8007B780u: level_sub_8007B780(); return 0u;
         case 0x8008EDDCu: level_sub_8008EDDC(va_arg(arguments, uint32)); return 0u;
         case 0x8008EC14u: sub_8008EC14(va_arg(arguments, uint32)); return 0u;
-        case 0x80042790u: level_sub_80042790(); return 0u;
-        case 0x8008A6A8u: level_sub_8008A6A8(); return 0u;
+        case 0x80042790u: level_reset_bank_slots(); return 0u;
+        case 0x8008A6A8u: level_reserve_music_blocks(); return 0u;
         case 0x80060548u: sub_80060548(); return 0u;
         case 0x800604D0u: sub_800604D0(va_arg(arguments, uint32)); return 0u;
         case 0x800501B8u: sub_800501B8(va_arg(arguments, uint32)); return 0u;
@@ -3531,26 +3357,14 @@ static uint32 game_call_dispatch(uint32 address, va_list arguments)
     }
     switch (address)
     {
-    case 0x800519ECu:
-        for (i = 0u; i < 3u; ++i) a[i] = va_arg(arguments, uint32);
-        sub_800519EC(a[0], a[1], a[2]); return 0u;
-    case 0x80055A00u:
-        sub_80055A00(); return 0u;
-    case 0x80055A08u:
-        a[0] = va_arg(arguments, uint32); a[1] = va_arg(arguments, uint32);
-        sub_80055A08(a[0], a[1]); return 0u;
-    case 0x80055BFCu:
-        return sub_80055BFC(va_arg(arguments, uint32));
-    case 0x80055CF8u:
-        return (uint32)sub_80055CF8(va_arg(arguments, uint32));
     case 0x80020418u:
-        sub_80020418((sint16)va_arg(arguments, uint32)); return 0u;
+        sound_close_vab((sint16)va_arg(arguments, uint32)); return 0u;
     case 0x80020E68u:
         for (i = 0u; i < 4u; ++i) a[i] = va_arg(arguments, uint32);
         return (uint32)__gtdf2PSX((uint64)a[0] | ((uint64)a[1] << 32),
             (uint64)a[2] | ((uint64)a[3] << 32));
     case 0x8005FC28u:
-        return shell_sub_8005FC28();
+        return shell_run();
     case 0x8001FC78u:
     {
         SpuReverbAttr attr = {0};
@@ -3584,12 +3398,6 @@ static uint32 game_call_dispatch(uint32 address, va_list arguments)
         if (a[0] > 1u) return 1u;
         spu_native_set_mute((sint32)a[0]);
         return a[0];
-    case 0x80043DF0u:
-        shell_sub_80043DF0(va_arg(arguments, uint32)); return 0u;
-    case 0x8004D838u:
-        return shell_sub_8004D838(va_arg(arguments, uint32));
-    case 0x80043518u:
-        return shell_sub_80043518();
     case 0x8001B3D8u:
         a[0] = va_arg(arguments, uint32);
         return (uint32)PadGetState((sint32)(a[0] == 1u ? 16u : a[0]));
@@ -3604,133 +3412,26 @@ static uint32 game_call_dispatch(uint32 address, va_list arguments)
         a[1] = va_arg(arguments, uint32);
         a[2] = va_arg(arguments, uint32);
         return (uint32)PadInfoMode((sint32)a[0], (sint32)a[1], (sint32)a[2]);
-    case 0x800419E8u:
-        shell_sub_800419E8(va_arg(arguments, uint32)); return 0u;
-    case 0x80056CB4u:
-        a[0] = va_arg(arguments, uint32);
-        a[1] = va_arg(arguments, uint32);
-        shell_sub_80056CB4(a[0], a[1]); return 0u;
     case 0x8004D9D8u:
-        return shell_sub_8004D9D8();
+        return shell_run_screen();
     case 0x8005D590u:
-        shell_sub_8005D590(); return 0u;
+        shell_poll_input(); return 0u;
     case 0x8005F3A4u:
-        shell_sub_8005F3A4(va_arg(arguments, uint32)); return 0u;
-    case 0x8003D8ECu:
-        return (uint32)shell_sub_8003D8EC(va_arg(arguments, uint32));
-    case 0x8003D890u:
-        return (uint32)shell_sub_8003D890(va_arg(arguments, uint32));
+        shell_update_pad_mode(va_arg(arguments, uint32)); return 0u;
     case 0x80060C7Cu:
-        shell_sub_80060C7C(); return 0u;
+        missions_reset(); return 0u;
     case 0x80061F00u:
-        shell_sub_80061F00(); return 0u;
-    case 0x8003D03Cu:
-        return shell_sub_8003D03C();
+        progress_new_campaign(); return 0u;
     case 0x8004A8BCu:
-        shell_sub_8004A8BC(); return 0u;
-    case 0x8006CDF8u:
-        return shell_sub_8006CDF8();
-    case 0x8006C600u:
-        return shell_sub_8006C600();
-    case 0x8006A888u:
-        return shell_sub_8006A888();
-    case 0x80072D38u:
-        return shell_sub_80072D38();
-    case 0x8006D760u:
-        return shell_sub_8006D760();
-    case 0x80072038u:
-        return shell_sub_80072038();
-    case 0x80070960u:
-        return shell_sub_80070960();
-    case 0x80069C68u:
-        return shell_sub_80069C68();
-    case 0x80063E30u:
-        return shell_sub_80063E30();
-    case 0x800640A0:
-        progress_enter_screen(va_arg(arguments, uint32), 0); return 0;
-    case 0x8006D9D0:
-        progress_enter_screen(va_arg(arguments, uint32), 1); return 0;
-    case 0x80074D20u:
-        return shell_sub_80074D20();
-    case 0x80067820u:
-        return shell_sub_80067820();
-    case 0x800687A0u:
-        return shell_sub_800687A0();
-    case 0x80066830u:
-        return shell_sub_80066830();
-    case 0x8003D9D8u:
-        return shell_sub_8003D9D8();
-    case 0x8004FB30u:
-        return shell_sub_8004FB30();
-    case 0x8003FD60u:
-        return shell_sub_8003FD60();
-    case 0x800429A0u:
-        native_render_movie_screen(va_arg(arguments, uint32)); return 0u;
-    case 0x80042C58u:
-        return shell_sub_80042C58();
-    case 0x8003ECE0u:
-        return shell_sub_8003ECE0();
-    case 0x80046690u:
-        return shell_sub_80046690();
-    case 0x8005A720u:
-        return shell_sub_8005A720();
-    case 0x80056230u:
-        return shell_sub_80056230();
-    case 0x8005C120u:
-        return shell_sub_8005C120();
-    case 0x80057B50u:
-        return shell_sub_80057B50();
-    case 0x8006FA48u:
-        return shell_sub_8006FA48();
-    case 0x8004E3E0u:
-        return shell_sub_8004E3E0();
-    case 0x80063510u:
-        for (i = 0u; i < 7u; ++i) a[i] = va_arg(arguments, uint32);
-        shell_sub_80063510(a[0], (sint32)a[1], a[2], a[3], a[4], a[5], a[6]); return 0u;
-    case 0x8003BE58u:
-        return shell_sub_8003BE58();
-    case 0x8003BEE8u:
-        a[0] = va_arg(arguments, uint32); a[1] = va_arg(arguments, uint32);
-        return shell_sub_8003BEE8(a[0], (sint32)a[1]);
-    case 0x8003C4ACu:
-        return shell_sub_8003C4AC(va_arg(arguments, uint32));
-    case 0x80063A3Cu:
-        shell_sub_80063A3C(va_arg(arguments, uint32));
-        return 0u;
-    case 0x80063AA8u:
-        shell_sub_80063AA8(va_arg(arguments, uint32));
-        return 0u;
-    case 0x8004DE8Cu:
-        return shell_sub_8004DE8C(va_arg(arguments, uint32));
-    case 0x8004D794u:
-        a[0] = va_arg(arguments, uint32); a[1] = va_arg(arguments, uint32); a[2] = va_arg(arguments, uint32);
-        shell_sub_8004D794(a[0], a[1], a[2]); return 0u;
-    case 0x80053418u:
-        return shell_sub_80053418(va_arg(arguments, uint32));
+        shell_link_screens(); return 0u;
     case 0x8004DE14u:
-        shell_sub_8004DE14(); return 0u;
-    case 0x80058F8Cu:
-        shell_sub_80058F8C(va_arg(arguments, uint32)); return 0u;
-    case 0x8004E16Cu:
-        shell_sub_8004E16C(va_arg(arguments, uint32)); return 0u;
-    case 0x80060D1Cu:
-        shell_sub_80060D1C(); return 0u;
-    case 0x80063070u:
-        return shell_sub_80063070(va_arg(arguments, uint32));
-    case 0x800630CCu:
-        shell_sub_800630CC(); return 0u;
-    case 0x80063124u:
-        shell_sub_80063124(); return 0u;
-    case 0x8005F5E4u:
-        return shell_sub_8005F5E4(va_arg(arguments, uint32));
+        shell_fade_out(); return 0u;
     case 0x800492D0u:
-        return shell_sub_800492D0();
+        return shell_destroy_screens();
     case 0x8001AB5Cu:
         return sub_8001AB5C(va_arg(arguments, uint32));
     case 0x8001AB2Cu:
         return sub_8001AB2C(va_arg(arguments, uint32));
-    case 0x80019640u:
-        return sub_80019640(va_arg(arguments, uint32));
     case 0x8001D140u:
         return sub_8001D140(va_arg(arguments, uint32));
     case 0x8001C9A8u:
@@ -3785,43 +3486,22 @@ static uint32 game_call_dispatch(uint32 address, va_list arguments)
         if (!a[0] || (sint32)a[2] <= 0) return 0u;
         memset(draft_guest_pointer(a[0], a[2]), (uint8)a[1], a[2]);
         return a[0];
-    case 0x8003BE8Cu:
-        return shell_sub_8003BE8C(va_arg(arguments, uint32));
-    case 0x8003C028u:
-        return shell_sub_8003C028(va_arg(arguments, uint32));
-    case 0x80058FB0u:
-        shell_sub_80058FB0(va_arg(arguments, uint32)); return 0u;
-    case 0x8003F038u:
-        shell_sub_8003F038(va_arg(arguments, uint32)); return 0u;
-    case 0x800496A0u:
-        return shell_sub_800496A0(va_arg(arguments, uint32));
-    case 0x800498E8u:
-        return shell_sub_800498E8(va_arg(arguments, uint32));
-    case 0x80049A6Cu:
-        return shell_sub_80049A6C(va_arg(arguments, uint32));
-    case 0x80049B54u:
-        return shell_sub_80049B54(va_arg(arguments, uint32));
-    case 0x80049DA8u:
-        return shell_sub_80049DA8(va_arg(arguments, uint32));
-    case 0x80049C60u:
-        return shell_sub_80049C60(va_arg(arguments, uint32));
     case 0x800204C8u:
-        sub_800204C8(); return 0u;
+        sound_stop_sequence_clock(); return 0u;
     case 0x8001D120u:
         a[0] = va_arg(arguments, uint32); a[1] = va_arg(arguments, uint32);
         sub_8001D120((sint32)a[0], a[1]); return 0u;
     case 0x8001D160u:
-        sub_8001D160(); return 0u;
+        sound_quit_vm(); return 0u;
     case 0x800269C8u:
-        sub_800269C8(); return 0u;
+        sound_quit_sequence_driver(); return 0u;
     case 0x8001CFB4u:
         return sub_8001CFB4();
     case 0x80016D30u:
         return sub_80016D30();
     case 0x80022E54u:
         return sub_80022E54();
-    case 0x8002666Cu:
-        return sub_8002666C(va_arg(arguments, uint32));
+
     case 0x8001DFB0u:
         sub_8001DFB0(va_arg(arguments, uint32)); return 0u;
     case 0x8001C6D8u:
@@ -3839,113 +3519,14 @@ static uint32 game_call_dispatch(uint32 address, va_list arguments)
     case 0x8001716Cu:
         for (i = 0u; i < 3u; ++i) a[i] = va_arg(arguments, uint32);
         return sub_8001716C(a[0], a[1], a[2]);
-    case 0x80049324u:
-        return shell_sub_80049324(va_arg(arguments, uint32));
-    case 0x8005FB50u:
-        shell_sub_8005FB50(va_arg(arguments, uint32)); return 0u;
-    case 0x80045234u:
-        return shell_sub_80045234();
-    case 0x8004CDECu:
-        shell_sub_8004CDEC(va_arg(arguments, uint32)); return 0u;
-    case 0x80053358u:
-        return shell_sub_80053358(va_arg(arguments, uint32));
-    case 0x8003EF24u:
-        shell_sub_8003EF24(va_arg(arguments, uint32)); return 0u;
-    case 0x8003F068u:
-        shell_sub_8003F068(va_arg(arguments, uint32)); return 0u;
-    case 0x8003F014u:
-        shell_sub_8003F014(va_arg(arguments, uint32)); return 0u;
-    case 0x8003FA7Cu:
-        shell_sub_8003FA7C(va_arg(arguments, uint32)); return 0u;
-    case 0x8003FAA0u:
-        return shell_sub_8003FAA0(va_arg(arguments, uint32));
-    case 0x8003F6ECu:
-        a[0] = va_arg(arguments, uint32); a[1] = va_arg(arguments, uint32);
-        shell_sub_8003F6EC(a[0], a[1]); return 0u;
     case 0x80062108u:
-        shell_sub_80062108(va_arg(arguments, uint32)); return 0u;
-    case 0x8003CA30u:
-        return shell_sub_8003CA30(va_arg(arguments, uint32));
-    case 0x8003E9B8:
-        return sub_8003E9B8(va_arg(arguments, uint32));
-    case 0x8004315C:
-        return sub_8004315C(va_arg(arguments, uint32));
-    case 0x800448E0:
-        return sub_800448E0(va_arg(arguments, uint32));
-    case 0x80048A34:
-        return sub_80048A34(va_arg(arguments, uint32));
-    case 0x80056A28:
-        return sub_80056A28(va_arg(arguments, uint32));
-    case 0x80058444:
-        return sub_80058444(va_arg(arguments, uint32));
-    case 0x8005BE94:
-        return sub_8005BE94(va_arg(arguments, uint32));
-    case 0x8005CDCC:
-        return sub_8005CDCC(va_arg(arguments, uint32));
-    case 0x8005A430u:
-        return sub_8005A430(va_arg(arguments, uint32));
+        shell_prepare_level(va_arg(arguments, uint32)); return 0u;
     case 0x8005F258u:
-        return shell_sub_8005F258(va_arg(arguments, uint32));
-    case 0x80059030u:
-        a[0] = va_arg(arguments, uint32); a[1] = va_arg(arguments, uint32);
-        shell_sub_80059030(a[0], a[1]); return 0u;
-    case 0x80053C8Cu:
-        a[0] = va_arg(arguments, uint32); a[1] = va_arg(arguments, uint32);
-        return shell_sub_80053C8C(a[0], a[1]);
+        return shell_consume_button(va_arg(arguments, uint32));
     case 0x800172D8u:
         return native_draw_otag(va_arg(arguments, uint32));
-    case 0x8003CCECu:
-        for (i = 0u; i < 3u; ++i) a[i] = va_arg(arguments, uint32);
-        shell_sub_8003CCEC(a[0], a[1], a[2]); return 0u;
-    case 0x8004BF74u:
-        return shell_sub_8004BF74(va_arg(arguments, uint32));
-    case 0x8004CAF4u:
-        shell_sub_8004CAF4(va_arg(arguments, uint32)); return 0u;
-    case 0x8004C7A0u:
-    case 0x8004C860u:
-        a[0] = va_arg(arguments, uint32); a[1] = va_arg(arguments, uint32);
-        if (address == 0x8004C7A0u) shell_sub_8004C7A0(a[0], a[1]);
-        else sub_8004C860(a[0], a[1]);
-        return 0u;
-    case 0x8004C948u:
-        sub_8004C948(va_arg(arguments, uint32)); return 0u;
-    case 0x8004CA40u:
-        shell_sub_8004CA40(va_arg(arguments, uint32)); return 0u;
-    case 0x8004CBC0u:
-        sub_8004CBC0(va_arg(arguments, uint32)); return 0u;
-    case 0x8004CCACu:
-        shell_sub_8004CCAC(va_arg(arguments, uint32)); return 0u;
-    case 0x8004CD58u:
-        sub_8004CD58(va_arg(arguments, uint32)); return 0u;
-    case 0x8004CE68u:
-        sub_8004CE68(va_arg(arguments, uint32)); return 0u;
-    case 0x8004CEC8u:
-        sub_8004CEC8(va_arg(arguments, uint32)); return 0u;
-    case 0x8004CF44u:
-        sub_8004CF44(va_arg(arguments, uint32)); return 0u;
-    case 0x8004C51Cu:
-    case 0x8004C710u:
-        a[0] = va_arg(arguments, uint32); a[1] = va_arg(arguments, uint32);
-        if (address == 0x8004C51Cu) return shell_sub_8004C51C(a[0], a[1]);
-        shell_sub_8004C710(a[0], a[1]); return 0u;
-    case 0x8004D508u:
-        shell_sub_8004D508(va_arg(arguments, uint32)); return 0u;
-    case 0x8004CFB4u:
-        a[0] = va_arg(arguments, uint32); a[1] = va_arg(arguments, uint32);
-        shell_sub_8004CFB4(a[0], a[1]); return 0u;
-    case 0x8004D694u:
-        shell_sub_8004D694(va_arg(arguments, uint32)); return 0u;
-    case 0x8004BDB4u:
-        return shell_sub_8004BDB4(va_arg(arguments, uint32));
-    case 0x8004BEECu:
-        return shell_sub_8004BEEC(va_arg(arguments, uint32));
-    case 0x8005A1ECu:
-        shell_sub_8005A1EC(va_arg(arguments, uint32)); return 0u;
-    case 0x8004E1B8u:
-        a[0] = va_arg(arguments, uint32); a[1] = va_arg(arguments, uint32);
-        shell_sub_8004E1B8(a[0], a[1]); return 0u;
     case 0x8004DD9Cu:
-        shell_sub_8004DD9C(); return 0u;
+        shell_fade_in(); return 0u;
     case 0x8001D590u:
         return psx_float_bits(__floatsisf(va_arg(arguments, uint32)));
     case 0x8001D450u:
@@ -3954,7 +3535,7 @@ static uint32 game_call_dispatch(uint32 address, va_list arguments)
         return __mulsf3PSX(a[0], a[1]);
     case 0x8001D3F0u:
         a[0] = va_arg(arguments, uint32); a[1] = va_arg(arguments, uint32);
-        return sub_8001D3F0(a[0], a[1]);
+        return subtract_float_bits(a[0], a[1]);
     case 0x8001D930u:
         a[0] = va_arg(arguments, uint32); a[1] = va_arg(arguments, uint32);
         return psx_float_bits(psx_float_value(a[0]) + psx_float_value(a[1]));
@@ -3964,70 +3545,13 @@ static uint32 game_call_dispatch(uint32 address, va_list arguments)
         return psx_float_bits(__divsf3(psx_float_value(a[0]), psx_float_value(a[1])));
     case 0x8001E11Cu:
         return __fixsfsi(psx_float_value(va_arg(arguments, uint32)));
-    case 0x8003C110u:
-        return shell_sub_8003C110(va_arg(arguments, uint32));
-    case 0x8003C30Cu:
-    case 0x8003C448u:
-        for (i = 0u; i < 4u; ++i) a[i] = va_arg(arguments, uint32);
-        if (address == 0x8003C30Cu) shell_sub_8003C30C(a[0], a[1], (sint32)a[2], a[3]);
-        else shell_sub_8003C448(a[0], a[1], (sint32)a[2], a[3]);
-        return 0u;
-    case 0x80053150u:
-        return shell_sub_80053150(va_arg(arguments, uint32));
-    case 0x80052FE8u:
-        return shell_sub_80052FE8(va_arg(arguments, uint32));
-    case 0x80051EF4u:
-        for (i = 0u; i < 6u; ++i) a[i] = va_arg(arguments, uint32);
-        return shell_sub_80051EF4(a[0], a[1], a[2], a[3], a[4], a[5]);
-    case 0x80051EC0u:
-        for (i = 0u; i < 5u; ++i) a[i] = va_arg(arguments, uint32);
-        return draft_missing_call(0x80051EF4u, a[0], a[1], (uint32)(sint32)(sint16)a[2], a[3], a[4], 1u);
-    case 0x8004B2DCu:
-        a[0] = va_arg(arguments, uint32); a[1] = va_arg(arguments, uint32); a[2] = va_arg(arguments, uint32);
-        return shell_sub_8004B2DC(a[0], a[1], a[2]);
-    case 0x8004AAA4u:
-    case 0x8004AC98u:
-        a[0] = va_arg(arguments, uint32); a[1] = va_arg(arguments, uint32); a[2] = va_arg(arguments, uint32);
-        if (address == 0x8004AC98u) return shell_sub_8004AC98(a[0], a[1], a[2]);
-        shell_sub_8004AAA4(a[0], a[1], a[2]); return 0u;
-    case 0x8004B10Cu:
-    case 0x8004B974u:
-    case 0x8004C21Cu:
-        a[0] = va_arg(arguments, uint32); a[1] = va_arg(arguments, uint32); a[2] = va_arg(arguments, uint32);
-        if (address == 0x8004B10Cu) return shell_sub_8004B10C(a[0], a[1], a[2]);
-        if (address == 0x8004B974u) return shell_sub_8004B974(a[0], a[1], a[2]);
-        return shell_sub_8004C21C(a[0], a[1], a[2]);
-    case 0x80058CC8u:
-        shell_sub_80058CC8(va_arg(arguments, uint32)); return 0u;
-    case 0x80058FE0u:
-        shell_sub_80058FE0(va_arg(arguments, uint32)); return 0u;
-    case 0x8004E0BCu:
-        a[0] = va_arg(arguments, uint32); a[1] = va_arg(arguments, uint32);
-        shell_sub_8004E0BC(a[0], a[1]); return 0u;
-    case 0x80058928u:
-        return shell_sub_80058928();
-    case 0x8006349Cu:
-        return shell_sub_8006349C();
-    case 0x80049E90u:
-        a[0] = va_arg(arguments, uint32); a[1] = va_arg(arguments, uint32);
-        return shell_sub_80049E90(a[0], a[1]);
-    case 0x80041790u:
-        return shell_sub_80041790();
-    case 0x8004DC40u:
-        shell_sub_8004DC40(); return 0u;
     case 0x80020218u:
         return (uint32)spu_native_vab_address((sint16)va_arg(arguments, uint32));
-    case 0x80062F50u:
-        return sub_80062F50(va_arg(arguments, uint32));
-    case 0x80062F70u:
-        return shell_sub_80062F70(va_arg(arguments, uint32));
-    case 0x80045328u:
-        shell_sub_80045328(va_arg(arguments, uint32)); return 0u;
     case 0x8001552Cu:
-        return sub_8001552C();
+        return random_next();
     case 0x8001555Cu:
         a[0] = va_arg(arguments, uint32);
-        sub_8001555C(a[0]); return 0u;
+        random_seed(a[0]); return 0u;
     case 0x80020968u:
     {
         SpuCommonAttr attr = {0};
@@ -4059,14 +3583,10 @@ static uint32 game_call_dispatch(uint32 address, va_list arguments)
         SpuSetCommonAttr(&attr);
         return 0u;
     }
-    case 0x80063834u:
-        shell_sub_80063834(va_arg(arguments, uint32)); return 0u;
-    case 0x800637FCu:
-        shell_sub_800637FC(); return 0u;
     case 0x8001E4BCu:
-        return sub_8001E4BC();
+        return sound_set_mono();
     case 0x8001E4CCu:
-        sub_8001E4CC(); return 0u;
+        sound_set_stereo(); return 0u;
     case 0x8001F70Cu:
     {
         SpuReverbAttr attr = {0};
@@ -4081,17 +3601,17 @@ static uint32 game_call_dispatch(uint32 address, va_list arguments)
     }
     case 0x8001FDB8u:
         a[0] = va_arg(arguments, uint32);
-        sub_8001FDB8((sint32)a[0]);
+        sound_set_tick_mode((sint32)a[0]);
         return 0u;
     case 0x8001E4DCu:
         a[0] = va_arg(arguments, uint32); a[1] = va_arg(arguments, uint32);
         SsSetMVol((sint16)a[0], (sint16)a[1]); return 0u;
     case 0x80020138u:
-        sub_80020138(); return 0u;
+        sound_start_sequence_clock(); return 0u;
     case 0x800201F8u:
-        sub_800201F8(); return 0u;
+        sound_disable_reverb(); return 0u;
     case 0x8001FC58u:
-        sub_8001FC58(); return 0u;
+        sound_enable_reverb(); return 0u;
     case 0x800203C8u:
         sub_800203C8(va_arg(arguments, uint32)); return 0u;
     case 0x80021B80u:
@@ -4113,12 +3633,7 @@ static uint32 game_call_dispatch(uint32 address, va_list arguments)
     case 0x8001DD80u:
         a[0] = va_arg(arguments, uint32);
         return (uint32)sub_8001DD80((sint32)a[0]);
-    case 0x8001C698u:
-        a[0] = va_arg(arguments, uint32);
-        return sub_8001C698(a[0]);
-    case 0x8001DF40u:
-        a[0] = va_arg(arguments, uint32);
-        return sub_8001DF40(a[0]);
+
     case 0x80015C08u:
         for (i = 0u; i < 3u; ++i) a[i] = va_arg(arguments, uint32);
         SpuSetVoiceVolume((sint32)a[0], (sint16)(a[1] & 0x7FFFu), (sint16)(a[2] & 0x7FFFu));
@@ -4165,15 +3680,6 @@ static uint32 game_call_dispatch(uint32 address, va_list arguments)
         uint32 matrix = va_arg(arguments, uint32), scale = va_arg(arguments, uint32);
         return sub_800165D8(matrix, scale);
     }
-    case 0x800158DCu:
-        a[0] = va_arg(arguments, uint32); a[1] = va_arg(arguments, uint32) & 0xFFFFFFu;
-        if (a[0] <= 1u) {
-            /* Native SPU owns key events; retain the SDK key bitmap */
-            SpuSetKey((sint32)a[0], a[1]);
-            a[2] = r_u32(0x80030358u);
-            w_u32(0x80030358u, a[0] ? a[2] | a[1] : a[2] & ~a[1]);
-        }
-        return 0u;
     case 0x800156DCu:
         return SpuSetTransferStartAddr(va_arg(arguments, uint32));
     case 0x8001556Cu:
@@ -4217,28 +3723,6 @@ static uint32 game_call_dispatch(uint32 address, va_list arguments)
         w_u32(0x800302F0u, 1u);
         return written;
     }
-    case 0x800631D0u:
-        shell_sub_800631D0(); return 0u;
-    case 0x8003D3A0u:
-        for (i = 0u; i < 3u; ++i) a[i] = va_arg(arguments, uint32);
-        return shell_sub_8003D3A0(a[0], a[1], a[2]);
-    case 0x8003D3E8u:
-        for (i = 0u; i < 3u; ++i) a[i] = va_arg(arguments, uint32);
-        return shell_sub_8003D3E8(a[0], a[1], a[2]);
-    case 0x8003D500u:
-        return shell_sub_8003D500(va_arg(arguments, uint32));
-    case 0x8003D594u:
-        for (i = 0u; i < 3u; ++i) a[i] = va_arg(arguments, uint32);
-        return (uint32)shell_sub_8003D594(a[0], a[1], a[2]);
-    case 0x800767E0u:
-        a[0] = va_arg(arguments, uint32); a[1] = va_arg(arguments, uint32);
-        shell_sub_800767E0(a[0], a[1]); return 0u;
-    case 0x8005F580u:
-        for (i = 0u; i < 3u; ++i) a[i] = va_arg(arguments, uint32);
-        return shell_sub_8005F580(a[0], a[1], a[2]);
-    case 0x8005F614u:
-        for (i = 0u; i < 3u; ++i) a[i] = va_arg(arguments, uint32);
-        return shell_resource_find(a[0], a[1], (uint32 *)draft_guest_pointer(a[2], 4u));
     case 0x8001E2ACu:
         return (uint32)(sint32)sub_8001E2AC(va_arg(arguments, uint32));
     case 0x8001E64Cu:
@@ -4257,34 +3741,11 @@ static uint32 game_call_dispatch(uint32 address, va_list arguments)
     case 0x8001E61Cu:
         for (i = 0u; i < 4u; ++i) a[i] = va_arg(arguments, uint32);
         return (uint32)sub_8001E61C(a[0], a[1], a[2], a[3]);
-    case 0x8001E1CCu:
-        for (i = 0u; i < 3u; ++i) a[i] = va_arg(arguments, uint32);
-        return sub_8001E1CC(a[0], (sint32)a[1], (sint32)a[2]);
-    case 0x8001E23Cu:
-        for (i = 0u; i < 3u; ++i) a[i] = va_arg(arguments, uint32);
-        return sub_8001E23C(a[0], (sint32)a[1], (sint32)a[2]);
     case 0x8001E3FCu:
         a[0] = va_arg(arguments, uint32); a[1] = va_arg(arguments, uint32);
         return sub_8001E3FC(a[0], (sint32)a[1]);
-    case 0x8006118Cu:
-        shell_sub_8006118C(va_arg(arguments, uint32)); return 0u;
-    case 0x800619C0u:
-        shell_sub_800619C0(va_arg(arguments, uint32)); return 0u;
-    case 0x8005F89Cu:
-        for (i = 0u; i < 5u; ++i) a[i] = va_arg(arguments, uint32);
-        return shell_sub_8005F89C(a[0], a[1], a[2], a[3], a[4]);
-    case 0x8005F7A0u:
-        a[0] = va_arg(arguments, uint32);
-        a[1] = va_arg(arguments, uint32);
-        return shell_sub_8005F7A0(a[0], a[1]);
-    case 0x800451F0u:
-        return shell_sub_800451F0(va_arg(arguments, uint32));
-    case 0x80045260u:
-        return shell_sub_80045260(va_arg(arguments, uint32));
-    case 0x8003CFD8u:
-        return shell_sub_8003CFD8(va_arg(arguments, uint32));
     case 0x80019E20u:
-        return sdk_80019E20_native();
+        return libds_initialize_native();
     case 0x80019F64u:
         return native_cd_reset();
     case 0x8001BE18u:
@@ -4406,16 +3867,6 @@ static uint32 game_call_dispatch(uint32 address, va_list arguments)
         }
         return destination;
     }
-    case 0x8001575Cu:
-    {
-        a[0] = va_arg(arguments, uint32);
-        a[1] = va_arg(arguments, uint32);
-        return sub_8001575C(a[0], a[1]);
-    }
-    case 0x80015A9Cu:
-        a[0] = va_arg(arguments, uint32);
-        for (i = 0u; i < 24u; ++i) w_u8(a[0] + i, (uint8)SpuGetKeyStatus(1u << i));
-        return 0u;
     case 0x8001582Cu:
     {
         sub_8001582C();
@@ -4729,12 +4180,7 @@ static uint32 game_call_dispatch(uint32 address, va_list arguments)
     {
         sub_8001CA78(); return 0;
     }
-    case 0x8001CAA8u:
-    {
-        a[0] = va_arg(arguments, uint32);
-        a[1] = va_arg(arguments, uint32);
-        return (uint32)sub_8001CAA8(a[0], a[1]);
-    }
+
     case 0x8001CAD8u:
     {
         a[0] = va_arg(arguments, uint32);
@@ -4843,7 +4289,7 @@ static uint32 game_call_dispatch(uint32 address, va_list arguments)
     case 0x8001FF08u:
     {
         a[0] = va_arg(arguments, uint32);
-        sub_8001FF08(a[0]);
+        sound_start_sequence_timer(a[0]);
         return 0u;
     }
     case 0x800203F8u:
@@ -5051,37 +4497,37 @@ static uint32 game_call_dispatch(uint32 address, va_list arguments)
     }
     case 0x80023D0Cu:
     {
-        return (uint32)sub_80023D0C();
+        return (uint32)pad_poll_vblank();
     }
     case 0x80023D74u:
     {
-        return (uint32)sub_80023D74();
+        return (uint32)pad_poll_ports();
     }
     case 0x80023F04u:
     {
         a[0] = va_arg(arguments, uint32);
-        return (uint32)sub_80023F04(a[0]);
+        return (uint32)pad_select_port(a[0]);
     }
     case 0x80024238u:
     {
         a[0] = va_arg(arguments, uint32);
-        return (uint32)sub_80024238(a[0]);
+        return (uint32)pad_run_step(a[0]);
     }
     case 0x80024328u:
     {
         a[0] = va_arg(arguments, uint32);
         a[1] = va_arg(arguments, uint32);
-        return (uint32)sub_80024328(a[0], a[1]);
+        return (uint32)pad_exchange_byte(a[0], a[1]);
     }
     case 0x8002454Cu:
     {
         a[0] = va_arg(arguments, uint32);
         a[1] = va_arg(arguments, uint32);
-        return (uint32)sub_8002454C(a[0], a[1]);
+        return (uint32)pad_send_byte(a[0], a[1]);
     }
     case 0x800247C8u:
     {
-        return (uint32)sub_800247C8();
+        return (uint32)pad_acknowledge();
     }
     case 0x80025130u:
     {
@@ -5092,36 +4538,36 @@ static uint32 game_call_dispatch(uint32 address, va_list arguments)
     case 0x800251D8u:
     {
         a[0] = va_arg(arguments, uint32);
-        return (uint32)sub_800251D8(a[0]);
+        return (uint32)pad_timer_start(a[0]);
     }
     case 0x800251F8u:
     {
-        return (uint32)sub_800251F8();
+        return (uint32)pad_timer_expired();
     }
     case 0x80025298u:
     {
         a[0] = va_arg(arguments, uint32);
-        return (uint32)sub_80025298(a[0]);
+        return (uint32)pad_begin_response(a[0]);
     }
     case 0x800252E0u:
     {
         a[0] = va_arg(arguments, uint32);
-        return (uint32)sub_800252E0(a[0]);
+        return (uint32)pad_send_command(a[0]);
     }
     case 0x800253B8u:
     {
         a[0] = va_arg(arguments, uint32);
-        return (uint32)sub_800253B8(a[0]);
+        return (uint32)pad_read_length(a[0]);
     }
     case 0x80025464u:
     {
         a[0] = va_arg(arguments, uint32);
-        return (uint32)sub_80025464(a[0]);
+        return (uint32)pad_check_response(a[0]);
     }
     case 0x80025528u:
     {
         a[0] = va_arg(arguments, uint32);
-        return (uint32)sub_80025528(a[0]);
+        return (uint32)pad_read_payload(a[0]);
     }
     case 0x800266BCu:
     {
@@ -5292,7 +4738,7 @@ static uint32 game_call_dispatch(uint32 address, va_list arguments)
     }
     case 0x80037060u:
     {
-        sub_80037060();
+        game_start_modules();
         return 0u;
     }
     case 0x80037318u:
@@ -5384,7 +4830,7 @@ static uint32 game_call_dispatch(uint32 address, va_list arguments)
     case 0x800218B0:
         return sub_800218B0();
     case 0x80024858:
-        return sub_80024858();
+        return pad_wait_receive();
     case 0x8002BA68:
         a[0] = va_arg(arguments, uint32);
         a[1] = va_arg(arguments, uint32);

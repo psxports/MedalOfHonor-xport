@@ -39,15 +39,15 @@ void sub_8001CB6C(void)
     stopIntr();
 }
 
-void sub_8001D160(void)
+void sound_quit_vm(void)
 {
     FUNCTION_MARKER(0x8001D160u, "SLUS_009.74");
-    sub_800269C8();
+    sound_quit_sequence_driver();
 }
 
 void native_spu_quit(void)
 {
-    sub_8001D160();
+    sound_quit_vm();
 }
 
 uint32 sub_8001CFB4(void)
@@ -83,10 +83,10 @@ uint32 sub_80016D30(void)
     return (uint8)graph_debug_level;
 }
 
-uint32 sub_8002666C(uint32 callback)
+PsxInterruptCallback set_spu_interrupt_callback(PsxInterruptCallback callback)
 {
     FUNCTION_MARKER(0x8002666Cu, "SLUS_009.74");
-    return sub_8001CAA8(9, callback);
+    return set_interrupt_callback(9, callback);
 }
 
 uint32 sub_80022E54(void)
@@ -101,7 +101,7 @@ void sub_8001DFB0(uint32 allocation)
     if (allocation) sub_80036E44(allocation);
 }
 
-void sub_800269C8(void)
+void sound_quit_sequence_driver(void)
 {
     FUNCTION_MARKER(0x800269C8u, "SLUS_009.74");
     spu_sequence_vm_quit();

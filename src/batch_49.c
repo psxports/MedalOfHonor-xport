@@ -74,7 +74,7 @@ uint32 sub_80054C24(uint32 owner, uint32 value, uint32 target, uint32 target_ind
     {
         table = r_u32(target + 0x304);
         w_u32(table + row_offset + 8, current);
-        level_sub_80041CE8(0, 0x22, owner, 0x20000, 0, 0x10000, 0x3333, 0, 0, 0, 0);
+        level_play_voice(0, 0x22, owner, 0x20000, 0, 0x10000, 0x3333, 0, 0, 0, 0);
     }
     return 1;
 }

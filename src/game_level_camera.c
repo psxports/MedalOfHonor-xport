@@ -15,7 +15,8 @@ uint32 level_sub_8008E354(uint32 owner, uint32 bone, uint32 output, uint32 offse
 void level_attachment_point_native(uint32 owner, uint32 model, uint32 bone,
     XportMemoryRef output, XportMemoryRef offset, XportMemoryRef matrix)
 {
-    uint32 axis, base, bone_offset, animated, stack, first, second, third, value;
+    uint32 saved_transform[8];
+    uint32 axis, base, bone_offset, animated, first, second, third, value;
     uint32 related, data, rotation[5], translation[3];
     uint16 component;
     VECTOR transformed;
@@ -49,15 +50,13 @@ void level_attachment_point_native(uint32 owner, uint32 model, uint32 bone,
             }
         }
     }
-    stack = r_u32(0x8009D320);
     for (axis = 0; axis < 8; axis += 2)
     {
         first = xport_gte_read_control(axis);
         second = xport_gte_read_control(axis + 1);
-        w_u32(0x8009D324 + stack + axis * 4, first);
-        w_u32(0x8009D324 + stack + (axis + 1) * 4, second);
+        saved_transform[axis] = first;
+        saved_transform[axis + 1] = second;
     }
-    w_u32(0x8009D320, stack + 32);
     if (animated)
     {
         if ((offset.kind == XPORT_MEMORY_REF_GUEST && offset.guest_address)
@@ -185,16 +184,14 @@ void level_attachment_point_native(uint32 owner, uint32 model, uint32 bone,
             ? (SVECTOR *)psx_addr(output.guest_address, sizeof(SVECTOR)) : (SVECTOR *)output.host_pointer;
         RotTrans(native_point, &transformed, &flags);
     }
-    stack = r_u32(0x8009D320) - 32;
-    second = r_u32(0x8009D324 + stack + 4);
-    w_u32(0x8009D320, stack);
-    first = r_u32(0x8009D324 + stack);
+    second = saved_transform[1];
+    first = saved_transform[0];
     xport_gte_write_control(0, first);
     xport_gte_write_control(1, second);
     for (axis = 2; axis < 8; axis += 2)
     {
-        second = r_u32(0x8009D324 + stack + (axis + 1) * 4);
-        first = r_u32(0x8009D324 + stack + axis * 4);
+        second = saved_transform[axis + 1];
+        first = saved_transform[axis];
         xport_gte_write_control(axis, first);
         xport_gte_write_control(axis + 1, second);
     }
@@ -615,9 +612,9 @@ void level_sub_8003EC04(void)
 {
     uint32 count, excluded, index, slot;
     FUNCTION_MARKER(0x8003EC04u, "LEVEL.BIN");
-    count = r_u32(0x80098984u); w_u32(0x800AB8FCu, 0u);
+    count = compartments.slot_count; w_u32(0x800AB8FCu, 0u);
     if ((sint32)count <= 0) return;
-    excluded = r_u32(0x800AA184u);
+    excluded = compartments.reading;
     for (index = 0u; (sint32)index < (sint32)count; ++index) {
         if (index == excluded) continue;
         slot = r_u32(0x800AB8FCu);
@@ -1236,27 +1233,9 @@ void level_sub_8004913C(uint32 object)
     level_sub_8008D0CC(output);
 }
 
-static void camera_matrix_push(uint32 matrix)
-{
-    uint32 offset = r_u32(0x8009D320u), index;
-    MATRIX saved;
-    ReadRotMatrix(&saved);
-    for (index = 0u; index < 4u; ++index) {
-        uint32 first = index * 2u, second = first + 1u;
-        w_u32(0x8009D324u + offset + index * 4u, (uint16)saved.m[first / 3u][first % 3u] | ((uint32)(uint16)saved.m[second / 3u][second % 3u] << 16));
-    }
-    w_u32(0x8009D334u + offset, (uint32)(sint32)saved.m[2][2]);
-    for (index = 0u; index < 3u; ++index) w_u32(0x8009D338u + offset + index * 4u, (uint32)saved.t[index]);
-    w_u32(0x8009D320u, offset + 32u);
-    for (index = 0u; index < 8u; ++index) xport_gte_write_control(index, r_u32(matrix + index * 4u));
-}
 
-static void camera_matrix_pop(void)
-{
-    uint32 offset = r_u32(0x8009D320u) - 32u, index;
-    w_u32(0x8009D320u, offset);
-    for (index = 0u; index < 8u; ++index) xport_gte_write_control(index, r_u32(0x8009D324u + offset + index * 4u));
-}
+
+
 
 static void camera_turn_towards_target(uint32 state, uint32 target)
 {
@@ -1282,8 +1261,9 @@ static void camera_make_y_matrix(uint32 matrix, uint32 translation, uint32 state
 
 void level_sub_800482A4(uint32 object, uint32 target)
 {
+    uint32 saved_transform[8];
     uint32 state, flags, first, second, third, x, y, z, desired, current, shift;
-    uint32 index, direction, angle, delta, depth, saved, adjusted;
+    uint32 index, direction, angle, delta, adjusted;
     sint32 distance, vertical = 0, coordinate, floor_y, owner_y, target_y, sdk_flags;
     uint16 short_value;
     SVECTOR input = { 0 }, cross = { 0 };
@@ -1416,31 +1396,25 @@ void level_sub_800482A4(uint32 object, uint32 target)
     rotation.m[0][0] = rotation.m[1][1] = rotation.m[2][2] = 0x1000;
     RotMatrixY(r_s16(state + 0xB2), &rotation);
     TransMatrix(&rotation, &zero);
-    depth = r_u32(0x8009D320);
-    saved = 0x8009D324u + depth;
     first = xport_gte_read_control(0); second = xport_gte_read_control(1);
-    w_u32(saved, first); w_u32(saved + 4, second);
+    saved_transform[0] = first; saved_transform[1] = second;
     first = xport_gte_read_control(2); second = xport_gte_read_control(3);
-    w_u32(saved + 8, first); w_u32(saved + 12, second);
+    saved_transform[2] = first; saved_transform[3] = second;
     first = xport_gte_read_control(4); second = xport_gte_read_control(5);
-    w_u32(saved + 16, first); w_u32(saved + 20, second);
+    saved_transform[4] = first; saved_transform[5] = second;
     first = xport_gte_read_control(6); second = xport_gte_read_control(7);
-    w_u32(saved + 24, first); w_u32(saved + 28, second);
-    w_u32(0x8009D320, depth + 32);
+    saved_transform[6] = first; saved_transform[7] = second;
     SetRotMatrix(&rotation); SetTransMatrix(&rotation);
     RotTrans(&input, &transformed, &sdk_flags);
     if (cross_mode) RotTrans(&cross, &transformed_cross, &sdk_flags);
-    depth = r_u32(0x8009D320) - 32;
-    saved = 0x8009D324u + depth;
-    second = r_u32(saved + 4);
-    w_u32(0x8009D320, depth);
-    first = r_u32(saved);
+    second = saved_transform[1];
+    first = saved_transform[0];
     xport_gte_write_control(0, first); xport_gte_write_control(1, second);
-    second = r_u32(saved + 12); first = r_u32(saved + 8);
+    second = saved_transform[3]; first = saved_transform[2];
     xport_gte_write_control(2, first); xport_gte_write_control(3, second);
-    second = r_u32(saved + 20); first = r_u32(saved + 16);
+    second = saved_transform[5]; first = saved_transform[4];
     xport_gte_write_control(4, first); xport_gte_write_control(5, second);
-    second = r_u32(saved + 28); first = r_u32(saved + 24);
+    second = saved_transform[7]; first = saved_transform[6];
     xport_gte_write_control(6, first); xport_gte_write_control(7, second);
     if (cross_mode)
     {
@@ -1506,7 +1480,8 @@ void level_sub_800482A4(uint32 object, uint32 target)
 
 void level_sub_800479D8(uint32 object, uint32 target)
 {
-    uint32 state, flags, first, second, third, depth, saved, shift, current, desired;
+    uint32 saved_transform[8];
+    uint32 state, flags, first, second, third, shift, current, desired;
     uint32 index, angle, direction, delta;
     SVECTOR vector0 = {0}, vector1 = {0};
     VECTOR zero = {0}, scale, transformed;
@@ -1554,32 +1529,26 @@ void level_sub_800479D8(uint32 object, uint32 target)
         rotation.m[0][0] = rotation.m[1][1] = rotation.m[2][2] = 0x1000;
         RotMatrixY(r_s16(state + 0xBE), &rotation);
         TransMatrix(&rotation, &zero);
-        depth = r_u32(0x8009D320);
-        saved = 0x8009D324u + depth;
         first = xport_gte_read_control(0); second = xport_gte_read_control(1);
-        w_u32(saved, first); w_u32(saved + 4, second);
+        saved_transform[0] = first; saved_transform[1] = second;
         first = xport_gte_read_control(2); second = xport_gte_read_control(3);
-        w_u32(saved + 8, first); w_u32(saved + 12, second);
+        saved_transform[2] = first; saved_transform[3] = second;
         first = xport_gte_read_control(4); second = xport_gte_read_control(5);
-        w_u32(saved + 16, first); w_u32(saved + 20, second);
+        saved_transform[4] = first; saved_transform[5] = second;
         first = xport_gte_read_control(6); second = xport_gte_read_control(7);
-        w_u32(saved + 24, first); w_u32(saved + 28, second);
-        w_u32(0x8009D320, depth + 32);
+        saved_transform[6] = first; saved_transform[7] = second;
         SetRotMatrix(&rotation);
         SetTransMatrix(&rotation);
         RotTransSV(&vector0, &vector0, &sdk_flags);
         RotTransSV(&vector1, &vector1, &sdk_flags);
-        depth = r_u32(0x8009D320) - 32;
-        saved = 0x8009D324u + depth;
-        second = r_u32(saved + 4);
-        w_u32(0x8009D320, depth);
-        first = r_u32(saved);
+        second = saved_transform[1];
+        first = saved_transform[0];
         xport_gte_write_control(0, first); xport_gte_write_control(1, second);
-        second = r_u32(saved + 12); first = r_u32(saved + 8);
+        second = saved_transform[3]; first = saved_transform[2];
         xport_gte_write_control(2, first); xport_gte_write_control(3, second);
-        second = r_u32(saved + 20); first = r_u32(saved + 16);
+        second = saved_transform[5]; first = saved_transform[4];
         xport_gte_write_control(4, first); xport_gte_write_control(5, second);
-        second = r_u32(saved + 28); first = r_u32(saved + 24);
+        second = saved_transform[7]; first = saved_transform[6];
         xport_gte_write_control(6, first); xport_gte_write_control(7, second);
         first = r_u32(target + 0x20C);
         w_u32(state, first + ((uint32)(sint32)vector0.vx << 16));
@@ -1701,31 +1670,25 @@ void level_sub_800479D8(uint32 object, uint32 target)
     RotMatrix(&vector0, &rotation);
     TransMatrix(&rotation, &zero);
     ScaleMatrix(&rotation, &scale);
-    depth = r_u32(0x8009D320);
-    saved = 0x8009D324u + depth;
     first = xport_gte_read_control(0); second = xport_gte_read_control(1);
-    w_u32(saved, first); w_u32(saved + 4, second);
+    saved_transform[0] = first; saved_transform[1] = second;
     first = xport_gte_read_control(2); second = xport_gte_read_control(3);
-    w_u32(saved + 8, first); w_u32(saved + 12, second);
+    saved_transform[2] = first; saved_transform[3] = second;
     first = xport_gte_read_control(4); second = xport_gte_read_control(5);
-    w_u32(saved + 16, first); w_u32(saved + 20, second);
+    saved_transform[4] = first; saved_transform[5] = second;
     first = xport_gte_read_control(6); second = xport_gte_read_control(7);
-    w_u32(saved + 24, first); w_u32(saved + 28, second);
-    w_u32(0x8009D320, depth + 32);
+    saved_transform[6] = first; saved_transform[7] = second;
     SetRotMatrix(&rotation);
     SetTransMatrix(&rotation);
     RotTrans(&vector1, &transformed, &sdk_flags);
-    depth = r_u32(0x8009D320) - 32;
-    saved = 0x8009D324u + depth;
-    second = r_u32(saved + 4);
-    w_u32(0x8009D320, depth);
-    first = r_u32(saved);
+    second = saved_transform[1];
+    first = saved_transform[0];
     xport_gte_write_control(0, first); xport_gte_write_control(1, second);
-    second = r_u32(saved + 12); first = r_u32(saved + 8);
+    second = saved_transform[3]; first = saved_transform[2];
     xport_gte_write_control(2, first); xport_gte_write_control(3, second);
-    second = r_u32(saved + 20); first = r_u32(saved + 16);
+    second = saved_transform[5]; first = saved_transform[4];
     xport_gte_write_control(4, first); xport_gte_write_control(5, second);
-    second = r_u32(saved + 28); first = r_u32(saved + 24);
+    second = saved_transform[7]; first = saved_transform[6];
     xport_gte_write_control(6, first); xport_gte_write_control(7, second);
     first = r_u32(target + 0x20C);
     desired = first + ((uint32)transformed.vx << 16);

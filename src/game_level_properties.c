@@ -6,7 +6,8 @@
 
 uint32 sub_8005CBA8(uint32 property, uint32 object)
 {
-    uint32 player, pointer, value, bit, node, count, result, voice, record;
+    LEVEL_VOICE *record;
+    uint32 player, pointer, value, bit, node, count, result, voice;
     uint32 first, second, forward_x, forward_z, endpoints[2][3], ignored[2], fraction;
     sint16 vector[3];
     sint32 delta, angle, initial_angle;
@@ -62,11 +63,11 @@ uint32 sub_8005CBA8(uint32 property, uint32 object)
     case 0x68:
         voice = r_u32(object + 0xFC);
         if (voice - 1 >= 23) return 0;
-        record = 0x8009115C + voice * 52;
-        if (r_u8(record + 14)) return 0;
-        if (!(r_u8(0x800910D0 + voice) & 1)) return 0;
-        if (r_u16(record + 40) >= 120) return 0;
-        return (r_u32(record) & 1) == 0;
+        record = &level_audio.voices[voice];
+        if (record->repeat) return 0;
+        if (!(level_audio.key_status[voice] & 1)) return 0;
+        if (record->age >= 120) return 0;
+        return (record->flags & 1) == 0;
     case 0x69: return r_u32(0x80097FE0);
     case 0x6B:
         player = r_u32(0x8009D654);

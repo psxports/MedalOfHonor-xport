@@ -57,8 +57,8 @@ advance:
         first_bone = (uint32)(sint32)r_s16(model + 0xD4u);
         second_bone = (uint32)(sint32)r_s16(model + 0xD6u);
     }
-    value = r_u32(0x80039CA8u);
-    w_u32(0x80039CA8u, value + 1u);
+    value = mission_stats.shots;
+    mission_stats.shots = value + 1u;
     projectile = sub_80045808(owner, identity, first_bone, second_bone,
         90u, parameter5 * 2u + 55u, 0u, point_a, point_b);
     if (projectile) {
@@ -161,7 +161,7 @@ advance:
             sub_8004D43C(projectile);
         }
     }
-    if (!(r_u32(0x800386A4u) & 0x40u)) {
+    if (!(player_progress.active_cheats & 0x40u)) {
         slot = (uint32)(sint32)r_s8(state + 0x54u);
         value = r_u16(state + slot * 2u + 0x66u);
         w_u16(state + slot * 2u + 0x66u, (uint16)(value - 1u));
@@ -176,7 +176,7 @@ advance:
             model = r_u32(model + 8u);
             bank = r_s16(model + 0xC8u);
         }
-        level_sub_80041CE8((uint32)bank, sample, owner, 0x20000u, 0u,
+        level_play_voice((uint32)bank, sample, owner, 0x20000u, 0u,
             0x10000u, 0x1800u, 0u, 0u, 0u, 0u);
     }
     w_u32(state + 0x124u, 0u);

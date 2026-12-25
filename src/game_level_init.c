@@ -8,41 +8,40 @@
 
 void level_sub_8004A634(void)
 {
-    uint32 mission, level, table, index, music, sound, difficulty, life, perfect, stereo, language;
+    uint32 mission, level, index, music, sound, difficulty, life, perfect, stereo, auto_aim;
     FUNCTION_MARKER(0x8004A634u, "LEVEL.BIN");
     draft_missing_call(0x8001AF68u);
     w_u8(0x800939FCu, 0u);
     w_u8(0x80093A02u, 1u);
-    mission = r_u32(0x80038660u);
+    mission = level_selection.mission;
     w_u8(0x80093A04u, 3u);
     w_u8(0x80093A05u, 0u);
-    level = r_u32(0x80038664u);
-    table = mission * 152u + level * 36u;
+    level = level_selection.level;
     w_u32(0x800939F4u, mission + 1u);
-    music = r_u8(0x8003864Cu);
-    sound = r_u32(0x80038654u);
+    music = (uint8)game_settings.music_volume;
+    sound = game_settings.effects_volume;
     w_u32(0x800939F8u, level + 1u);
     w_u8(0x800939FDu, music);
-    difficulty = r_u8(0x800386DCu);
-    life = r_u8(0x80038668u);
-    perfect = r_u8(0x800386DEu);
+    difficulty = level_selection.difficulty;
+    life = (uint8)level_selection.lives;
+    perfect = level_selection.perfect;
     w_u8(0x800939FEu, sound * 42u);
     w_u8(0x800939FFu, difficulty);
     w_u8(0x80093A00u, life);
     w_u8(0x80093A01u, perfect);
-    stereo = r_u32(0x80038650u);
-    language = r_u8(0x800386ACu);
+    stereo = game_settings.sound_mode;
+    auto_aim = (uint8)game_settings.controls[0].auto_aim;
     w_u8(0x80093A03u, stereo == 0u);
-    w_u8(0x80093A06u, language);
+    w_u8(0x80093A06u, auto_aim);
     for (index = 0u; index < 13u; ++index) {
-        w_u16(0x80093646u + index * 68u, r_u16(0x80038758u + table + index * 2u));
-        w_u16(0x80038D5Cu + index * 4u, 0xFFFFu);
-        w_u16(0x80038D5Eu + index * 4u, 0u);
+        w_u16(0x80093646u + index * 68u, campaign[mission].stages[level].ammo[index]);
+        mission_result.weapons[index].ammo = 0xFFFFu;
+        mission_result.weapons[index].count = 0u;
     }
-    w_u8(0x80038D4Du, 0u);
-    w_u8(0x80038D4Cu, 0u);
-    w_u32(0x80038D58u, 0u);
-    w_u32(0x80038D54u, 0u);
+    mission_result.completed = 0u;
+    mission_result.objectives = 0u;
+    mission_result.success = 0u;
+    mission_result.health = 0u;
     draft_missing_call(0x80015B28u, 0x8003A18Cu);
     draft_missing_call(0x80015B28u, 0x8003A1B8u, (uint32)r_u8(0x800939FCu));
     draft_missing_call(0x80015B28u, 0x8003A1C4u, r_u32(0x800939F4u));
@@ -90,15 +89,14 @@ void sub_80061568(void)
     SetGraphDebug(0);
 }
 
-void level_sub_80049410(void)
+void level_initialize_files(void)
 {
     FUNCTION_MARKER(0x80049410, "LEVEL.BIN");
-    /* TODO: bind the extracted-file-backed SDK initialization */
-    sdk_80019E20_native();
-    ds_read_callback_image_guest(0x800493A8, "LEVEL.BIN");
+    libds_initialize_native();
+    file_set_read_callback(FILE_MODULE_LEVEL, level_continue_stream);
 }
 
-void level_sub_80041260(void)
+void level_initialize_audio(void)
 {
     uint32 index;
     FUNCTION_MARKER(0x80041260u, "LEVEL.BIN");
@@ -106,12 +104,13 @@ void level_sub_80041260(void)
     sub_80015B68(0x3FFFu, 0x3FFFu);
     sub_8001586C(1u);
     sub_80015BE8(0x7FFFu, 0x7FFFu);
-    level_sub_80042790();
-    for (index = 0u; index < 8u; ++index)
-        w_u32(0x80091144u - index * 4u, 0u);
-    w_u32(0x800A0130u, 0x1010u);
-    w_u32(0x80090FC8u, 0u);
-    level_sub_8008A6A8();
+    level_reset_bank_slots();
+    for (index = 0u; index < 8u; ++index) {
+        level_audio.banks[7 - index].loaded = 0;
+    }
+    level_audio.next_spu_address = 0x1010u;
+    level_audio.pending_keys = 0u;
+    level_reserve_music_blocks();
 }
 
 void sub_8005F260(void)
@@ -138,25 +137,24 @@ void sub_8008EC14(uint32 index)
     w_u32(0x800C567Cu + offset, 1u);
 }
 
-void level_sub_80042790(void)
+void level_reset_bank_slots(void)
 {
-    uint32 index;
     FUNCTION_MARKER(0x80042790u, "LEVEL.BIN");
-    for (index = 0u; index < 7u; ++index) {
-        w_u32(0x8009112Cu + index * 4u, 0u);
-        w_u16(0x8009114Au + index * 2u, 0xFFFFu);
+    for (uint32 index = 1; index < 8; ++index) {
+        level_audio.banks[index].loaded = 0;
+        level_audio.banks[index].result = -1;
     }
 }
 
-void level_sub_8008A6A8(void)
+void level_reserve_music_blocks(void)
 {
     uint32 allocation;
     FUNCTION_MARKER(0x8008A6A8, "LEVEL.BIN");
-    allocation = r_u32(0x800A0130);
-    w_u32(0x800A0144, 0);
-    w_u32(0x800A0134, allocation);
-    w_u32(0x800A0138, allocation + 0x5000);
-    w_u32(0x800A0130, allocation + 0xA000);
+    allocation = level_audio.next_spu_address;
+    level_audio.cursor = 0;
+    level_audio.blocks[0] = allocation;
+    level_audio.blocks[1] = allocation + 0x5000;
+    level_audio.next_spu_address = allocation + 0xA000;
 }
 
 
@@ -228,8 +226,8 @@ void level_sub_80061E14(void)
     draft_missing_call(0x80015B28, 0x8003C3D8);
     draft_missing_call(0x80015B28, 0x8003C3EC);
     for (channel = 1; channel < 24; ++channel)
-        level_sub_800425C4(channel);
-    w_u32(0x80090FC8, 0);
+        level_stop_voice(channel);
+    level_audio.pending_keys = 0;
     w_u32(0x800AA168, 250);
     w_u32(0x8009CC6C, 0);
     w_u32(0x8009CC68, 0);
@@ -245,38 +243,36 @@ void level_sub_80061E14(void)
         if (!type || (type >= 4 && type != 8))
             level_sub_8006B8F0(node);
     }
-    level_sub_8008AB48();
-    /* sdk adapter TODO: bind the guest CD callback */
-    draft_missing_call(0x80019640, 0x800493A8);
+    level_stop_music();
+    file_set_read_callback(FILE_MODULE_LEVEL, level_continue_stream);
     sub_80066290();
     level_sub_8008A634();
     level_sub_8008EA70();
     sub_80061D08(r_u32(0x8009D654), 0);
     level_sub_8004770C(r_u32(0x8009D638));
     level_sub_80074EA8();
-    sub_800540AC();
+    level_reset_compartment_request();
     sub_80066108();
-    sub_80054580();
+    level_reset_face_animations();
     sub_800665BC(r_u32(0x8009D654), 0);
     level_sub_80075684();
     level_sub_80075208();
     w_u32(0x8009C840, r_u32(0x8009C840) & 0xFFFFFFFD);
     sub_80061158();
     if (r_u32(0x800939F4) == 9 && r_u32(0x800939F8) == 4)
-        sub_80041FC4(0, 81, r_u32(0x8009D654),
+        level_play_voice_zero(0, 81, r_u32(0x8009D654),
             0x10000, 0, 0x10000, 0, 0, 0, 0, 0);
     sub_80052C18();
     level_sub_800888C4();
     level_sub_80088980();
     sub_80061DE0();
-    sub_80053DB0();
+    level_load_initial_compartments();
     if (r_u32(0x8009A608)) {
         active = r_u32(0x8009CC74);
         w_u32(0x8009CC70, 1);
         if (!active) {
             w_u32(0x8009CC74, 1);
-            /* sdk adapter TODO: bind the guest SPU IRQ callback */
-            draft_missing_call(0x8001C698, 0x8008A7B8);
+            sound_set_irq_callback(spu_level_irq_callback_native);
             music_start_current_path_native();
         } else draft_missing_call(0x80015B28, 0x8003C45C);
     }

@@ -29,7 +29,7 @@ APP_SOURCES := \
     $(PROJECT_ROOT)/src/batch_115.c \
     $(PROJECT_ROOT)/src/batch_116.c \
     $(PROJECT_ROOT)/src/batch_117.c \
-    $(PROJECT_ROOT)/src/batch_118.c \
+    $(PROJECT_ROOT)/src/audio_menu.c \
     $(PROJECT_ROOT)/src/batch_119.c \
     $(PROJECT_ROOT)/src/batch_12.c \
     $(PROJECT_ROOT)/src/batch_120.c \
@@ -39,17 +39,15 @@ APP_SOURCES := \
     $(PROJECT_ROOT)/src/batch_124.c \
     $(PROJECT_ROOT)/src/batch_125.c \
     $(PROJECT_ROOT)/src/batch_126.c \
-    $(PROJECT_ROOT)/src/batch_127.c \
+    $(PROJECT_ROOT)/src/controls_menu.c \
     $(PROJECT_ROOT)/src/batch_128.c \
-    $(PROJECT_ROOT)/src/batch_129.c \
+    $(PROJECT_ROOT)/src/enigma.c \
     $(PROJECT_ROOT)/src/batch_13.c \
-    $(PROJECT_ROOT)/src/batch_130.c \
-    $(PROJECT_ROOT)/src/batch_131.c \
-    $(PROJECT_ROOT)/src/batch_132.c \
     $(PROJECT_ROOT)/src/batch_133.c \
-    $(PROJECT_ROOT)/src/batch_134.c \
-    $(PROJECT_ROOT)/src/batch_135.c \
-    $(PROJECT_ROOT)/src/batch_136.c \
+    $(PROJECT_ROOT)/src/shell_animation.c \
+    $(PROJECT_ROOT)/src/shell_render.c \
+    $(PROJECT_ROOT)/src/shell_group_render.c \
+    $(PROJECT_ROOT)/src/shell_audio.c \
     $(PROJECT_ROOT)/src/batch_137.c \
     $(PROJECT_ROOT)/src/batch_138.c \
     $(PROJECT_ROOT)/src/batch_139.c \
@@ -67,9 +65,9 @@ APP_SOURCES := \
     $(PROJECT_ROOT)/src/batch_15.c \
     $(PROJECT_ROOT)/src/batch_150.c \
     $(PROJECT_ROOT)/src/batch_151.c \
-    $(PROJECT_ROOT)/src/batch_152.c \
-    $(PROJECT_ROOT)/src/batch_153.c \
-    $(PROJECT_ROOT)/src/batch_154.c \
+    $(PROJECT_ROOT)/src/shell_input.c \
+    $(PROJECT_ROOT)/src/campaign.c \
+    $(PROJECT_ROOT)/src/shell_vab.c \
     $(PROJECT_ROOT)/src/batch_155.c \
     $(PROJECT_ROOT)/src/batch_156.c \
     $(PROJECT_ROOT)/src/batch_157.c \
@@ -77,7 +75,7 @@ APP_SOURCES := \
     $(PROJECT_ROOT)/src/batch_159.c \
     $(PROJECT_ROOT)/src/batch_16.c \
     $(PROJECT_ROOT)/src/batch_160.c \
-    $(PROJECT_ROOT)/src/batch_161.c \
+    $(PROJECT_ROOT)/src/multiplayer_options.c \
     $(PROJECT_ROOT)/src/batch_162.c \
     $(PROJECT_ROOT)/src/batch_163.c \
     $(PROJECT_ROOT)/src/batch_164.c \
@@ -98,10 +96,10 @@ APP_SOURCES := \
     $(PROJECT_ROOT)/src/batch_178.c \
     $(PROJECT_ROOT)/src/batch_179.c \
     $(PROJECT_ROOT)/src/batch_18.c \
-    $(PROJECT_ROOT)/src/batch_180.c \
+    $(PROJECT_ROOT)/src/name_entry.c \
     $(PROJECT_ROOT)/src/batch_181.c \
     $(PROJECT_ROOT)/src/batch_182.c \
-    $(PROJECT_ROOT)/src/batch_183.c \
+    $(PROJECT_ROOT)/src/shell_session.c \
     $(PROJECT_ROOT)/src/batch_184.c \
     $(PROJECT_ROOT)/src/batch_185.c \
     $(PROJECT_ROOT)/src/batch_186.c \
@@ -185,7 +183,8 @@ APP_SOURCES := \
     $(PROJECT_ROOT)/src/batch_256.c \
     $(PROJECT_ROOT)/src/batch_257.c \
     $(PROJECT_ROOT)/src/batch_258.c \
-    $(PROJECT_ROOT)/src/batch_259.c \
+    $(PROJECT_ROOT)/src/pad_serial.c \
+    $(PROJECT_ROOT)/src/random.c \
     $(PROJECT_ROOT)/src/batch_26.c \
     $(PROJECT_ROOT)/src/batch_260.c \
     $(PROJECT_ROOT)/src/batch_261.c \
@@ -197,7 +196,7 @@ APP_SOURCES := \
     $(PROJECT_ROOT)/src/batch_267.c \
     $(PROJECT_ROOT)/src/batch_268.c \
     $(PROJECT_ROOT)/src/batch_269.c \
-    $(PROJECT_ROOT)/src/batch_27.c \
+    $(PROJECT_ROOT)/src/level_damage.c \
     $(PROJECT_ROOT)/src/batch_270.c \
     $(PROJECT_ROOT)/src/batch_271.c \
     $(PROJECT_ROOT)/src/batch_272.c \
@@ -275,7 +274,7 @@ APP_SOURCES := \
     $(PROJECT_ROOT)/src/batch_338.c \
     $(PROJECT_ROOT)/src/batch_339.c \
     $(PROJECT_ROOT)/src/batch_34.c \
-    $(PROJECT_ROOT)/src/batch_340.c \
+    $(PROJECT_ROOT)/src/multiplayer_maps.c \
     $(PROJECT_ROOT)/src/batch_341.c \
     $(PROJECT_ROOT)/src/batch_342.c \
     $(PROJECT_ROOT)/src/batch_343.c \
@@ -301,7 +300,6 @@ APP_SOURCES := \
     $(PROJECT_ROOT)/src/batch_361.c \
     $(PROJECT_ROOT)/src/batch_362.c \
     $(PROJECT_ROOT)/src/batch_363.c \
-    $(PROJECT_ROOT)/src/batch_364.c \
     $(PROJECT_ROOT)/src/batch_365.c \
     $(PROJECT_ROOT)/src/batch_366.c \
     $(PROJECT_ROOT)/src/batch_367.c \
@@ -314,7 +312,7 @@ APP_SOURCES := \
     $(PROJECT_ROOT)/src/batch_373.c \
     $(PROJECT_ROOT)/src/batch_374.c \
     $(PROJECT_ROOT)/src/batch_375.c \
-    $(PROJECT_ROOT)/src/batch_376.c \
+    $(PROJECT_ROOT)/src/screen_callbacks.c \
     $(PROJECT_ROOT)/src/batch_38.c \
     $(PROJECT_ROOT)/src/batch_39.c \
     $(PROJECT_ROOT)/src/batch_4.c \
@@ -369,7 +367,7 @@ APP_SOURCES := \
     $(PROJECT_ROOT)/src/batch_84.c \
     $(PROJECT_ROOT)/src/batch_85.c \
     $(PROJECT_ROOT)/src/batch_86.c \
-    $(PROJECT_ROOT)/src/batch_87.c \
+    $(PROJECT_ROOT)/src/level_exit.c \
     $(PROJECT_ROOT)/src/batch_88.c \
     $(PROJECT_ROOT)/src/batch_89.c \
     $(PROJECT_ROOT)/src/batch_9.c \

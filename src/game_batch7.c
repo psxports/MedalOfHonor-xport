@@ -13,54 +13,53 @@ static uint32 level2p_rotation_word(const PsxGteSnapshot *snapshot, uint32 index
     return (uint32)snapshot->translation[index - 5];
 }
 
-void level2p_sub_80041EE0(uint32 bank, uint32 choice, uint32 channel, uint32 left, uint32 right, uint32 parameter6, uint32 parameter7)
+void multiplayer_start_sample(uint32 bank, uint32 choice, uint32 channel, uint32 left, uint32 right, uint32 parameter6, uint32 parameter7)
 {
-    uint32 bank_index, sample_index, table, value, product, base_pitch, random;
-    uint32 cursor, index, offset = 0u, address, flags;
-    sint32 sample_number, variation;
+    uint32 bank_index, sample_index, value, product, base_pitch, random;
+    uint32 index, offset = 0u, address, flags;
+    sint32 variation;
     FUNCTION_MARKER(0x80041EE0u, "LEVEL2P.BIN");
+    if (channel >= 24) draft_fail_fast("Invalid sound voice", channel);
     bank_index = bank;
     sample_index = choice;
-    sample_number = (sint32)choice;
-    table = r_u32(0x8008D3CCu + (bank_index << 2) + 0x20u);
-    value = r_u16(table + (sample_index << 1) + 2u);
+    if (bank_index >= 8 || sample_index > 255 || (sample_index == 255 && bank_index == 7))
+        draft_fail_fast("Invalid sound bank or sample", sample_index);
+    const LEVEL_SAMPLE_BANK *source = &level_audio.banks[bank_index];
+    value = sample_index == 255 ? level_audio.banks[bank_index + 1].sample_units[0]
+                                : source->sample_units[sample_index + 1];
     if (value < 13u) return;
     SpuSetVoiceVolume((sint32)channel, (sint16)(left & 0x7FFFu), (sint16)(right & 0x7FFFu));
-    value = (uint32)(sint32)r_s16(0x8008D920u + (bank_index << 1) + (sample_index << 4));
+    value = (uint32)(sint32)source->pitch[sample_index];
     product = value * parameter6;
     base_pitch = (uint32)((sint32)product >> 16);
     product = base_pitch * parameter7;
     variation = (sint32)product >> 15;
     if (variation) {
-        random = sub_8001552C();
+        random = random_next();
         if (variation == -1 && random == 0x80000000u)
             draft_fail_fast("Original voice pitch division BREAK 0x1800", 0x80041FD4u);
         base_pitch += (uint32)((sint32)product >> 16) - (uint32)((sint32)random % variation);
     }
     SpuSetVoicePitch((sint32)channel, (uint16)base_pitch);
-    if (sample_number >= 0) {
-        cursor = r_u32(0x8008D3CCu + (bank_index << 2) + 0x20u);
-        index = 0u;
-        do {
-            value = r_u16(cursor);
-            ++index;
-            offset += value << 3;
-            cursor += 2u;
-        } while ((sint32)index <= sample_number);
+    for (index = 0; index <= sample_index; ++index) {
+        offset += (uint32)source->sample_units[index] << 3;
     }
-    address = r_u32(0x8008D3CCu + (bank_index << 2));
+    address = source->spu_address;
     draft_missing_call(0x80015D38u, channel, address + offset);
     draft_missing_call(0x8001559Cu, channel, 0u, 0u, 0u, 3u, 15u, 1u, 1u, 3u);
-    flags = r_u32(0x8008D2ACu);
-    w_u32(0x8008D2ACu, flags | (1u << (channel & 31u)));
-    w_u8(0x8008D3B4u + channel, 1u);
+    flags = level_audio.pending_keys;
+    level_audio.pending_keys = flags | (1u << (channel & 31u));
+    level_audio.key_status[channel] = 1u;
 }
 
-void sound_relative_position_peer_native(uint32 owner, uint32 position, XportMemoryRef output)
+
+
+void multiplayer_relative_sound_position(uint32 owner, const uint16 *position, sint16 *output)
 {
     uint32 state, handle, origin, first, second, third, x, y, z;
     uint16 input, dx, dy, dz;
     sint32 coordinate;
+    FUNCTION_MARKER(0x80042BEC, "LEVEL2P.BIN");
     state = r_u32(owner + 0x388);
     handle = r_u32(state + 12);
     origin = handle ? r_u32(0x80099460 + (handle & 0xFFFF) * 4) : 0;
@@ -68,9 +67,9 @@ void sound_relative_position_peer_native(uint32 owner, uint32 position, XportMem
         handle = r_u32(state + 12);
         origin = handle ? r_u32(0x80099460 + (handle & 0xFFFF) * 4) : 0;
     } else origin = owner;
-    coordinate = r_s16(origin + 0x20E); input = r_u16(position); dx = (uint16)(input - coordinate);
-    coordinate = r_s16(origin + 0x212); input = r_u16(position + 2); dy = (uint16)(input - coordinate);
-    coordinate = r_s16(origin + 0x216); input = r_u16(position + 4); dz = (uint16)(input - coordinate);
+    coordinate = r_s16(origin + 0x20E); input = position[0]; dx = (uint16)(input - coordinate);
+    coordinate = r_s16(origin + 0x212); input = position[1]; dy = (uint16)(input - coordinate);
+    coordinate = r_s16(origin + 0x216); input = position[2]; dz = (uint16)(input - coordinate);
     first = r_u32(state + 0x100); second = r_u32(state + 0x104);
     xport_gte_write_control(0, first); xport_gte_write_control(1, second);
     first = r_u32(state + 0x108); second = r_u32(state + 0x10C); third = r_u32(state + 0x110);
@@ -81,18 +80,9 @@ void sound_relative_position_peer_native(uint32 owner, uint32 position, XportMem
     xport_gte_write_data(1, dz);
     xport_gte_execute(0x486012);
     x = xport_gte_read_data(9); y = xport_gte_read_data(10); z = xport_gte_read_data(11);
-    if (output.kind == XPORT_MEMORY_REF_GUEST) {
-        w_u16(output.guest_address, x); w_u16(output.guest_address + 2, y); w_u16(output.guest_address + 4, z);
-    } else {
-        uint16 values[3] = { (uint16)x, (uint16)y, (uint16)z };
-        memcpy(output.host_pointer, values, sizeof(values));
-    }
-}
-
-void level2p_sub_80042BEC(uint32 owner, uint32 position, uint32 output)
-{
-    FUNCTION_MARKER(0x80042BEC, "LEVEL2P.BIN");
-    sound_relative_position_peer_native(owner, position, xport_guest_ref(output));
+    output[0] = (sint16)x;
+    output[1] = (sint16)y;
+    output[2] = (sint16)z;
 }
 
 sint32 level2p_sub_80042D90(sint32 distance, sint32 mode)
@@ -118,36 +108,36 @@ sint32 level2p_sub_80042D90(sint32 distance, sint32 mode)
     return (sint32)((uint32)amount * master) >> 7;
 }
 
-void sound_pan_peer_refs_native(uint32 channel, XportMemoryRef left_out, XportMemoryRef right_out, sint32 mode)
+
+
+void multiplayer_pan_voice(uint32 channel, sint16 *left_out, sint16 *right_out, sint32 mode)
 {
+    uint32 saved_transform[8];
     sint16 first[3], second[3];
-    uint32 depth, base, camera, record, first_word, second_word, stream;
+    uint32 camera, first_word, second_word, stream;
     uint16 output;
     sint32 x, y, z, temporary, distance[2], first_volume, second_volume, scale;
-    depth = r_u32(0x80099100); base = 0x80099104 + depth;
+    FUNCTION_MARKER(0x80042E9C, "LEVEL2P.BIN");
     first_word = xport_gte_read_control(0); second_word = xport_gte_read_control(1);
-    w_u32(base, first_word); w_u32(base + 4, second_word);
+    saved_transform[0] = first_word; saved_transform[1] = second_word;
     first_word = xport_gte_read_control(2); second_word = xport_gte_read_control(3);
-    w_u32(base + 8, first_word); w_u32(base + 12, second_word);
+    saved_transform[2] = first_word; saved_transform[3] = second_word;
     first_word = xport_gte_read_control(4); second_word = xport_gte_read_control(5);
-    w_u32(base + 16, first_word); w_u32(base + 20, second_word);
+    saved_transform[4] = first_word; saved_transform[5] = second_word;
     first_word = xport_gte_read_control(6); second_word = xport_gte_read_control(7);
     camera = r_u32(0x80099418);
-    w_u32(base + 24, first_word); w_u32(base + 28, second_word);
-    w_u32(0x80099100, depth + 32);
-    record = 0x8008D46C + channel * 52;
-    sound_relative_position_peer_native(camera, record, xport_host_ref(first));
+    saved_transform[6] = first_word; saved_transform[7] = second_word;
+    multiplayer_relative_sound_position(camera, level_audio.voices[channel].position, first);
     camera = r_u32(0x8009941C);
-    sound_relative_position_peer_native(camera, record, xport_host_ref(second));
-    depth = r_u32(0x80099100) - 32; base = 0x80099104 + depth;
-    second_word = r_u32(base + 4); w_u32(0x80099100, depth);
-    first_word = r_u32(base);
+    multiplayer_relative_sound_position(camera, level_audio.voices[channel].position, second);
+    second_word = saved_transform[1];
+    first_word = saved_transform[0];
     xport_gte_write_control(0, first_word); xport_gte_write_control(1, second_word);
-    second_word = r_u32(base + 12); first_word = r_u32(base + 8);
+    second_word = saved_transform[3]; first_word = saved_transform[2];
     xport_gte_write_control(2, first_word); xport_gte_write_control(3, second_word);
-    second_word = r_u32(base + 20); first_word = r_u32(base + 16);
+    second_word = saved_transform[5]; first_word = saved_transform[4];
     xport_gte_write_control(4, first_word); xport_gte_write_control(5, second_word);
-    second_word = r_u32(base + 28); first_word = r_u32(base + 24);
+    second_word = saved_transform[7]; first_word = saved_transform[6];
     xport_gte_write_control(6, first_word); xport_gte_write_control(7, second_word);
     for (stream = 0; stream < 2; ++stream) {
         x = stream ? second[0] : first[0]; y = stream ? second[1] : first[1]; z = stream ? second[2] : first[2];
@@ -164,33 +154,25 @@ void sound_pan_peer_refs_native(uint32 channel, XportMemoryRef left_out, XportMe
         if (second_volume < first_volume) second_volume = first_volume;
         else first_volume = second_volume;
     }
-    scale = r_s16(0x8008D456 + channel * 52);
+    scale = (sint16)(level_audio.voices[channel].scaled_volume >> 16);
     second_volume = second_volume * scale / 4096;
     first_volume = first_volume * scale / 4096;
     output = (uint16)((uint32)first_volume << 6);
-    if (left_out.kind == XPORT_MEMORY_REF_GUEST) w_u16(left_out.guest_address, output);
-    else memcpy(left_out.host_pointer, &output, sizeof(output));
+    *left_out = (sint16)output;
     output = (uint16)((uint32)second_volume << 6);
-    if (right_out.kind == XPORT_MEMORY_REF_GUEST) w_u16(right_out.guest_address, output);
-    else memcpy(right_out.host_pointer, &output, sizeof(output));
+    *right_out = (sint16)output;
 }
 
-void level2p_sub_80042E9C(uint32 channel, uint32 left, uint32 right, sint32 mode)
+void multiplayer_apply_face_frame(const TSP_ANIMATION *entry, uint32 group)
 {
-    FUNCTION_MARKER(0x80042E9C, "LEVEL2P.BIN");
-    sound_pan_peer_refs_native(channel, xport_guest_ref(left), xport_guest_ref(right), mode);
-}
-
-void sub_80053EF0(uint32 entry, uint32 group)
-{
-    uint32 descriptor, frame, offset, index = 0, source, indices, bank, destination, value;
+    uint32 offset, index = 0, source, indices, bank, destination, value;
     FUNCTION_MARKER(0x80053EF0, "LEVEL2P.BIN");
-    descriptor = r_u32(entry); frame = r_u32(entry + 0xC);
-    offset = frame * r_u16(descriptor + 0x12) * 10;
-    while (index < r_u16(descriptor + 0x12))
+    offset = entry->frame * entry->face_count * 10u;
+    while (index < entry->face_count)
     {
-        indices = r_u32(entry + 4); source = r_u32(entry + 8) + offset;
         bank = r_u32(0x80094C7C + (group << 8));
+        indices = bank + entry->indices_offset;
+        source = bank + entry->frames_offset + offset;
         value = r_u16(indices + (index << 1));
         destination = bank + r_u32(bank + 0x10) + (value << 4);
         w_u16(destination + 6, r_u16(source));
@@ -1041,7 +1023,7 @@ void level2p_sub_8003FC00(uint32 owner)
                 w_u16(current_model + 0x5E, 0);
                 if (stream) break;
                 selected = 0;
-                random = sub_8001552C();
+                random = random_next();
                 product = random * 100;
                 wide = (sint64)(sint32)product * -2147418109;
                 asset = r_u32(model + 8);

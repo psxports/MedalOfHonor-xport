@@ -7,7 +7,7 @@ uint32 level_object_contact_native(uint32 callback, uint32 owner, uint32 shape, 
     case 0x80044014: return sub_80044014(owner, shape, other, other_shape);
     case 0x8004C1B4: return sub_8004C1B4(owner, (sint32)shape, other, (sint32)other_shape);
     case 0x80054C24: return sub_80054C24(owner, shape, other, other_shape);
-    case 0x80055864: return sub_80055864(owner, shape, other, other_shape);
+    case 0x80055864: return level_handle_part_hit(owner, shape, other, other_shape);
     case 0x8007C1D0: return level_sub_8007C1D0(owner, shape, other, other_shape);
     default:
         draft_fail_fast("Unbound LEVEL object callback", callback);

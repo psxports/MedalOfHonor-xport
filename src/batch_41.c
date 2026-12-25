@@ -19,7 +19,7 @@ void sub_80052F14(uint32 owner, uint32 instance, uint32 command)
     case 0:
     case 5:
         sub_800719C0(owner, 4, 4, 60, 0x10000, 0x1000, 0x40000, 7, r_u32(instance + 4));
-        random = sub_8001552C();
+        random = random_next();
         count = (random * 5 >> 15) + 15;
         level_sub_80073BA8(position, 5, count, 40, 25, 80, 30, 0x3FF, 0x3F,
             0x3E0, 255, 1, 0x17FFF, 0, 0);
@@ -27,20 +27,20 @@ void sub_80052F14(uint32 owner, uint32 instance, uint32 command)
         break;
     case 1:
     case 6:
-        random = sub_8001552C();
+        random = random_next();
         count = (random * 3 >> 15) + 2;
-        random = sub_8001552C();
+        random = random_next();
         variation = (random * 4 >> 15) + 6;
         level_sub_80073BA8(position, 1, count, 30, 25, 15, 100, 0x3F4, 0xE0,
             0x3E0, 254, 15, 0x10000, 1, variation);
         if (command == 1)
         {
-            random = sub_8001552C();
+            random = random_next();
             if ((random * 100 >> 15) < 50)
             {
-                random = sub_8001552C();
+                random = random_next();
                 variation = random % 4;
-                level_sub_80041CE8(0, variation, owner, 0xCCCC, 0, 0x8000, 0x2000, 0, 0, 0, 0);
+                level_play_voice(0, variation, owner, 0xCCCC, 0, 0x8000, 0x2000, 0, 0, 0, 0);
             }
         }
         break;
@@ -55,7 +55,7 @@ void sub_80052F14(uint32 owner, uint32 instance, uint32 command)
         level_sub_8006B834(result);
         break;
     case 3:
-        random = sub_8001552C();
+        random = random_next();
         count = (random * 5 >> 15) + 15;
         level_sub_80073BA8(position, 5, count, 40, 25, 15, 100, 0x3F4, 0xE0,
             0x3E0, 254, 15, 0x17FFF, 0, 0);
@@ -69,9 +69,9 @@ void sub_80052F14(uint32 owner, uint32 instance, uint32 command)
     case 7:
     case 8:
         sub_800719C0(owner, 6, 10, 15, 0x3000, 0x200, 0x20000, 5, r_u32(instance + 4));
-        random = sub_8001552C();
+        random = random_next();
         count = (random * 3 >> 15) + 2;
-        random = sub_8001552C();
+        random = random_next();
         variation = (random * 4 >> 15) + 6;
         level_sub_80073BA8(position, 1, count, 30, 25, 15, 100, 0x3F4, 0xE0,
             0x3E0, 254, 15, 0x10000, 1, variation);
@@ -86,6 +86,6 @@ uint32 sub_800533D4(uint32 owner, uint32 unused, uint32 command, uint32 bank, ui
     FUNCTION_MARKER(0x800533D4, "LEVEL.BIN");
 
     if (bank) --bank;
-    return level_sub_80041CE8((sint16)bank, sample, owner, volume, volume_random,
+    return level_play_voice((sint16)bank, sample, owner, volume, volume_random,
         pitch, pitch_random, 0, command == 3, 0, 0);
 }

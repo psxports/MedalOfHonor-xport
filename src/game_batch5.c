@@ -1,311 +1,227 @@
 #include "game_shell_signatures.h"
 #include "batch.h"
 #include <string.h>
+#include <stdlib.h>
 #include "game_level2p_signatures.h"
 #include "xport_trace.h"
 
-uint32 shell_sub_8003D078(uint32 name, uint32 unused, uint32 size_out, uint32 reuse_buffer)
+const SHELL_DIRECTORY *shell_load_archive_file(const char *name, uint8 reuse_buffer)
 {
-    uint32 buffer = 0;
     FUNCTION_MARKER(0x8003D078, "SHELL.BIN");
-    if ((uint8)reuse_buffer) buffer = r_u32(0x8007A228);
-    return shell_sub_8003D0B4(name, size_out, buffer);
+    return shell_read_archive_file(name, reuse_buffer ? &shell_resources.work : &shell_resources.shared);
 }
 
-uint32 shell_sub_8003D0B4(uint32 name, uint32 size_out, uint32 buffer)
+const SHELL_DIRECTORY *shell_read_archive_file(const char *name, SHELL_DIRECTORY *directory)
 {
-    uint32 result;
     FUNCTION_MARKER(0x8003D0B4, "SHELL.BIN");
-    result = native_load_shell_resource(name, buffer);
-    if (!result) shell_sub_80045328(0);
-    if (size_out) w_u32(size_out, 0);
+    const SHELL_DIRECTORY *result = native_load_shell_resource(name, directory);
+    if (!result) shell_resources.allocation_error = -2;
     return result;
 }
 
-uint32 shell_sub_8003D2CC(uint32 output, uint32 name, uint32 device_prefix)
+char *shell_format_disc_path(char *output, uint32 capacity, const char *name, uint32 device_prefix)
 {
-    uint32 cursor, character;
+    uint32 prefix = device_prefix ? 6u : 0u;
+    char *cursor = output;
     FUNCTION_MARKER(0x8003D2CC, "SHELL.BIN");
-    draft_missing_call(0x8001AD48, output, 0x80039E00u);
-    if (device_prefix) draft_missing_call(0x8001ABC8, output, 0x80039E04u);
-    if (r_u8(name) != 0x5C) draft_missing_call(0x8001ABC8, output, 0x80039E0Cu);
-    cursor = output + sub_8001AC88(output);
-    character = r_u8(name);
-    while (character)
+    if (*name != '\\') ++prefix;
+    if (capacity < prefix + 3u || strlen(name) > capacity - prefix - 3u)
+        abort();
+    if (device_prefix)
     {
-        w_u8(cursor, (uint8)(character >= 0x61 ? character - 0x20 : character));
-        ++name;
-        character = r_u8(name);
-        ++cursor;
+        memcpy(cursor, "cdrom:", 6);
+        cursor += 6;
     }
-    w_u8(cursor, 0);
-    draft_missing_call(0x8001ABC8, output, 0x80039E10u);
+    if (*name != '\\') *cursor++ = '\\';
+    while (*name)
+    {
+        uint8 character = (uint8)*name++;
+        *cursor++ = (char)(character >= 0x61 ? character - 0x20 : character);
+    }
+    memcpy(cursor, ";1", 3);
     return output;
 }
 
-void shell_sub_8003DF34(uint32 screen)
+void audio_menu_enter(SCREEN_STATE *screen)
 {
-    uint32 data;
     FUNCTION_MARKER(0x8003DF34, "SHELL.BIN");
-    data = r_u32(screen + 0x50);
-    shell_sub_8004E0BC(data, 0x80039E3C);
-    w_u8(data + 0x14, 0);
+    shell_load_screen_resource(screen, "data\\scr2\\maudio.rsc", 0);
+    screen->back_requested = 0;
 }
 
-void shell_sub_8003DF68(uint32 screen)
+void audio_menu_leave(SCREEN_STATE *screen)
 {
     FUNCTION_MARKER(0x8003DF68, "SHELL.BIN");
-    shell_sub_8004E16C(r_u32(screen + 0x50));
+    shell_release_screen_resources(screen);
 }
 
-void shell_sub_8003DF8C(uint32 screen)
+void audio_menu_release(SCREEN_STATE *screen)
 {
     FUNCTION_MARKER(0x8003DF8C, "SHELL.BIN");
-    shell_sub_8003DF68(screen);
-    shell_sub_80045328(r_u32(screen + 0x50));
+    audio_menu_leave(screen);
 }
 
-void shell_sub_8003E994(uint32 screen)
+void audio_menu_draw(SCREEN_STATE *screen)
 {
     FUNCTION_MARKER(0x8003E994, "SHELL.BIN");
-    shell_sub_8004E1B8(r_u32(screen + 0x50), 0);
+    shell_draw_screen(screen, 0);
 }
 
-void shell_sub_800400AC(uint32 screen)
+void calibration_leave(SCREEN_STATE *screen)
 {
     FUNCTION_MARKER(0x800400AC, "SHELL.BIN");
-    shell_sub_8004E16C(r_u32(screen + 0x50));
+    shell_release_screen_resources(screen);
 }
 
-void shell_sub_800400D0(uint32 screen)
+void calibration_release(SCREEN_STATE *screen)
 {
     FUNCTION_MARKER(0x800400D0, "SHELL.BIN");
-    shell_sub_800400AC(screen);
-    shell_sub_80045328(r_u32(screen + 0x50));
+    calibration_leave(screen);
 }
 
-void shell_sub_80040E64(uint32 screen, uint32 enabled)
+void calibration_show_group_images(SCREEN_STATE *screen, uint32 enabled)
 {
-    uint32 element, data;
+    SHELL_GROUP *element;
+    SHELL_IMAGE *data;
     FUNCTION_MARKER(0x80040E64, "SHELL.BIN");
-    element = r_u32(screen + 0x20);
+    element = screen->first_group;
     while (element)
     {
-        data = r_u32(element + 0x70);
-        if (r_s16(data + 0x32) == 0x309)
-            w_u8(data + 0x39, (uint8)enabled == 0);
-        element = r_u32(element + 0xB4);
+        data = element->single_image;
+        if ((sint16)data->width == 0x309)
+            data->hidden = (uint8)enabled == 0;
+        element = element->next;
     }
 }
 
-void shell_sub_80041DF0(uint32 screen)
+void movie_screen_leave(SCREEN_STATE *screen)
 {
     FUNCTION_MARKER(0x80041DF0, "SHELL.BIN");
-    shell_sub_8005F89C(2, 1, 0, 0, 0);
-    w_u8(screen + 0x74, 1);
-    w_u8(screen + 0x75, 0);
-    shell_sub_80045328(r_u32(0x8007BFC0));
+    shell_set_display_mode(2, 1, 0, 0, 0);
+    SCREEN_STATE *phases = screen;
+    phases->enter = 1;
+    phases->leave = 0;
+    shell_resources.allocation_error = -2;
 }
 
-void shell_sub_80041E44(uint32 screen)
+void movie_screen_release(SCREEN_STATE *screen)
 {
     FUNCTION_MARKER(0x80041E44, "SHELL.BIN");
-    shell_sub_80045328(r_u32(screen + 0x50));
+    (void)screen;
 }
 
-void shell_sub_80042ED4(uint32 screen)
+void layout_menu_enter(SCREEN_STATE *screen)
 {
-    uint32 data, selection;
     FUNCTION_MARKER(0x80042ED4, "SHELL.BIN");
-    selection = r_u32(0x800386D0);
-    data = r_u32(screen + 0x50);
-    selection = selection ? 0x800386D8 : 0x800386D4;
-    w_u32(screen + 0x2C, selection);
-    w_u32(data + 0x18, selection);
-    w_u32(data + 0x14, r_u32(selection));
-    shell_sub_8004E0BC(data, 0x8003A1B0);
+    SCREEN_STATE *state = screen;
+    state->selection = &game_settings.controls[game_settings.current_player != 0].layout;
+    state->saved_layout = *state->selection;
+    shell_load_screen_resource(screen, "data\\scr1\\mconfig.rsc", 0);
 }
 
-void shell_sub_80042F40(uint32 screen)
+void layout_menu_leave(SCREEN_STATE *screen)
 {
     FUNCTION_MARKER(0x80042F40, "SHELL.BIN");
-    shell_sub_8004E16C(r_u32(screen + 0x50));
+    shell_release_screen_resources(screen);
 }
 
-void shell_sub_80042F64(uint32 screen)
+void layout_menu_release(SCREEN_STATE *screen)
 {
     FUNCTION_MARKER(0x80042F64, "SHELL.BIN");
-    shell_sub_80042F40(screen);
-    shell_sub_80045328(r_u32(screen + 0x50));
+    layout_menu_leave(screen);
 }
 
-void shell_sub_80043138(uint32 screen)
+void layout_menu_draw(SCREEN_STATE *screen)
 {
     FUNCTION_MARKER(0x80043138, "SHELL.BIN");
-    shell_sub_8004E1B8(r_u32(screen + 0x50), 0);
+    shell_draw_screen(screen, 0);
 }
 
-void shell_sub_80043850(uint32 screen)
+void controls_menu_leave(SCREEN_STATE *screen)
 {
     FUNCTION_MARKER(0x80043850, "SHELL.BIN");
-    shell_sub_8004E16C(r_u32(screen + 0x50));
+    shell_release_screen_resources(screen);
 }
 
-void shell_sub_80043874(uint32 screen)
+void controls_menu_release(SCREEN_STATE *screen)
 {
     FUNCTION_MARKER(0x80043874, "SHELL.BIN");
-    shell_sub_80043850(screen);
-    shell_sub_80045328(r_u32(screen + 0x50));
+    controls_menu_leave(screen);
 }
 
-void shell_sub_800448BC(uint32 screen)
+void controls_menu_draw(SCREEN_STATE *screen)
 {
     FUNCTION_MARKER(0x800448BC, "SHELL.BIN");
-    shell_sub_8004E1B8(r_u32(screen + 0x50), 0);
+    shell_draw_screen(screen, 0);
 }
 
-
-
-
-
-void shell_sub_80040DB0(uint32 screen, sint32 selection)
+void calibration_select_feedback(SCREEN_STATE *screen, sint32 selection)
 {
-    uint32 list, element = 0;
+    SHELL_GROUP *list;
+    SHELL_IMAGE *element = 0;
     FUNCTION_MARKER(0x80040DB0, "SHELL.BIN");
-    list = r_u32(screen + 0x40);
+    list = screen->layers[0];
     if (selection == 3)
     {
-        for (element = r_u32(list + 0x78); element; element = r_u32(element + 0xD0))
-            if (r_s16(element + 0x32) == 0x309) w_u8(element + 0x39, 1);
+        for (element = list->first_image; element; element = element->next) {
+            if ((sint16)element->width == 0x309) element->hidden = 1;
+        }
         return;
     }
-    if (list && selection >= 0 && selection <= (sint32)(r_u32(list + 0x80) - 1u))
-        for (element = r_u32(list + 0x78); element; element = r_u32(element + 0xD0))
-            if (r_s32(element + 0xD8) == selection) break;
-    w_u8(element + 0x39, 0);
+    if (list && selection >= 0 && selection <= (sint32)(list->image_count - 1u))
+        for (element = list->first_image; element; element = element->next) {
+            if ((sint32)element->index == selection) break;
+        }
+    element->hidden = 0;
 }
 
-uint32 shell_sub_80042BAC(void)
+uint32 movie_poll_skip(void)
 {
     FUNCTION_MARKER(0x80042BAC, "SHELL.BIN");
-    shell_sub_8005D590();
-    if ((uint8)shell_sub_8005F258(12))
+    shell_poll_input();
+    if ((uint8)shell_consume_button(12))
     {
-        w_u8(0x8007A274, 1);
+        movie_route.skip_intro = 1;
         return 2;
     }
-    if ((uint8)shell_sub_8005F258(6) || (uint8)shell_sub_8005F258(7) ||
-        (uint8)shell_sub_8005F258(8) || (uint8)shell_sub_8005F258(9)) return 2;
+    if ((uint8)shell_consume_button(6) || (uint8)shell_consume_button(7) ||
+        (uint8)shell_consume_button(8) || (uint8)shell_consume_button(9)) return 2;
     return 1;
 }
 
-void shell_sub_800437A4(uint32 screen)
+void controls_menu_enter(SCREEN_STATE *screen)
 {
-    uint32 element = 0;
+    SHELL_GROUP *element = 0;
     FUNCTION_MARKER(0x800437A4, "SHELL.BIN");
-    shell_sub_80043DF0(screen);
-    shell_sub_8004E0BC(r_u32(screen + 0x50), 0x8003A1E8);
-    if (screen && (sint32)(r_u32(screen + 0x28) - 1u) >= 0)
-        for (element = r_u32(screen + 0x20); element && r_u32(element + 0x38);
-            element = r_u32(element + 0xB4)) { }
-    w_u32(0x8007A258, r_u32(r_u32(element + 0x74) + 0xD8) != 0);
+    controls_bind_player(screen);
+    shell_load_screen_resource(screen, "data\\scr1\\mctrl.rsc", 0);
+    if (screen && (sint32)(screen->group_count - 1u) >= 0)
+        for (element = screen->first_group; element && element->index;
+            element = element->next) { }
+    shell_calibration.player = element->image->index != 0;
 }
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-void shell_sub_80048830(uint32 unused, uint32 bit)
-{
-    uint32 flags;
-    FUNCTION_MARKER(0x80048830, "SHELL.BIN");
-    flags = r_u32(0x800386A0);
-    w_u32(0x800386A0, flags | (1u << (bit & 31)));
-}
-
-void shell_sub_80048A10(uint32 screen)
+void enigma_menu_draw(SCREEN_STATE *screen)
 {
     FUNCTION_MARKER(0x80048A10, "SHELL.BIN");
-    shell_sub_8004E1B8(r_u32(screen + 0x50), 0);
+    shell_draw_screen(screen, 0);
 }
 
-uint32 shell_sub_8004BEEC(uint32 screen)
+uint32 shell_draw_foreground(SCREEN_STATE *screen)
 {
-    uint32 data, element;
+    SHELL_GROUP *data;
+    SHELL_IMAGE *element;
     FUNCTION_MARKER(0x8004BEEC, "SHELL.BIN");
-    data = r_u32(screen + 0x44);
     if (!screen) return (uint32)-2;
+    data = screen->layers[1];
     if (!data) return 1;
-    for (element = r_u32(data + 0x78); element; element = r_u32(element + 0xD0))
-        shell_sub_8004CFB4(element, 1);
-    for (element = r_u32(data + 0x90); element; element = r_u32(element + 0x138))
-        shell_sub_8004D508(element);
+    for (element = data->first_image; element; element = element->next) {
+        shell_draw_image(element, 1);
+    }
+    for (SHELL_WIDGET *widget = data->first_widget; widget; widget = widget->next) {
+        shell_draw_widget(widget);
+    }
     return 0;
-}
-
-void shell_sub_8004C7A0(uint32 element, uint32 mode)
-{
-    uint32 current, primary;
-    FUNCTION_MARKER(0x8004C7A0, "SHELL.BIN");
-    if (!element) return;
-    primary = r_u32(r_u32(element + 0xB8) + 0x1C) == element;
-    current = r_u32(element + 0x70);
-    if (current) shell_sub_8004CFB4(current, mode);
-    if (primary)
-    {
-        current = r_u32(element + 0x74);
-        if (current) shell_sub_8004CFB4(current, mode);
-    }
-    current = r_u32(element + 0x88);
-    if (current) shell_sub_8004D508(current);
-    if (primary)
-    {
-        current = r_u32(element + 0x8C);
-        if (current) shell_sub_8004D508(current);
-    }
-}
-
-void shell_sub_8004CA40(uint32 element)
-{
-    uint32 current, owner, mode;
-    FUNCTION_MARKER(0x8004CA40, "SHELL.BIN");
-    if (!element) return;
-    current = r_u32(element + 0x78);
-    owner = r_u32(element + 0xB8);
-    while (current)
-    {
-        mode = 0;
-        if (current == r_u32(element + 0x74)) mode = r_u32(owner + 0x1C) == element;
-        shell_sub_8004CFB4(current, mode);
-        current = r_u32(current + 0xD0);
-    }
-    for (current = r_u32(element + 0x90); current; current = r_u32(current + 0x138))
-        shell_sub_8004D508(current);
-}
-
-void shell_sub_8004CCAC(uint32 element)
-{
-    uint32 current;
-    FUNCTION_MARKER(0x8004CCAC, "SHELL.BIN");
-    if (!element) return;
-    current = r_u32(element + 0x70);
-    if (current) shell_sub_8004CFB4(current, 1);
-    current = r_u32(element + 0x88);
-    if (current) shell_sub_8004D508(current);
-    for (current = r_u32(element + 0x78); current; current = r_u32(current + 0xD0))
-        shell_sub_8004CFB4(current, 1);
-    for (current = r_u32(element + 0x90); current; current = r_u32(current + 0x138))
-        shell_sub_8004D508(current);
 }
 
 void level2p_sub_80049D88(void)
@@ -1313,18 +1229,9 @@ uint32 level2p_sub_80068A04(uint32 destination, uint32 source)
 
 uint32 sub_80068A64(uint32 handle)
 {
-    uint32 index, generation, current_generation, object;
     FUNCTION_MARKER(0x80068A64, "LEVEL2P.BIN");
-    if (!r_u32(handle)) return 1;
-    index = sub_80068A50(handle) << 2;
-    generation = r_u16(handle + 2);
-    current_generation = r_u32(0x80099860 + index);
-    if (current_generation != generation) return 1;
-    object = r_u32(0x80099460 + index);
-    return r_u32(object) == 0xDEDEDEDE;
+    return actor_handle_expired(r_u32(handle), 1);
 }
-
-
 
 uint32 sub_800645E0(uint32 offset, uint32 alignment)
 {
@@ -1333,8 +1240,6 @@ uint32 sub_800645E0(uint32 offset, uint32 alignment)
     remainder = (sint32)alignment < 2 ? 0 : offset & (alignment - 1);
     return remainder ? offset + alignment - remainder : offset;
 }
-
-
 
 uint32 sub_8001D590(uint32 value)
 {
@@ -1447,20 +1352,6 @@ uint32 sub_8001D660(uint32 first, uint32 second)
     }
     return sign ? 0xFFFFFFFF : 0;
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 void sub_80062424(uint32 message)
 {

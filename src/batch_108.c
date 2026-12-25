@@ -23,13 +23,13 @@ void sub_80044120(uint32 owner)
         w_u32(owner + 0x21C, 0xFFDF0000);
         w_u32(owner + 0x284, 0);
         w_u32(owner + 0xC, value | 0x40000A0);
-        random = sub_8001552C();
+        random = random_next();
         w_u32(data + 0x68, (uint32)((sint32)(random << 12) >> 15) << 16);
         w_u32(data + 0x6C, 0);
         w_u32(data + 0x70, 0);
-        random = sub_8001552C();
+        random = random_next();
         w_u32(data + 0x74, ((uint32)((sint32)(random * 650) >> 15) + 200) << 16);
-        random = sub_8001552C();
+        random = random_next();
         value = ((uint32)((sint32)(random * 30) >> 15) + 10) << 16;
         w_u16(data + 0x38, 0x348);
         timer = r_u16(data + 0x3A);
@@ -99,9 +99,9 @@ void sub_80044120(uint32 owner)
     w_u32(owner + 0x200, (uint32)speed << 16);
     w_u32(owner + 0x284, 0);
     w_u32(owner + 0xC, value | 0x40000A0);
-    random = sub_8001552C();
+    random = random_next();
     w_u32(data + 0x74, ((uint32)((sint32)(random * 650) >> 15) + 200) << 16);
-    random = sub_8001552C();
+    random = random_next();
     value = ((uint32)((sint32)(random * 30) >> 15) + 10) << 16;
     w_u16(data + 0x3A, 120);
     w_u8(data + 0x41, 90);

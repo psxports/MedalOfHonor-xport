@@ -20,7 +20,7 @@ void spread_particle_position_refs_native(uint32 pool, XportMemoryRef position, 
             continue;
         w_u32(slot, flags | 0x31 | extra_flags);
         w_u32(slot + 4, lifetime);
-        random = sub_8001552C();
+        random = random_next();
         w_u32(slot + 8, (uint32)((sint32)(random << 12) >> 15));
         if (position.kind == XPORT_MEMORY_REF_GUEST) {
             first = r_u32(position.guest_address);
@@ -57,21 +57,21 @@ void spread_particle_position_refs_native(uint32 pool, XportMemoryRef position, 
         value = horizontal_base;
         if (horizontal_width)
         {
-            random = sub_8001552C();
+            random = random_next();
             value += (uint32)((sint32)(random * horizontal_width) >> 15);
         }
         w_u32(slot + 0x1C, value << 16);
         value = vertical_base;
         if (vertical_width)
         {
-            random = sub_8001552C();
+            random = random_next();
             value += (uint32)((sint32)(random * vertical_width) >> 15);
         }
         w_u32(slot + 0x20, value << 16);
         value = horizontal_base;
         if (horizontal_width)
         {
-            random = sub_8001552C();
+            random = random_next();
             value += (uint32)((sint32)(random * horizontal_width) >> 15);
         }
         w_u32(slot + 0x24, value << 16);

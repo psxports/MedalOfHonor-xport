@@ -380,38 +380,33 @@ static void camera_load_matrix(uint32 address)
     xport_gte_write_control(6, second); xport_gte_write_control(7, third);
 }
 
-static void camera_push_matrix(const uint32 *matrix)
+static void camera_push_matrix(const uint32 *matrix, uint32 saved_transform[8])
 {
-    uint32 stack, save, index, first, second;
-    stack = r_u32(0x80099100);
-    save = 0x80099104 + stack;
+    uint32 index, first, second;
     for (index = 0; index < 8; index += 2)
     {
         first = xport_gte_read_control(index); second = xport_gte_read_control(index + 1);
-        w_u32(save + index * 4, first); w_u32(save + (index + 1) * 4, second);
+        saved_transform[index] = first; saved_transform[index + 1] = second;
     }
-    w_u32(0x80099100, stack + 32);
     for (index = 0; index < 8; ++index) xport_gte_write_control(index, matrix[index]);
 }
 
-static void camera_pop_matrix(void)
+static void camera_pop_matrix(const uint32 saved_transform[8])
 {
-    uint32 stack, save, index, first, second;
-    stack = r_u32(0x80099100) - 32;
-    save = 0x80099104 + stack;
-    second = r_u32(save + 4);
-    w_u32(0x80099100, stack);
-    first = r_u32(save);
+    uint32 index, first, second;
+    second = saved_transform[1];
+    first = saved_transform[0];
     xport_gte_write_control(0, first); xport_gte_write_control(1, second);
     for (index = 2; index < 8; index += 2)
     {
-        second = r_u32(save + (index + 1) * 4); first = r_u32(save + index * 4);
+        second = saved_transform[index + 1]; first = saved_transform[index];
         xport_gte_write_control(index, first); xport_gte_write_control(index + 1, second);
     }
 }
 
 void level2p_sub_8004819C(uint32 owner, uint32 target)
 {
+    uint32 saved_transform[8];
     uint32 data, flags, matrix_address, first, second, third, x, y, z, next_x;
     uint32 shift, current, offset, destination, delta, cached_x, cached_y, cached_z;
     uint32 direction, angle, matrix_words[8];
@@ -464,10 +459,10 @@ void level2p_sub_8004819C(uint32 owner, uint32 target)
         RotMatrixY((sint32)angle, &rotation);
         TransMatrix(&rotation, &translation);
         memcpy(matrix_words, &rotation, sizeof(matrix_words));
-        camera_push_matrix(matrix_words);
+        camera_push_matrix(matrix_words, saved_transform);
         RotTransSV(&vector, &vector, &sdk_flags);
         RotTransSV(&second_vector, &second_vector, &sdk_flags);
-        camera_pop_matrix();
+        camera_pop_matrix(saved_transform);
         first = r_u32(target + 0x20C);
         w_u32(data, first + ((uint32)(uint16)vector.vx << 16));
         first = r_u32(target + 0x214);
@@ -566,9 +561,9 @@ void level2p_sub_8004819C(uint32 owner, uint32 target)
     TransMatrix(&rotation, &translation);
     ScaleMatrix(&rotation, &scale);
     memcpy(matrix_words, &rotation, sizeof(matrix_words));
-    camera_push_matrix(matrix_words);
+    camera_push_matrix(matrix_words, saved_transform);
     RotTrans(&second_vector, &result, &sdk_flags);
-    camera_pop_matrix();
+    camera_pop_matrix(saved_transform);
     first = (uint32)result.vx << 16; second = r_u32(target + 0x20C);
     current = r_u32(data); shift = (uint32)(sint32)r_s16(data + 0xDA) & 31;
     w_u32(data, current + (uint32)((sint32)(second + first - current) >> shift));
@@ -605,6 +600,7 @@ static void camera_update_yaw(uint32 data, uint32 target)
 
 void level2p_sub_80048B98(uint32 owner, uint32 target)
 {
+    uint32 saved_transform[8];
     static const uint32 reset_offsets[3] = { 0x54, 0x5C, 0x58 };
     uint32 data, flags, x, y, z, first, second, third, current, shift, index;
     uint32 matrix_address, angle, matrix_words[8], query[3];
@@ -704,10 +700,10 @@ void level2p_sub_80048B98(uint32 owner, uint32 target)
         RotMatrixY((sint32)angle, &rotation);
         TransMatrix(&rotation, &translation);
         memcpy(matrix_words, &rotation, sizeof(matrix_words));
-        camera_push_matrix(matrix_words);
+        camera_push_matrix(matrix_words, saved_transform);
         RotTrans(&vector, &result, &sdk_flags);
         RotTrans(&second_vector, &other_result, &sdk_flags);
-        camera_pop_matrix();
+        camera_pop_matrix(saved_transform);
         x = r_u32(target + 0x20C); y = r_u32(target + 0x210); second = r_u32(data + 0x4C);
         z = r_u32(target + 0x214);
         level2p_sub_800684D4(owner, x + ((uint32)result.vx << 16), y + second, z + ((uint32)result.vz << 16));
@@ -753,9 +749,9 @@ void level2p_sub_80048B98(uint32 owner, uint32 target)
     RotMatrixY((sint32)angle, &rotation);
     TransMatrix(&rotation, &translation);
     memcpy(matrix_words, &rotation, sizeof(matrix_words));
-    camera_push_matrix(matrix_words);
+    camera_push_matrix(matrix_words, saved_transform);
     RotTrans(&vector, &result, &sdk_flags);
-    camera_pop_matrix();
+    camera_pop_matrix(saved_transform);
     first = r_u32(target + 0x20C); query[0] = first + ((uint32)result.vx << 16);
     first = r_u32(target + 0x210); second = r_u32(data + 0x58); query[1] = first + second;
     first = r_u32(target + 0x214); query[2] = first + ((uint32)result.vz << 16);
@@ -1151,40 +1147,37 @@ void level2p_sub_80049B20(uint32 object)
 }
 
 
-void level2p_sub_8004A164(uint32 offset, uint32 bytes, uint32 slot)
+void multiplayer_read_stream(uint32 offset, uint32 bytes, uint32 slot)
 {
     FUNCTION_MARKER(0x8004A164, "LEVEL2P.BIN");
     file_stream_read_native(1, offset, bytes, slot);
 }
 
-void level2p_sub_80049D90(void)
+void multiplayer_continue_stream(void)
 {
-    uint32 offset;
     FUNCTION_MARKER(0x80049D90, "LEVEL2P.BIN");
-    if (!r_u8(0x8008FE10)) return;
-    if (!r_u32(0x8008FCD0)) return;
-    w_u32(0x8008FCD0, 0);
-    offset = r_u32(0x8008FDF8);
-    level2p_sub_8004A164(offset, 0x19000, 0);
+    LEVEL_STREAM *level = &level_files.streams[0];
+    if (!level->active || !level_files.resume_level) return;
+    level_files.resume_level = 0;
+    multiplayer_read_stream(level->offset, 0x19000, 0);
 }
 
-void level2p_sub_80049DF8(void)
+void multiplayer_initialize_files(void)
 {
     FUNCTION_MARKER(0x80049DF8, "LEVEL2P.BIN");
-    /* TODO: bind the extracted-file-backed SDK initialization */
-    sdk_80019E20_native();
-    ds_read_callback_image_guest(0x80049D90, "LEVEL2P.BIN");
+    libds_initialize_native();
+    file_set_read_callback(FILE_MODULE_MULTIPLAYER, multiplayer_continue_stream);
 }
 
-void level2p_sub_8004A23C(uint32 slot, uint32 bytes)
+void multiplayer_refill_music(uint32 slot, uint32 bytes)
 {
-    uint32 state = 0x8008FDF4 + slot * 32;
     FUNCTION_MARKER(0x8004A23C, "LEVEL2P.BIN");
-    w_u8(state + 0x1D, 0);
-    w_u32(state + 0x10, bytes);
-    w_u32(state + 0x14, r_u32(state + 0x18));
-    level2p_sub_8004A164(r_u32(state + 4), 0xA000, 1);
-    w_u32(0x8008FCD0, 1);
+    LEVEL_STREAM *state = &level_files.streams[slot];
+    state->failed = 0;
+    state->remaining = bytes;
+    state->written = 0;
+    multiplayer_read_stream(state->offset, 0xA000, 1);
+    level_files.resume_level = 1;
     file_read_complete_native();
 }
 
@@ -1196,53 +1189,48 @@ uint32 level2p_sub_80049E2C(uint32 output, uint32 input)
     return output;
 }
 
-uint32 level2p_sub_80049F28(uint32 filename)
+FILE_ENTRY *multiplayer_cache_file(uint32 filename)
 {
     char path[128];
-    uint32 tail, path_bytes;
+    uint32 path_bytes;
     FUNCTION_MARKER(0x80049F28, "LEVEL2P.BIN");
-    tail = r_u32(0x8008FDF0);
     path_bytes = level2p_file_list_path_native(filename, path, sizeof(path));
-    return file_list_add_path_native(0x8008FDF0, tail, path, path_bytes);
+    return file_list_add_path_native(path, path_bytes);
 }
 
-uint32 level2p_sub_8004A29C(uint32 filename, uint32 slot, uint32 count, uint32 buffer)
+uint8 *multiplayer_begin_stream(uint32 filename, uint32 slot, uint32 count, uint8 *buffer)
 {
     FUNCTION_MARKER(0x8004A29C, "LEVEL2P.BIN");
-    return file_stream_begin_refs_native(1, xport_guest_ref(filename), 0, slot, count, buffer);
+    return file_stream_begin_refs_native(1, xport_guest_ref(filename), 0, slot, count, buffer, NULL);
 }
 
-void level2p_sub_8004A484(void)
+void multiplayer_wait_for_read(void)
 {
-    uint8 result[8];
     sint32 status;
     FUNCTION_MARKER(0x8004A484, "LEVEL2P.BIN");
-    /* TODO: bind the extracted-file-backed SDK completion query */
     do {
-        status = sdk_800195D0_native(result);
+        status = file_poll_read();
     } while (status > 0);
 }
 
 
-uint32 level2p_sub_8004AB7C(uint32 filename)
+FILE_ENTRY *multiplayer_find_cached_file(const char *filename, uint32 bytes)
 {
     FUNCTION_MARKER(0x8004AB7C, "LEVEL2P.BIN");
-    return file_cache_lookup_refs_native(1, xport_guest_ref(filename), 0);
+    return file_cache_lookup(filename, bytes);
 }
 
 
 
-uint32 level2p_sub_8004A4AC(uint32 filename, uint32 size_output, uint32 supplied_buffer)
+uint32 multiplayer_load_cached_file(uint32 filename, uint32 size_output, uint32 supplied_buffer)
 {
-    uint32 cached, lba, size, result;
+    FILE_ENTRY *cached;
+    uint32 size, result;
     FUNCTION_MARKER(0x8004A4AC, "LEVEL2P.BIN");
-    /* TODO: bind original normalization and cache lookup through the native adapter */
     cached = cached_file_info_native(1, filename);
     if (cached)
     {
-        lba = r_u32(cached);
-        size = r_u32(cached + 4);
-        result = read_cached_asset(lba, size, supplied_buffer, &size);
+        result = read_cached_asset(cached->id, cached->size, supplied_buffer, &size);
     }
     else
     {
@@ -1273,16 +1261,16 @@ void level2p_sub_8004B01C(void)
     FUNCTION_MARKER(0x8004B01C, "LEVEL2P.BIN");
     sub_8001AF68();
     w_u8(0x8008FCDC, 0); w_u8(0x8008FCE2, 1);
-    mission = r_u32(0x80038660);
+    mission = level_selection.mission;
     w_u8(0x8008FCE4, 3); w_u8(0x8008FCE5, 0);
     w_u32(0x8008FCD4, mission + 1);
-    level = r_u32(0x80038664); music = r_u8(0x8003864C); volume = r_u32(0x80038654);
+    level = level_selection.level; music = (uint8)game_settings.music_volume; volume = game_settings.effects_volume;
     w_u32(0x8008FCD8, level + 1);
     w_u8(0x8008FCDD, music);
-    difficulty = r_u8(0x800386DC); life = r_u8(0x80038668); perfect = r_u8(0x800386DE);
+    difficulty = level_selection.difficulty; life = (uint8)level_selection.lives; perfect = level_selection.perfect;
     w_u8(0x8008FCDE, volume * 42); w_u8(0x8008FCDF, difficulty);
     w_u8(0x8008FCE0, life); w_u8(0x8008FCE1, perfect);
-    stereo = r_u32(0x80038650); parameter = r_u8(0x800386AC);
+    stereo = game_settings.sound_mode; parameter = (uint8)game_settings.controls[0].auto_aim;
     w_u8(0x8008FCE3, stereo == 0); w_u8(0x8008FCE6, parameter);
     sub_80015B28(0x8003A18Cu);
     for (index = 0; index < 10; ++index)

@@ -111,9 +111,9 @@ void sub_800534AC(uint32 first, uint32 second);
 uint32 sub_800534CC(uint32 id);
 void level2p_sub_8006F390(uint32 instance);
 void level2p_sub_80066C64(uint32 owner);
-void level2p_sub_80042714(uint32 channel);
-void sub_80054198(uint32 id);
-void sub_800543E8(uint32 first, uint32 second);
+void multiplayer_stop_voice(uint32 channel);
+void multiplayer_advance_face_animation(uint32 id);
+void multiplayer_set_face_frame(uint32 first, uint32 second);
 uint32 level2p_sub_8006EDF8(void);
 void level2p_sub_80066BA8(uint32 owner);
 uint32 sub_8005ABFC(uint32 text, uint32 x, uint32 y, uint32 red, uint32 green, uint32 blue, uint32 parameter7, uint32 parameter8, uint32 parameter9, uint32 parameter10, uint32 output);
@@ -128,7 +128,7 @@ uint32 level2p_sub_8006F080(uint32 table, uint32 instance);
 
 void level2p_sub_8006F21C(uint32 instance);
 
-void level2p_sub_80042674(uint32 owner);
+void multiplayer_detach_object_voices(uint32 owner);
 
 void level2p_sub_80066C10(uint32 owner);
 
@@ -138,13 +138,14 @@ uint32 level2p_sub_8006EC30(uint32 kind);
 
 void sub_8005A1B8(uint32 owner, uint32 field, uint32 value);
 
-void sub_80053EF0(uint32 entry, uint32 group);
+struct TSP_ANIMATION;
+void multiplayer_apply_face_frame(const struct TSP_ANIMATION *entry, uint32 group);
 
-sint32 level2p_sub_80041E7C(void);
+sint32 multiplayer_find_free_voice(void);
 
-void level2p_sub_80042E9C(uint32 channel, uint32 left, uint32 right, sint32 mode);
+void multiplayer_pan_voice(uint32 channel, sint16 *left_out, sint16 *right_out, sint32 mode);
 
-void level2p_sub_80041EE0(uint32 bank, uint32 choice, uint32 channel, uint32 left, uint32 right, uint32 parameter6, uint32 parameter7);
+void multiplayer_start_sample(uint32 bank, uint32 choice, uint32 channel, uint32 left, uint32 right, uint32 parameter6, uint32 parameter7);
 
 uint32 level2p_sub_80066934(uint32 kind, uint32 size, uint32 id, uint32 parameter4, uint32 parameter5, uint32 parameter6, uint32 parameter7, uint32 parameter8);
 
@@ -173,7 +174,7 @@ void level2p_sub_80069AF0(uint32 data, uint32 parameter2, uint32 parameter3, uin
 
 void level2p_sub_8006B91C(uint32 data, uint32 parameter2, uint32 parameter3, uint32 parameter4, uint32 parameter5, uint32 parameter6, uint32 parameter7, uint32 parameter8);
 
-void level2p_sub_80042BEC(uint32 owner, uint32 position, uint32 output);
+void multiplayer_relative_sound_position(uint32 owner, const uint16 *position, sint16 *output);
 
 sint32 level2p_sub_80042D90(sint32 distance, sint32 mode);
 
@@ -351,29 +352,29 @@ void sub_8005A1B8(uint32 owner, uint32 property, uint32 value);
 
 void level2p_sub_80041104(uint32 owner);
 
-void level2p_sub_80041628(void);
+void multiplayer_initialize_audio(void);
 
 void level2p_sub_800416A8(void);
 
-void level2p_sub_800416E4(void);
+void multiplayer_reset_sample_banks(void);
 
-void level2p_sub_80041C94(uint32 index);
+void multiplayer_release_sample_bank(uint32 index);
 
-void level2p_sub_80042B88(void);
+void multiplayer_reset_bank_slots(void);
 
-void level2p_sub_80089158(void);
+void multiplayer_reserve_music_blocks(void);
 
-uint32 level2p_sub_80041CC0(uint32 bank, uint32 slot);
+uint32 multiplayer_upload_sample_bank(const uint8 *vab, uint32 bytes, uint32 slot);
 
-uint32 level2p_sub_80042B04(uint32 sample, uint32 count, uint32 bank);
+uint32 multiplayer_sample_pitch(uint32 sample, uint32 programs, const uint8 *header);
 
-void level2p_sub_80041744(void);
+void multiplayer_update_voices(void);
 
-uint32 level2p_sub_800423A0(uint32 bank, uint32 choice, uint32 owner, uint32 volume, uint32 spread, uint32 pitch, uint32 variation, uint32 parameter8, uint32 repeat, uint32 channel, uint32 mode);
+uint32 multiplayer_restart_voice(uint32 bank, uint32 choice, uint32 owner, uint32 volume, uint32 spread, uint32 pitch, uint32 variation, uint32 parameter8, uint32 repeat, uint32 channel, uint32 mode);
 
-void level2p_sub_800427B4(uint32 channel, uint32 mask);
+void multiplayer_queue_voice_stop(uint32 channel, uint32 *mask);
 
-void level2p_sub_800425EC(uint32 owner, uint32 fade);
+void multiplayer_fade_object_voices(uint32 owner, uint32 fade);
 
 void level2p_sub_8004285C(uint32 delay, uint32 choice, uint32 kind, uint32 owner, uint32 volume, uint32 spread, uint32 pitch, uint32 variation, uint32 repeat, uint32 mode, uint32 parameter11, uint32 parameter12);
 
@@ -529,25 +530,23 @@ void level2p_sub_8008B2CC(uint32 view);
 
 void level2p_sub_80049B20(uint32 owner);
 
-void level2p_sub_8004A164(uint32 sector, uint32 count, uint32 slot);
+void multiplayer_read_stream(uint32 sector, uint32 count, uint32 slot);
 
-void level2p_sub_80049D90(void);
+void multiplayer_continue_stream(void);
 
-void level2p_sub_80049DF8(void);
+void multiplayer_initialize_files(void);
 
-void level2p_sub_8004A23C(uint32 slot, uint32 count);
+void multiplayer_refill_music(uint32 slot, uint32 count);
 
 uint32 level2p_sub_80049E2C(uint32 output, uint32 input);
 
-uint32 level2p_sub_80049F28(uint32 filename);
 
-uint32 level2p_sub_8004A29C(uint32 filename, uint32 slot, uint32 count, uint32 buffer);
+uint8 *multiplayer_begin_stream(uint32 filename, uint32 slot, uint32 count, uint8 *buffer);
 
-void level2p_sub_8004A484(void);
+void multiplayer_wait_for_read(void);
 
-uint32 level2p_sub_8004AB7C(uint32 filename);
 
-uint32 level2p_sub_8004A4AC(uint32 filename, uint32 size_output, uint32 supplied_buffer);
+uint32 multiplayer_load_cached_file(uint32 filename, uint32 size_output, uint32 supplied_buffer);
 
 uint32 level2p_sub_8004ACE8(XportMemoryRef header, uint32 count_out);
 
@@ -630,15 +629,15 @@ void level2p_sub_8006F368(void);
 
 void level2p_sub_80068C40(void);
 
-void sub_80053DF4(void);
+void multiplayer_update_compartments(void);
 
-uint32 sub_80053B20(uint32 resource);
+uint32 multiplayer_has_compartment(uint32 resource);
 
-void sub_80053B58(void);
+void multiplayer_find_missing_compartments(void);
 
-uint32 sub_80053C90(uint32 resource);
+uint32 multiplayer_compartment_not_requested(uint32 resource);
 
-void level2p_sub_80053CF0(void);
+void multiplayer_find_replaceable_compartments(void);
 
 void level2p_sub_8008AE58(uint32 index);
 
@@ -670,11 +669,11 @@ void sub_80053548(void);
 
 void sub_80053688(void);
 
-void sub_80053748(uint32 index);
+void multiplayer_clear_compartment(uint32 index);
 
-void level2p_sub_8004A0BC(void);
+void multiplayer_clear_file_cache(void);
 
-void sub_80053798(uint32 owner);
+void multiplayer_release_compartments(uint32 owner);
 
 void sub_800536A8(uint32 owner, uint32 view);
 
@@ -684,27 +683,27 @@ void level2p_sub_8008A62C(void);
 
 uint32 level2p_sub_8008A440(uint32 resource, uint32 ordering_table, uint32 buffer, uint32 index);
 
-void sub_80053808(void);
+void multiplayer_load_initial_compartments(void);
 
 void level2p_sub_8008ADB4(uint32 filename, uint32 index);
 
 uint32 level2p_sub_8008AA78(uint32 state, uint32 index);
 
-void sub_80054030(uint32 resource, uint32 count, uint32 index);
+void multiplayer_load_face_animations(uint32 data, uint32 offset, uint32 count, uint32 index);
 
-void sub_80053FAC(uint32 index);
+void multiplayer_clear_face_animations(uint32 index);
 
 
 
 uint32 level2p_sub_80088818(uint32 cursor, uint32 limit, uint32 resource, uint32 ordering_table, uint32 index);
 
-uint32 sub_800538C0(void);
+uint32 multiplayer_create_compartments(void);
 
-void sub_80053B04(void);
+void multiplayer_reset_compartment_request(void);
 
 void level2p_sub_80053DD0(uint32 value);
 
-void sub_80053FD8(void);
+void multiplayer_reset_face_animations(void);
 
 uint32 sub_80054510(uint32 owner, uint32 point, uint32 angle_output);
 
@@ -885,7 +884,7 @@ void sub_8004EB18(void);
 void level2p_sub_80077BFC(void);
 void level2p_sub_8005CBB8(void);
 void level2p_sub_8005CCF4(void);
-void level2p_sub_8008ACFC(uint32 index);
+void multiplayer_finish_compartment_read(uint32 index);
 void level2p_sub_80089030(void);
 void level2p_sub_8004EBA8(void);
 void level2p_sub_80066D94(uint32 head);
@@ -928,7 +927,7 @@ uint32 sub_8004D8B4(uint32 owner, uint32 target, uint32 direction, uint32 distan
 uint32 sub_8004D48C(uint32 owner, uint32 direction, uint32 squared_length, uint32 target, uint32 shape_output);
 uint32 sub_8004D4B4(uint32 owner, uint32 owner_shape_output, uint32 target, uint32 target_shape_output);
 uint32 sub_8004D63C(uint32 owner, uint32 target);
-void sub_8005CFDC(void);
+void level2p_reset_statistics(void);
 
 void level2p_sub_800678F0(uint32 owner);
 void level2p_sub_80065B2C(uint32 owner, uint32 output);
@@ -988,7 +987,7 @@ uint32 level2p_sub_8006F890(uint32 owner);
 uint32 level2p_sub_8006F9B8(uint32 owner);
 
 void level2p_sub_8005D490(void);
-void level2p_sub_800895F8(void);
+void multiplayer_stop_music(void);
 void level2p_sub_800890E4(void);
 void level2p_sub_8006FD40(void);
 void level2p_sub_8006F53C(void);
@@ -999,17 +998,17 @@ uint32 level2p_sub_800892E8(uint32 filename);
 
 void level2p_sub_80087A50(void);
 void level2p_sub_80087B60(uint32 points, uint32 count);
-void level2p_sub_800894E8(uint32 channel);
+void multiplayer_start_music_voice(uint32 channel);
 
 void level2p_sub_8005D708(uint32 owner);
 void sub_8005D790(uint32 mode);
 void sub_8005D850(void);
 void level2p_sub_8005D904(void);
 void level2p_sub_80085F80(uint32 mode);
-void sub_8005F548(uint32 mode);
+void multiplayer_show_return_screen(uint32 mode);
 
-uint32 level2p_sub_80085AD0(uint32 data);
-uint32 level2p_sub_80085B88(uint32 filename);
+uint32 multiplayer_upload_return_images(const uint8 *resource, uint32 readable_bytes);
+uint32 multiplayer_load_return_image(const char *filename);
 uint32 level2p_sub_80089E0C(uint32 width, uint32 height, uint32 fade_out, sint32 duration, sint32 input_delay, uint32 fade_target);
 
 void level2p_sub_8005D944(void);
@@ -1020,8 +1019,8 @@ uint32 sub_800705BC(uint32 player, uint32 record, uint32 source, uint32 gated);
 uint32 sub_800706F4(uint32 player, uint32 axis, uint32 gated);
 uint32 level2p_sub_8008695C(uint32 mission, uint32 level);
 
-uint32 level2p_sub_80085E40(uint32 data);
-void level2p_sub_80085EF4(uint32 data, uint32 bank);
+uint32 multiplayer_upload_taf_images(const uint8 *data, uint32 bytes);
+void multiplayer_upload_taf_banks(const uint8 *table, uint32 bytes, uint32 first_slot);
 uint32 level2p_sub_8006F740(uint32 data);
 void level2p_sub_800860FC(uint32 scene);
 void level2p_sub_80086178(uint32 scene);

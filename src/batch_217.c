@@ -9,9 +9,9 @@ void level2p_sub_80087880(uint32 object)
     lifetime = r_u32(state) - 1;
     w_u32(state, lifetime);
     if (!lifetime) {
-        random = sub_8001552C();
+        random = random_next();
         pitch = r_u32(state + 8);
-        level2p_sub_800420C4(0, (random & 1) | 0x10, object, 0xCCCC, 0, pitch, 0x199B, 0, 0, 0, 0);
+        multiplayer_play_voice(0, (random & 1) | 0x10, object, 0xCCCC, 0, pitch, 0x199B, 0, 0, 0, 0);
         w_u32(0x8009DFA0, r_u32(0x8009DFA0) - 1);
         level2p_sub_80066C64(object);
     }

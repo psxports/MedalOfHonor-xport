@@ -18,7 +18,8 @@ static uint32 model_control_word(const PsxGteSnapshot *snapshot, uint32 index)
 
 uint32 sub_80080480(uint32 render, sint32 *depth_out, uint32 direct)
 {
-    uint32 handle, owner, parent, data, rotated = 0, stack, address, index;
+    uint32 saved_transform[8];
+    uint32 handle, owner, parent, data, rotated = 0, index;
     uint32 first, second, depth;
     uint16 size_x, size_y, size_z, selected;
     sint32 bound_y, bound_z, level;
@@ -54,16 +55,13 @@ uint32 sub_80080480(uint32 render, sint32 *depth_out, uint32 direct)
     level = (sint16)selected - 2;
     if (level < 0) level = 0;
     if (rotated) {
-        stack = r_u32(0x8009D320);
-        address = 0x8009D324 + stack;
         for (index = 0; index < 8; index += 2) {
             first = xport_gte_read_control(index);
             second = xport_gte_read_control(index + 1);
-            w_u32(address + index * 4, first);
-            w_u32(address + (index + 1) * 4, second);
+            saved_transform[index] = first;
+            saved_transform[index + 1] = second;
         }
         handle = r_u32(render + 0x54);
-        w_u32(0x8009D320, stack + 32);
         owner = handle ? r_u32(0x8009D678 + ((handle & 0xFFFF) << 2)) : 0;
         sub_8008D850(owner);
     }
@@ -72,16 +70,13 @@ uint32 sub_80080480(uint32 render, sint32 *depth_out, uint32 direct)
     xport_gte_execute(0x180001);
     depth = xport_gte_read_data(19);
     if (rotated) {
-        stack = r_u32(0x8009D320) - 32;
-        address = 0x8009D324 + stack;
-        second = r_u32(address + 4);
-        w_u32(0x8009D320, stack);
-        first = r_u32(address);
+        second = saved_transform[1];
+        first = saved_transform[0];
         xport_gte_write_control(0, first);
         xport_gte_write_control(1, second);
         for (index = 2; index < 8; index += 2) {
-            second = r_u32(address + (index + 1) * 4);
-            first = r_u32(address + index * 4);
+            second = saved_transform[index + 1];
+            first = saved_transform[index];
             xport_gte_write_control(index, first);
             xport_gte_write_control(index + 1, second);
         }
@@ -120,8 +115,9 @@ static void model_depth_bounds(uint32 point, uint32 *minimum, uint32 *maximum)
 
 uint32 sub_80080DD4(uint32 model, uint32 ordering, uint32 index, uint32 temporary)
 {
+    uint32 saved_transform[8];
     uint32 format, polygons, source, vertex_data, limit, packet, table, count, code, kind;
-    uint32 stack, saved, control, even, odd, group, first_base, second_base, third_base, offset1, offset2, offset3, value, scene;
+    uint32 control, even, odd, group, first_base, second_base, third_base, offset1, offset2, offset3, value, scene;
     uint32 previous, vertex, iteration, minimum = 32767, maximum = 0xFFFF8000, shift, bucket_min = 1;
     uint32 handle, related, records, first, second, third, bucket, color1, color2, color3, emitted = 0, tag;
     sint32 depth;
@@ -141,26 +137,20 @@ uint32 sub_80080DD4(uint32 model, uint32 ordering, uint32 index, uint32 temporar
     if (table > limit) return 0;
     code = r_u32(model + 0x68) ? 0x36 : 0x34;
     if (table + r_u32(vertex_data + 4) * 16 > limit) return 0;
-    stack = r_u32(0x8009D320);
-    saved = 0x8009D324 + stack;
     for (control = 0; control < 8; control += 2) {
         even = xport_gte_read_control(control);
         odd = xport_gte_read_control(control + 1);
-        w_u32(saved + control * 4, even);
-        w_u32(saved + (control + 1) * 4, odd);
+        saved_transform[control] = even;
+        saved_transform[control + 1] = odd;
     }
-    w_u32(0x8009D320, stack + 32);
     sub_80084718(model, format, source, table);
-    stack = r_u32(0x8009D320) - 32;
-    saved = 0x8009D324 + stack;
-    odd = r_u32(saved + 4);
-    w_u32(0x8009D320, stack);
-    even = r_u32(saved);
+    odd = saved_transform[1];
+    even = saved_transform[0];
     xport_gte_write_control(0, even);
     xport_gte_write_control(1, odd);
     for (control = 2; control < 8; control += 2) {
-        odd = r_u32(saved + (control + 1) * 4);
-        even = r_u32(saved + control * 4);
+        odd = saved_transform[control + 1];
+        even = saved_transform[control];
         xport_gte_write_control(control, even);
         xport_gte_write_control(control + 1, odd);
     }
@@ -289,8 +279,9 @@ uint32 sub_80080DD4(uint32 model, uint32 ordering, uint32 index, uint32 temporar
 
 uint32 sub_800814C4(uint32 model, uint32 ordering, uint32 index, uint32 temporary)
 {
+    uint32 saved_transform[8];
     uint32 format, polygons, source, vertex_data, limit, packet, table, count, code, kind;
-    uint32 stack, saved, control, even, odd, group, first_base, second_base, third_base, offset1, offset2, offset3, value, scene;
+    uint32 control, even, odd, group, first_base, second_base, third_base, offset1, offset2, offset3, value, scene;
     uint32 previous, vertex, iteration, minimum = 32767, maximum = 0xFFFF8000, shift, bucket_min = 1;
     uint32 handle, related, records, first, second, third, bucket, color1, color2, color3, emitted = 0, tag;
     uint32 factor, products[9];
@@ -311,30 +302,24 @@ uint32 sub_800814C4(uint32 model, uint32 ordering, uint32 index, uint32 temporar
     if (table > limit) return 0;
     code = r_u32(model + 0x68) ? 0x36 : 0x34;
     if (table + r_u32(vertex_data + 4) * 16 > limit) return 0;
-    stack = r_u32(0x8009D320);
-    saved = 0x8009D324 + stack;
     for (control = 0; control < 6; control += 2) {
         even = xport_gte_read_control(control);
         odd = xport_gte_read_control(control + 1);
-        w_u32(saved + control * 4, even);
-        w_u32(saved + (control + 1) * 4, odd);
+        saved_transform[control] = even;
+        saved_transform[control + 1] = odd;
     }
     even = xport_gte_read_control(6);
     odd = xport_gte_read_control(7);
-    w_u32(saved + 28, odd);
-    w_u32(0x8009D320, stack + 32);
-    w_u32(saved + 24, even);
+    saved_transform[7] = odd;
+    saved_transform[6] = even;
     sub_80084718(model, format, source, table);
-    stack = r_u32(0x8009D320) - 32;
-    saved = 0x8009D324 + stack;
-    odd = r_u32(saved + 4);
-    w_u32(0x8009D320, stack);
-    even = r_u32(saved);
+    odd = saved_transform[1];
+    even = saved_transform[0];
     xport_gte_write_control(0, even);
     xport_gte_write_control(1, odd);
     for (control = 2; control < 8; control += 2) {
-        odd = r_u32(saved + (control + 1) * 4);
-        even = r_u32(saved + control * 4);
+        odd = saved_transform[control + 1];
+        even = saved_transform[control];
         xport_gte_write_control(control, even);
         xport_gte_write_control(control + 1, odd);
     }
@@ -1757,8 +1742,8 @@ void sub_80061598(void)
     sub_8004DDAC();
     sub_80061590();
     sub_80061568();
-    level_sub_80049410();
-    level_sub_80041260();
+    level_initialize_files();
+    level_initialize_audio();
     sub_8005F260();
     sub_800606E0(0);
     level_sub_8007B780();
@@ -1878,31 +1863,19 @@ void sub_800604D0(uint32 buffer)
 
 void sub_800616D4(void)
 {
-    uint32 frame, bypass, active, length, source, count, head, accumulator;
+    uint32 frame, bypass, active, count, head, accumulator;
     FUNCTION_MARKER(0x800616D4, "LEVEL.BIN");
     frame = r_u32(0x8009A5D8);
     bypass = r_u32(0x8009CC6C);
     w_u32(0x8009A5D8, frame + 1);
     if (!bypass)
     {
-        if (!r_s8(0x80093B30))
+        if (!(sint8)level_files.streams[0].active)
         {
-            active = r_u32(0x800AA184);
-            if (active != 0xFFFFFFFF) level_sub_8008C798(active);
+            active = compartments.reading;
+            if (active != 0xFFFFFFFF) level_finish_compartment_read(active);
         }
-        if (r_u32(0x800A0128))
-        {
-            if (!r_u8(0x800A0150))
-            {
-                length = r_u32(0x800A012C);
-                source = r_u32(0x800A0148);
-                if ((sint32)length < 0x5000) w_u8(source + length - 15, 3);
-                else w_u8(source + 0x4FF1, 3);
-            }
-            source = r_u32(0x800A0148);
-            sub_8001575C(source, 0x5000);
-            w_u32(0x800A0128, 0);
-        }
+        if (level_audio.transfer_pending) music_upload_pending();
     }
     level_sub_8008A580();
     level_sub_8008EAC8();
@@ -1948,8 +1921,8 @@ void sub_800616D4(void)
         } while ((sint32)count >= 0);
         w_u32(0x8009A5D0, 0);
     }
-    sub_800503D4();
-    level_sub_8004137C();
+    level_draw_scene();
+    level_update_voices();
     level_sub_8006B894();
 }
 
@@ -1967,62 +1940,27 @@ void tim_upload_payload_native(const uint8 *resource, uint32 readable_bytes, PSX
     LoadImagePSX(rectangle, (uint32 *)pixels);
 }
 
-uint32 level_sub_800869E0(uint32 data)
+uint32 level_upload_taf_images(const uint8 *data, uint32 bytes)
 {
-    uint32 readable_bytes = tim_resource_extent_native(data);
-    const uint8 *resource;
-    uint32 cursor = data, available = readable_bytes;
-    uint32 mode, block_bytes;
-    GpuTimImage image;
+    uint32 end;
     FUNCTION_MARKER(0x800869E0, "LEVEL.BIN");
-    if ((data & 3) || readable_bytes < 4 || readable_bytes > 0xFFFFFFFF - data)
-        abort();
-    resource = psx_addr(data, readable_bytes);
-    if (!resource)
-        abort();
-    for (;;)
-    {
-        if (!available)
-            break;
-        if ((cursor & 3) || available < 4)
-            abort();
-        if (r_u32(cursor) != 0x10)
-            break;
-        if (available < 8 || !gpu_read_tim_body(resource + (cursor - data) + 4, available - 4, &image))
-            abort();
-        tim_upload_payload_native(resource, readable_bytes, &image.pixels, image.pixel_data);
-        cursor += 8;
-        available -= 8;
-        mode = image.mode;
-        if (mode & 8)
-        {
-            tim_upload_payload_native(resource, readable_bytes, &image.clut, image.clut_data);
-            block_bytes = r_u32(cursor);
-            if (block_bytes > available)
-                abort();
-            cursor += block_bytes;
-            available -= block_bytes;
-        }
-        if ((cursor & 3) || available < 4)
-            abort();
-        block_bytes = r_u32(cursor);
-        if (block_bytes > available)
-            abort();
-        cursor += block_bytes;
-        available -= block_bytes;
-    }
+    upload_tim_sequence(data, bytes, &end);
     DrawSync(0);
-    return cursor;
+    return end;
 }
 
-void level_sub_80086A94(uint32 table, uint32 first_index)
+void level_upload_taf_banks(const uint8 *table, uint32 bytes, uint32 first_slot)
 {
-    uint32 count = r_u32(table), index;
+    uint32 count;
     FUNCTION_MARKER(0x80086A94, "LEVEL.BIN");
-    for (index = 0; index < count; ++index) {
-        uint32 offset = r_u32(table + 4 + index * 4);
-        sint32 bank = (sint16)(index + first_index);
-        level_sub_800418E4(table + offset, bank);
+    if (bytes < 4) abort();
+    memcpy(&count, table, sizeof(count));
+    if (first_slot > 8 || count > 8 - first_slot || count > (bytes - 4) / 4) abort();
+    for (uint32 index = 0; index < count; ++index) {
+        uint32 offset;
+        memcpy(&offset, table + 4 + index * 4, sizeof(offset));
+        if (offset > bytes || bytes - offset < 24) abort();
+        level_upload_sample_bank(table + offset, bytes - offset, first_slot + index);
     }
 }
 
@@ -2065,29 +2003,14 @@ void level_sub_800412E0(void)
     uint32 channel;
     FUNCTION_MARKER(0x800412E0u, "LEVEL.BIN");
     for (channel = 1u; channel < 24u; ++channel)
-        level_sub_800425C4(channel);
-    w_u32(0x80090FC8u, 0u);
+        level_stop_voice(channel);
+    level_audio.pending_keys = 0u;
 }
 
-uint32 level_sub_8004270C(uint32 sample, uint32 program_count, uint32 bank_header)
+uint32 level_sample_pitch(uint32 sample, uint32 programs, const uint8 *header)
 {
-    uint32 index = 0u, entry = bank_header + 0x824u;
-    uint32 limit = program_count << 4u, identifier, value, high, low;
     FUNCTION_MARKER(0x8004270Cu, "LEVEL.BIN");
-    while ((sint32)index < (sint32)limit)
-    {
-        high = r_u8(entry + 19u);
-        low = r_u8(entry + 18u);
-        identifier = (high << 8) | low;
-        if (sample == identifier - 1u)
-        {
-            value = r_u16(0x80090FD0u + (r_u8(entry) + 4u) * 2u);
-            return value < 0x1000u ? value : 0x1000u;
-        }
-        entry += 32u;
-        ++index;
-    }
-    return 0x800u;
+    return vab_sample_pitch(sample, programs, header, level_audio.key_status);
 }
 
 uint32 level_sub_8006A8FC(uint32 index)
@@ -2254,7 +2177,7 @@ sint32 sub_8005F28C(uint32 text, uint32 x, uint32 y, uint32 red, uint32 green, u
     if ((identifier & 255) == 0xFE)
     {
         scan = 0;
-        generated = (sub_8001552C() & 0x7F) + 120;
+        generated = (random_next() & 0x7F) + 120;
         if (r_s32(0x80099ED0) > 0)
         {
             do
@@ -2264,7 +2187,7 @@ sint32 sub_8005F28C(uint32 text, uint32 x, uint32 y, uint32 red, uint32 green, u
                 if (current == (generated & 255))
                 {
                     scan = 0;
-                    generated = (sub_8001552C() & 0x7F) + 120;
+                    generated = (random_next() & 0x7F) + 120;
                 }
             } while ((sint32)scan < r_s32(0x80099ED0));
         }
@@ -2586,20 +2509,21 @@ uint32 level_sub_80074BB8(uint32 type, uint32 resource)
     return scene;
 }
 
-void level_sub_800425C4(uint32 voice)
+void level_stop_voice(uint32 voice)
 {
-    uint32 record;
+    LEVEL_VOICE *record;
     FUNCTION_MARKER(0x800425C4u, "LEVEL.BIN");
     if ((sint32)voice <= 0) return;
+    if (voice >= 24) draft_fail_fast("Invalid sound voice", voice);
     SpuSetVoiceVolume((sint32)voice, 0, 0);
     SpuSetVoicePitch((sint32)voice, 0);
     SpuSetKey(0, 1u << (voice & 31u));
-    record = 0x8009115Cu + voice * 52u;
-    w_u8(0x800910D0u + voice, 0u);
-    w_u8(record + 0x12u, 0u);
-    w_u8(record + 0x0Eu, 0u);
-    level_sub_8006D84C(record + 4u, 0u);
-    w_u16(record + 0x28u, 0u);
+    record = &level_audio.voices[voice];
+    level_audio.key_status[voice] = 0u;
+    record->fade_remaining = (uint8)0u;
+    record->repeat = (uint8)0u;
+    record->owner = 0;
+    record->age = (uint16)0u;
 }
 
 void level_sub_80087080(uint32 material, uint32 bsd, uint32 base)
