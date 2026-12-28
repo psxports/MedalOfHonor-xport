@@ -1,7 +1,11 @@
+#include "shell_input.h"
+
 #include <string.h>
 
-#include "shell_input.h"
-#include "batch.h"
+#include "controls.h"
+#include "diagnostics.h"
+
+PAD_CALIBRATION pad_calibration[2];
 
 SHELL_CALIBRATION shell_calibration;
 
@@ -33,17 +37,17 @@ void shell_clear_events(void)
 
 void shell_start_pads(void)
 {
-    sub_80025A6C();
+    reset_pad_bindings();
     PadInitDirect(pads[0].packet, pads[1].packet);
     if (!xport_input_init())
-        draft_fail_fast("Native PAD initialization failed", 0x8007BDF8u);
+        runtime_error("Native PAD initialization failed", 0x8007BDF8);
     if (!PadStartComPSX())
-        draft_fail_fast("Native PAD start failed", 0x8001B4A8u);
+        runtime_error("Native PAD start failed", 0x8001B4A8);
 }
 
 uint32 shell_pad_connected(uint32 player)
 {
-    return pads[player].packet[0] == 0u;
+    return pads[player].packet[0] == 0;
 }
 
 void shell_init_pads(void)
@@ -64,24 +68,24 @@ uint32 shell_pad_mode(uint32 player)
 
 const uint8 *shell_stick_axes(uint32 player, uint32 stick)
 {
-    return &pads[player].axes[stick * 2u];
+    return &pads[player].axes[stick * 2];
 }
 
 void shell_update_pad_mode(uint32 player)
 {
     SHELL_PAD *pad = &pads[player];
-    sint32 port = (sint32)(player << 4u);
-    uint32 type, state;
-    FUNCTION_MARKER(0x8005F3A4u, "SHELL.BIN");
-    uint32 reconnect = (pad->disconnected && pad->mode != 3u) || pad->init;
+    sint32 port = player << 4;
+    uint32 type, pad_status;
+    FUNCTION_MARKER(0x8005F3A4, "SHELL.BIN");
+    uint32 reconnect = pad->disconnected && pad->mode != 3 || pad->init;
     pad->init = 0;
-    pad->disconnected = pad->mode == 3u;
+    pad->disconnected = pad->mode == 3;
     pad->mode = 0;
-    type = pad->packet[1] >> 4u;
+    type = pad->packet[1] >> 4;
     if (reconnect || pad->retry)
     {
-        state = (uint32)PadGetState(port);
-        if (state == 2u || state == 6u)
+        pad_status = PadGetState(port);
+        if (pad_status == 2 || pad_status == 6)
         {
             pad->retry = 0;
             PadSetMainMode(port, 1, 0);
@@ -89,10 +93,10 @@ void shell_update_pad_mode(uint32 player)
         else
             pad->retry = 1;
     }
-    if (type == 7u)
+    if (type == 7)
     {
-        state = (uint32)PadInfoMode(port, 2, 0);
-        pad->mode = state ? 2u : 1u;
+        uint32 analog_mode = PadInfoMode(port, 2, 0);
+        pad->mode = analog_mode ? 2 : 1;
     }
 }
 
@@ -101,29 +105,29 @@ uint32 shell_consume_button(uint32 button)
     static const uint8 aliases[8] = {2, 3, 14, 15, 7, 6, 12, 13};
     uint32 alias;
     FUNCTION_MARKER(0x8005F258, "SHELL.BIN");
-    BUTTON_EVENT *first = &pads[0].events[button];
-    BUTTON_EVENT *second = &pads[1].events[button];
-    if (second->latched && button - 18u >= 8u && !second->consumed)
+    BUTTON_EVENT *primary_event = &pads[0].events[button];
+    BUTTON_EVENT *secondary_event = &pads[1].events[button];
+    if (secondary_event->latched && button - 18 >= 8 && !secondary_event->consumed)
     {
-        second->consumed = 1;
-        if (button < 18u)
+        secondary_event->consumed = 1;
+        if (button < 18)
         {
-            first->consumed = 1;
+            primary_event->consumed = 1;
             return 1;
         }
-        alias = aliases[button - 26u];
+        alias = aliases[button - 26];
     }
     else
     {
-        if (!first->latched || button - 26u < 8u || first->consumed)
+        if (!primary_event->latched || button - 26 < 8 || primary_event->consumed)
             return 0;
-        first->consumed = 1;
-        if (button < 18u)
+        primary_event->consumed = 1;
+        if (button < 18)
         {
-            second->consumed = 1;
+            secondary_event->consumed = 1;
             return 1;
         }
-        alias = aliases[button - 18u];
+        alias = aliases[button - 18];
     }
     pads[0].events[alias].consumed = 1;
     pads[1].events[alias].consumed = 1;
@@ -132,7 +136,7 @@ uint32 shell_consume_button(uint32 button)
 
 void shell_input_reset(void)
 {
-    sequence = 1u;
+    sequence = 1;
     memset(pad_calibration, 0, sizeof(pad_calibration));
 }
 
@@ -146,15 +150,14 @@ uint32 shell_advance_sequence(void)
     return ++sequence;
 }
 
-static void input_changed(BUTTON_EVENT *event, uint32 old_value, uint32 value)
+static void input_changed(BUTTON_EVENT *event, uint32 was_pressed, uint32 pressed)
 {
-    uint32 counter, latch;
-    if (old_value == value)
+    uint32 latch;
+    if (was_pressed == pressed)
         return;
-    counter = sequence;
     latch = event->latched;
     latch = latch == 0;
-    sequence = counter + 1u;
+    sequence += 1;
     event->latched = (uint8)latch;
     if (latch == 0)
         event->consumed = 0;
@@ -168,7 +171,7 @@ static void input_packet(uint32 player)
     {
         upper = packet[2];
         lower = packet[3];
-        pads[player].buttons = ~((upper << 8) | lower);
+        pads[player].buttons = ~(upper << 8 | lower);
         shell_update_pad_mode(player);
         pads[player].axes[0] = packet[6];
         pads[player].axes[1] = packet[7];
@@ -177,22 +180,21 @@ static void input_packet(uint32 player)
     }
     else
     {
-        pads[player].buttons = 0u;
+        pads[player].buttons = 0;
         pads[player].mode = 3;
     }
 }
 
 static void input_bit(BUTTON_EVENT *event, uint32 player, uint32 shift)
 {
-    uint32 raw = pads[player].buttons;
-    uint32 old_value = event->cur;
-    uint32 value = (raw >> shift) & 1;
-    event->prev = (uint8)old_value;
-    event->cur = (uint8)value;
-    input_changed(event, old_value, value);
+    uint32 was_pressed = event->cur;
+    uint32 pressed = pads[player].buttons >> shift & 1;
+    event->prev = (uint8)was_pressed;
+    event->cur = (uint8)pressed;
+    input_changed(event, was_pressed, pressed);
 }
 
-static uint32 input_axis_value(uint32 raw, uint32 player, uint32 axis, uint32 high)
+static uint32 input_axis_pressed(uint32 raw, uint32 player, uint32 axis, uint32 high)
 {
     if (raw == 0 || pads[player].mode - 1 >= 2)
         return 0;
@@ -203,49 +205,44 @@ static uint32 input_axis_value(uint32 raw, uint32 player, uint32 axis, uint32 hi
 
 static void input_axis_event(BUTTON_EVENT *event, uint32 player, uint32 axis, uint32 high, uint32 shared)
 {
-    uint32 old_value = event->cur;
     uint32 raw = pads[player].buttons;
-    uint32 value, previous;
-    event->prev = (uint8)old_value;
-    value = input_axis_value(raw, player, axis, high);
-    if (shared != 0 && value == 0)
+    uint32 pressed, prev;
+    event->prev = event->cur;
+    pressed = input_axis_pressed(raw, player, axis, high);
+    if (shared != 0 && pressed == 0)
     {
-        raw = pads[player + 1].buttons;
-        value = input_axis_value(raw, player + 1, axis, high);
+        pressed = input_axis_pressed(pads[player + 1].buttons, player + 1, axis, high);
     }
-    previous = event->prev;
-    event->cur = (uint8)value;
-    input_changed(event, previous, value);
+    prev = event->prev;
+    event->cur = (uint8)pressed;
+    input_changed(event, prev, pressed);
 }
 
 static void input_shared_bit(BUTTON_EVENT *event, uint32 mask)
 {
-    uint32 old_value = event->cur;
-    uint32 raw, value, current, previous;
-    event->prev = (uint8)old_value;
+    uint32 raw, pressed;
+    event->prev = event->cur;
     if (mask == 1)
         raw = (uint8)pads[0].buttons;
     else
         raw = pads[0].buttons;
-    value = (raw & mask) != 0;
-    if (value == 0)
+    pressed = (raw & mask) != 0;
+    if (pressed == 0)
     {
         if (mask == 1)
             raw = (uint8)pads[1].buttons;
         else
             raw = pads[1].buttons;
-        value = (raw & mask) != 0;
+        pressed = (raw & mask) != 0;
     }
-    event->cur = (uint8)value;
-    current = event->cur;
-    previous = event->prev;
-    input_changed(event, previous, current);
+    event->cur = (uint8)pressed;
+    input_changed(event, event->prev, event->cur);
 }
 
 void shell_poll_input(void)
 {
     static const uint32 masks[14] = {0x1000, 0x4000, 0x8000, 0x2000, 4, 1, 0x10, 0x40, 0x80, 0x20, 8, 2, 0x800, 0x100};
-    uint32 player, index;
+    uint32 player, idx;
     FUNCTION_MARKER(0x8005D590, "SHELL.BIN");
     input_packet(0);
     input_packet(1);
@@ -261,14 +258,23 @@ void shell_poll_input(void)
         input_bit(event + 6, player, 11);
         input_bit(event + 7, player, 8);
     }
-    for (index = 0; index < 14; ++index)
+    for (idx = 0; idx < 14; ++idx)
     {
-        input_shared_bit(&pads[0].events[index], masks[index]);
-        input_shared_bit(&pads[1].events[index], masks[index]);
+        input_shared_bit(&pads[0].events[idx], masks[idx]);
+        input_shared_bit(&pads[1].events[idx], masks[idx]);
     }
-    for (index = 0; index < 4; ++index)
+    for (idx = 0; idx < 4; ++idx)
     {
-        input_axis_event(&pads[0].events[14 + index], 0, index >> 1, index & 1, 1);
-        input_axis_event(&pads[1].events[14 + index], 0, index >> 1, index & 1, 1);
+        input_axis_event(&pads[0].events[14 + idx], 0, idx >> 1, idx & 1, 1);
+        input_axis_event(&pads[1].events[14 + idx], 0, idx >> 1, idx & 1, 1);
     }
+}
+
+void start_module_pads(void)
+{
+    static uint8 packets[2][36];
+    PadInitDirect(packets[0], packets[1]);
+    if (!xport_input_init())
+        runtime_error("Main PAD initialization failed", 0x80037060);
+    PadStartCom();
 }
