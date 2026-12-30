@@ -1,4 +1,5 @@
 #include "level2p_match.h"
+#include "lan.h"
 
 #include <stdio.h>
 
@@ -28,6 +29,13 @@ void multiplayer_finish_match(void)
     const char *name;
     sint32 score;
     FUNCTION_MARKER(0x8005F760, "LEVEL2P.BIN");
+    if (online_playing())
+    {
+        if (!multiplayer_match.finished)
+            multiplayer_update_scoreboard(actors.players[lan_slot()]);
+        multiplayer_match.finished = 1;
+        return;
+    }
     if (multiplayer_match.finished)
         return;
     first = &registered_actor_slot(actors.players[0])->player;
@@ -64,7 +72,6 @@ void multiplayer_reset_statistics(void)
 uint32 run_multiplayer(void)
 {
     PSX_RECT rect;
-    uint32 idx;
     uint8 r, g, b;
     FUNCTION_MARKER(0x8005F280, "LEVEL2P.BIN");
     if (player_progress.active_cheats & 8)
@@ -74,10 +81,6 @@ uint32 run_multiplayer(void)
     fflush(stdout);
 #endif
     reset_game_callbacks();
-    for (idx = 0; idx < 4; ++idx)
-    {
-        start_root_counter(0xF2000000 | idx);
-    }
     multiplayer_read_parameters();
     multiplayer_initialize_services();
     multiplayer_after_services();
@@ -89,27 +92,22 @@ uint32 run_multiplayer(void)
     rect.w = 60;
     rect.h = 6;
     ClearImage(&rect, r, g, b);
-    set_game_vblank(multiplayer_vsync_callback);
     while (!(level_disp.scene_flags & 32))
     {
         multiplayer_initialize_disp(level_disp.width, level_disp.height, 400);
         level_assets.tex_variant = (player_progress.active_cheats & 2) != 0;
         multiplayer_run_scene_loop();
     }
-    set_game_vblank(NULL);
     return 0;
 }
 
 uint32 multiplayer_respawn_flagged_players(void)
 {
     FUNCTION_MARKER(0x8005D9F4, "LEVEL2P.BIN");
-    if (level_disp.scene_flags & 0x200)
+    for (uint32 i = 0; i < online_capacity(); ++i)
     {
-        multiplayer_respawn_player(actors.players[0]);
-    }
-    if (level_disp.scene_flags & 0x400)
-    {
-        multiplayer_respawn_player(actors.players[1]);
+        if (level_disp.scene_flags & (0x200u << i))
+            multiplayer_respawn_player(actors.players[i]);
     }
     return 0;
 }
@@ -171,7 +169,7 @@ void multiplayer_queue_directional_voices(uint32 owner)
         case 1:
             port = registered_actor_slot(owner)->player.port;
             flags = registered_actor_slot(owner)->player.flags;
-            other = (port ^ 1) + 4;
+            other = ((port & 1) ^ 1) + 4;
             registered_actor_slot(owner)->player.flags = flags + 0x02000000;
             multiplayer_queue_voice(0, other, 5, 0, 0x20000, 0, 0x16666, 0, 0, 0, 0, 0);
             break;
@@ -184,7 +182,7 @@ void multiplayer_queue_directional_voices(uint32 owner)
         case 3:
             port = registered_actor_slot(owner)->player.port;
             flags = registered_actor_slot(owner)->player.flags;
-            other = (port ^ 1) + 4;
+            other = ((port & 1) ^ 1) + 4;
             registered_actor_slot(owner)->player.flags = flags + 0x06000000;
             multiplayer_queue_voice(0, other, 5, 0, 0x20000, 0, 0x11999, 0, 0, 0, 0, 0);
             multiplayer_queue_voice(3, 0, 12, 0, 0x20000, 0, 0x14CCC, 0, 0, 0, 0, 0);
@@ -194,7 +192,7 @@ void multiplayer_queue_directional_voices(uint32 owner)
         case 4:
             port = registered_actor_slot(owner)->player.port;
             flags = registered_actor_slot(owner)->player.flags;
-            other = (port ^ 1) + 4;
+            other = ((port & 1) ^ 1) + 4;
             registered_actor_slot(owner)->player.flags = flags + 0x04000000;
             multiplayer_queue_voice(0, other, 5, 0, 0x20000, 0, 0x11999, 0, 0, 0, 0, 0);
             multiplayer_queue_voice(6, 0, 0x35, 0, 0x20000, 0, 0x7333, 0, 0, 0, 0, 0);
@@ -203,7 +201,7 @@ void multiplayer_queue_directional_voices(uint32 owner)
         case 5:
             port = registered_actor_slot(owner)->player.port;
             flags = registered_actor_slot(owner)->player.flags;
-            other = (port ^ 1) + 4;
+            other = ((port & 1) ^ 1) + 4;
             registered_actor_slot(owner)->player.flags = flags + 0x02000000;
             multiplayer_queue_voice(0, other, 5, 0, 0x20000, 0, 0xB333, 0, 0, 0, 0, 0);
             break;
@@ -303,7 +301,7 @@ static void multiplayer_score_line(uint32 owner, const char *text, uint32 y)
     uint32 identifier, channel;
     identifier = registered_actor_slot(owner)->player.port + 3 & 0xFF;
     channel = registered_actor_slot(owner)->player.port;
-    multiplayer_add_text(text, 170, y, 128, 128, 128, 0, 0xFFFFFFFF, identifier, (uint32)1 << (channel & 31), 0);
+    multiplayer_add_text(text, 170, y, 128, 128, 128, 0, 0xFFFFFFFF, identifier, (uint32)1 << (channel & 1), 0);
 }
 
 void multiplayer_update_scoreboard(uint32 owner)
@@ -318,16 +316,19 @@ void multiplayer_update_scoreboard(uint32 owner)
         return;
     multiplayer_clear_scoreboard(owner);
     hud = player_hud(registered_actor_slot(owner)->player.port);
-    player = &registered_actor_slot(actors.players[0])->player;
-    name = multiplayer_player_name(player->port);
-    score = player->score;
-    snprintf(hud->scores[0], sizeof(hud->scores[0]), "%-10s %3ld", name, (long)score);
-    player = &registered_actor_slot(actors.players[1])->player;
-    name = multiplayer_player_name(player->port);
-    score = player->score;
-    snprintf(hud->scores[1], sizeof(hud->scores[1]), "%-10s %3ld", name, (long)score);
-    multiplayer_score_line(owner, hud->scores[0], 48);
-    multiplayer_score_line(owner, hud->scores[1], 60);
+    uint32 y = 48;
+    for (uint32 i = 0; i < online_capacity(); ++i)
+    {
+        if (!online_present(i))
+            continue;
+        player = &registered_actor_slot(actors.players[i])->player;
+        name = multiplayer_player_name(player->port);
+        score = player->score;
+        snprintf(hud->scores[i], sizeof(hud->scores[i]), "%-10.10s %3ld", name, (long)score);
+        multiplayer_score_line(owner, hud->scores[i], y);
+        y += 12;
+    }
+
     if (multiplayer_match.limits.time_limit != 0xFFFFFFFF)
     {
         minutes = 0;
@@ -339,7 +340,7 @@ void multiplayer_update_scoreboard(uint32 owner)
             seconds = remaining % 1800 / 30;
         }
         snprintf(hud->clock, sizeof(hud->clock), "TIME     %2lu %02lu", (unsigned long)minutes, (unsigned long)seconds);
-        multiplayer_score_line(owner, hud->clock, 72);
+        multiplayer_score_line(owner, hud->clock, y);
     }
     registered_actor_slot(owner)->player.scoreboard_visible = 1;
 }

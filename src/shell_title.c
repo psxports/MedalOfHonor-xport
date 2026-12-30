@@ -1,4 +1,5 @@
 #include "shell_title.h"
+#include "online.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -199,6 +200,21 @@ void title_event(SCREEN_STATE *scr, uint32 event)
             if (target && shell_name_equal(names[idx], target->name))
                 break;
         }
+#if USE_NET
+        if (idx == 3)
+        {
+            sint32 result = online_menu();
+            title_menu.idle_frames = 960;
+            if (result == ONLINE_BACK)
+                return;
+            if (result == ONLINE_START)
+            {
+                shell_scrs.exit_requested = 1;
+                scr->leave = 1;
+                return;
+            }
+        }
+#endif
         if (idx < 4)
         {
             shell_fade_out();
@@ -232,6 +248,16 @@ uint32 title_input(SCREEN_STATE *scr)
     {
         title_menu.demo_requested = 1;
         return 10;
+    }
+    if (getenv("MOH_LAN_TRACE") && scr->sel)
+    {
+        static sint32 last = -1;
+        if (last != scr->sel->idx)
+        {
+            last = scr->sel->idx;
+            printf("TITLE %d %s\n", last, scr->sel->target ? scr->sel->target->name : "");
+            fflush(stdout);
+        }
     }
     title_menu.idle_frames -= 1;
     first_button = shell_consume_button(22) & 255;

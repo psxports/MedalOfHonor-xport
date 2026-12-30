@@ -37,7 +37,7 @@ void level_music_transfer_complete(void)
     uint32 head, tail;
     FUNCTION_MARKER(0x8008A6D8, "LEVEL.BIN");
     head = level_files.streams[1].size;
-    tail = level_files.streams[1].consumed;
+    tail = level_files.streams[1].offset;
     if (level_audio.cursor != 0)
     {
         level_audio.cursor = 0;
@@ -48,7 +48,7 @@ void level_music_transfer_complete(void)
         }
         else
         {
-            level_refill_music(1, 0xA000);
+            file_stream_read(0, 1);
         }
     }
     else
@@ -78,19 +78,12 @@ uint32 level_start_music_stream(const char *filename, uint32 filename_bytes)
     sound_set_irq_mode(0);
     SpuSetTransferMode(1);
     level_audio.block = 0;
-    for (;;)
-    {
-        if (level_begin_stream(filename, filename_bytes, 1, 0xA000, level_audio.samples))
-            break;
-        fputs("\nWARNING:Audio Stream failed to read from CD. Retrying might screw it up. Retrying...\n", stdout);
-        stop_disc_service();
-        level_initialize_files();
-    }
+    if (!level_begin_stream(filename, filename_bytes, 1, sizeof(level_audio.samples), level_audio.samples))
+        runtime_error("Cannot open level music", 0);
     size = level_files.streams[1].size;
     level_audio.cursor = 0;
     level_audio.track_bytes = size;
     level_audio.remaining = size;
-    level_wait_for_read();
     require_active_level(1);
     sound_set_transfer_callback(NULL);
     SpuSetTransferStartAddr(level_audio.blocks[0]);
@@ -106,7 +99,7 @@ uint32 level_start_music_stream(const char *filename, uint32 filename_bytes)
     level_audio.cursor = 0;
     level_audio.remaining = size - 0x5000;
     SpuIsTransferCompleted(1);
-    level_refill_music(1, 0xA000);
+    file_stream_read(0, 1);
     SpuSetTransferMode(0);
     sound_set_irq_callback(spu_level_irq_callback);
     sound_set_transfer_callback(spu_level_transfer_callback);
@@ -122,11 +115,10 @@ static void level_rewind_music(void)
     uint32 size;
     FUNCTION_MARKER(0x8008A9E4, "LEVEL.BIN");
     size = level_files.streams[1].size;
-    level_files.streams[1].consumed = 0;
     level_audio.track_bytes = size;
     level_audio.remaining = size;
     level_files.streams[1].offset = 0;
-    level_refill_music(1, 0xA000);
+    file_stream_read(0, 1);
 }
 
 static void level_start_music_voice(uint32 channel)
@@ -197,15 +189,11 @@ void level_stop_music(void)
     require_active_level(1);
     sound_set_transfer_callback(NULL);
     sound_set_irq_callback(NULL);
-    file_set_read_callback(FILE_MODULE_LEVEL, NULL);
     music_stream_close();
     level_files.streams[0].active = 0;
     sound_set_irq_mode(0);
     SpuSetKey(0, 1);
-    level_wait_for_read();
-    cancel_asset_reads();
-    VSync(0);
-    VSync(0);
+    psx_native_poll_events();
     require_active_level(1);
     sound_set_transfer_callback(NULL);
     sound_set_irq_callback(NULL);
@@ -314,7 +302,7 @@ static void level_update_voice_actor(uint32 owner)
     const SCENE_POINT *point;
     FUNCTION_MARKER(0x8005EDF8, "LEVEL.BIN");
     event = &registered_actor_slot(owner)->voice_event;
-    now = VSync(-1);
+    now = level_timing.ticks * FIELDS_PER_STEP;
     age = event->age + 1;
     event->age = age;
     if ((sint32)age >= 1801)
@@ -367,7 +355,7 @@ static void level_update_voice_actor(uint32 owner)
         if (!((uint32)((sint8)event->flags) & 0x80))
             return;
     }
-    if ((sint32)now < (sint32)event->due)
+    if ((sint32)(now - event->due) < 0)
         return;
     voice_result = level_play_voice(event->bank, event->sample, owner, event->volume, event->volume_random, event->pitch, event->pitch_random, 0, 0, 0, 0);
     flags = event->flags;

@@ -3,6 +3,7 @@
 #include <string.h>
 
 #include "actors.h"
+#include "controls.h"
 #include "diagnostics.h"
 #include "geometry.h"
 #include "heap.h"
@@ -23,6 +24,13 @@ void level_shake_camera(uint32 camera, uint32 amplitude, uint32 duration)
 {
     FUNCTION_MARKER(0x80046C50, "LEVEL.BIN");
     ACTOR_CAMERA *tracking = &registered_actor_slot(camera)->camera;
+    /* keep first-person shake above the ground even while crouched */
+    if ((tracking->mode & 0x80) && (sint32)tracking->eye_height < 0)
+    {
+        uint32 limit = (0u - tracking->eye_height) / 2;
+        if (amplitude > limit)
+            amplitude = limit;
+    }
     tracking->shake = (uint16)amplitude;
     tracking->shake_ticks = (uint16)duration;
 }
@@ -156,6 +164,8 @@ static void level_build_view_matrix(uint32 object)
     view->matrix.t[1] = 0;
     view->matrix.t[2] = 0;
     view->matrix.m[2][2] = (sint16)((uint32)forward.vz << 1);
+    if (!(tracking->mode & 0x1800) && (tracking->mode & 0x480))
+        modern_camera(resolve_actor_handle(tracking->target_handle), &view->matrix);
     negative.vx = 0 - view->eye.wrap.x;
     negative.vy = 0 - view->eye.wrap.y;
     negative.vz = 0 - view->eye.wrap.z;
@@ -174,6 +184,17 @@ void level_update_view_matrix(uint32 object)
     FUNCTION_MARKER(0x8004913C, "LEVEL.BIN");
     ACTOR_CAMERA *tracking = &registered_actor_slot(object)->camera;
     src = tracking->mode & 0x1800;
+    MATRIXF mounted;
+    if (!src && (tracking->mode & 0x480) && mounted_view(resolve_actor_handle(tracking->target_handle), &mounted))
+    {
+        for (idx = 0; idx < 3; ++idx)
+        {
+            uint32 eye = (uint32)(sint32)(mounted.t[idx] * 65536.0f);
+            registered_actor_slot(object)->motion.pos.axis[idx] = eye;
+            tracking->focus.axis[idx] = eye + (uint32)(sint32)(mounted.m[2][idx] * (200.0f * 65536.0f));
+            tracking->ahead.axis[idx] = eye + (uint32)(sint32)(mounted.m[0][idx] * (200.0f * 65536.0f));
+        }
+    }
     view = &tracking->view;
     for (idx = 0; idx < 3; ++idx)
     {

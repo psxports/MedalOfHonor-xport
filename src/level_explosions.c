@@ -1,8 +1,13 @@
+#include "hd.h"
 #include "level_explosions.h"
 
 #include <string.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include "lan.h"
 
 #include "actors.h"
+#include "controls.h"
 #include "diagnostics.h"
 #include "effects.h"
 #include "game_main.h"
@@ -43,6 +48,8 @@ uint32 level_create_explosion(uint32 parent, sint32 fire_count, sint32 smoke_cou
     uint32 raw_fire = fire_count, raw_smoke = smoke_count, diameter = radius << 1;
     sint32 idx, random, signed_product, angle = 0, s_fixed, c_fixed;
     FUNCTION_MARKER(0x800719C0, "LEVEL.BIN");
+    if (!parent && !placement)
+        return 0;
     explosion = level_allocate_actor(0, (raw_fire + raw_smoke + 1) * 60 + 100, 0xFFFFFFFF, 0, 1, 0, 0, 0);
     if (!explosion)
         return 0;
@@ -85,11 +92,6 @@ uint32 level_create_explosion(uint32 parent, sint32 fire_count, sint32 smoke_cou
     }
     else
     {
-        if (!placement)
-        {
-            game_heap_release(registered_actor_slot(explosion)->heap_reservation);
-            return 0;
-        }
         pos_x = placement->pos.x;
         registered_actor_slot(explosion)->motion.pos.wrap.x = pos_x << 16;
         pos_y = placement->pos.y;
@@ -460,8 +462,11 @@ static void level_draw_explosion(uint32 object)
             tex.height = particle->height;
             scale = (sint32)grp->motion.explosion.scale >> 4;
             angle = (sint16)particle->angle;
-            if (level_draw_effect_quad(particle->pos.axis, scale, angle, color, &tex, packet_span(packet, sizeof(POLY_FT4)), 4, 0, 0, 1))
+            POLY_FT4 *quad = packet_span(packet, sizeof(POLY_FT4));
+            if (level_draw_effect_quad(particle->pos.axis, scale, angle, color, &tex, quad, 4, 0, 0, 1))
             {
+                if (!bank)
+                    hd_explosion_fire(quad);
                 packet += 40;
                 if (end < packet)
                     goto commit;
@@ -489,7 +494,7 @@ static void level_update_explosion(uint32 object)
         burst->grps[0].motion.explosion.timer = timer;
         if ((sint32)timer <= 0)
         {
-            player = actors.players[0];
+            player = level_closest_player(object);
             explosion_x = registered_actor_slot(object)->motion.pos.wrap.x;
             player_x = registered_actor_slot(player)->motion.pos.wrap.x;
             dx = (sint16)((player_x - explosion_x) >> 16);
@@ -656,7 +661,7 @@ static void level_handle_grenade_commands(uint32 owner)
         return;
     }
     registered_actor_slot(owner)->slot_handle = 0;
-    player = actors.players[0];
+    player = level_closest_player(owner);
     rot_x = registered_actor_slot(sel)->motion.rot.wrap.x;
     rot_y = registered_actor_slot(sel)->motion.rot.wrap.y;
     rot_z = registered_actor_slot(sel)->motion.rot.wrap.z;
@@ -855,6 +860,7 @@ static void level_draw_rocket_trail(uint32 owner)
         x = scr & 0xFFFF;
         y = scr >> 16;
         setXY4(packet, x - size, y - size, x + size, y - size, x - size, y, x + size, y);
+        hd_sprite(packet, owner, bank, particle, 1);
         color = (particle->life << 1) + 10;
         setRGB0(packet, color, color, color);
         AddPrim(ordering + (proj_depth >> 4), packet);
@@ -865,8 +871,6 @@ static uint32 level_projectile_hit(uint32 owner, uint32 projectile_shape, uint32
 {
     PROJECTILE_STATE *shot;
     uint32 kind;
-    uint32 center_coord, pos, midpoint;
-    const ACTOR_SHAPE *shape;
     FUNCTION_MARKER(0x80043E38, "LEVEL.BIN");
     shot = actor_projectile(owner);
 
@@ -891,20 +895,6 @@ static uint32 level_projectile_hit(uint32 owner, uint32 projectile_shape, uint32
         level_play_voice(0, (uint32)((sint32)random_next() >> 15) + 12, owner, 0x20000, 0, 0x10000, 0x4CCD, 0, 0, 0, 0);
     }
     level_remove_actor(owner);
-    if (target_shape >= ACTOR_SHAPE_LIMIT)
-        runtime_error("Projectile contact", target_shape);
-    shape = &registered_actor_slot(target)->shapes[target_shape];
-    pos = registered_actor_slot(owner)->motion.pos.wrap.x;
-    midpoint = (sint32)((shape->center.wrap.x << 16) + pos) >> 1;
-    (void)midpoint;
-    center_coord = shape->center.wrap.y;
-    pos = registered_actor_slot(owner)->motion.pos.wrap.y;
-    midpoint = (sint32)((center_coord << 16) + pos) >> 1;
-    (void)midpoint;
-    center_coord = shape->center.wrap.z;
-    pos = registered_actor_slot(owner)->motion.pos.wrap.z;
-    midpoint = (sint32)((center_coord << 16) + pos) >> 1;
-    (void)midpoint;
     return 1;
 }
 
@@ -1141,6 +1131,7 @@ static void level_draw_tracer(uint32 object)
     proj_depth = xport_gte_read_data(19);
     if ((sint32)proj_depth < 0 || (sint32)proj_depth >> 4 >= 512)
         return;
+    hd_tracer(packet, object, shot->flags & 0x2000 ? shot->launch_pos.axis : registered_actor_slot(object)->motion.frame_pos.axis);
     if (shot->flags & 0x2000)
     {
         x = shot->launch_pos.wrap.x >> 16;
@@ -1232,6 +1223,9 @@ static uint32 level_create_projectile(uint32 owner, uint32 kind, uint32 model, u
     registered_actor_slot(object)->kind = kind;
     roles = registered_actor_slot(object)->roles;
     registered_actor_slot(object)->flags = object_flags | 0x108;
+    // player projectiles also test player bodies in co-op, excluding the shooter at contact
+    if (lan_coop() && registered_actor_slot(owner)->kind == 1)
+        col_mask |= 1;
     registered_actor_slot(object)->col_mask = col_mask;
     registered_actor_slot(object)->roles = roles | 0x200 | role_flags;
     if (registered_actor_slot(owner)->flags & 1 && registered_actor_slot(owner)->player.flags & 0x20000000)
@@ -1254,7 +1248,15 @@ static uint32 level_create_projectile(uint32 owner, uint32 kind, uint32 model, u
     registered_actor_slot(object)->motion.vel.wrap.y = 0;
     registered_actor_slot(object)->motion.vel.wrap.z = 0;
     registered_actor_slot(object)->motion.speed = speed;
-    level_aim_projectile(owner, object, first_bone, second_bone, point, slot, first_anchor, second_anchor, timed);
+    uint32 from_muzzle = !slot && !point && kind != 0x13F3 && aimed_projectile(owner, object, 0);
+    if (!from_muzzle)
+        level_aim_projectile(owner, object, first_bone, second_bone, point, slot, first_anchor, second_anchor, timed);
+    if (lan_coop() && registered_actor_slot(owner)->kind == 1 && getenv("MOH_LAN_TRACE"))
+    {
+        const ACTOR_SLOT *camera = registered_actor_slot(player_camera(owner, 0));
+        const ACTOR_SLOT *bullet = registered_actor_slot(object);
+        printf("SHOT P%u eye %d %d %d origin %d %d %d yaw %d pitch %d\n", registered_actor_slot(owner)->player.port + 1, camera->motion.pos.x >> 16, camera->motion.pos.y >> 16, camera->motion.pos.z >> 16, bullet->motion.pos.x >> 16, bullet->motion.pos.y >> 16, bullet->motion.pos.z >> 16, bullet->motion.rot.y >> 16, bullet->motion.rot.x >> 16);
+    }
     registered_actor_slot(object)->motion.grounded = 0;
     shot->secondary_handle = 0;
     shot->on_fuse = NULL;
@@ -1271,7 +1273,7 @@ static uint32 level_create_projectile(uint32 owner, uint32 kind, uint32 model, u
     {
         src_idx = ((sint8)registered_actor_slot(owner)->inventory.selection.active.slot);
         idx = equipped_weapon_kind(src_idx);
-        if (level_weapons[idx].flags & 2)
+        if (!from_muzzle && (level_weapons[idx].flags & 2))
         {
             rot[0] = (sint16)(uint16)registered_actor_slot(object)->matrix.m[0][2];
             rot[1] = (sint16)(uint16)registered_actor_slot(object)->matrix.m[1][2];

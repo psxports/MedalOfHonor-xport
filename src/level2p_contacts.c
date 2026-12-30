@@ -1,8 +1,11 @@
+#include "hd.h"
+#include "lan.h"
 #include "level2p_contacts.h"
 
 #include <string.h>
 
 #include "actors.h"
+#include "controls.h"
 #include "diagnostics.h"
 #include "game_main.h"
 #include "geometry.h"
@@ -160,9 +163,8 @@ void multiplayer_process_actor_contacts(uint32 head)
             if (owner_roles & 8)
             {
                 events = registered_actor_slot(owner)->events;
-                if (!events)
-                    runtime_error("Missing multiplayer contact events", owner);
-                events(owner, 0);
+                if (events)
+                    events(owner, 0);
             }
         }
     next_col_owner:
@@ -298,7 +300,7 @@ uint32 multiplayer_player_hit(uint32 owner, uint32 damage, uint32 other, uint32 
         random_choice = random_next() * 3;
         choice = (sint32)random_choice >> 15;
         port = registered_actor_slot(owner)->player.port;
-        multiplayer_play_voice(port + 4, choice, owner, 0x10000, 0, 0x8000, 0x1999, 0, 0, 0, 0);
+        multiplayer_play_voice((port & 1) + 4, choice, owner, 0x10000, 0, 0x8000, 0x1999, 0, 0, 0, 0);
     }
     flags = registered_actor_slot(other)->flags;
     if (flags & 1)
@@ -369,7 +371,7 @@ uint32 multiplayer_player_touch(uint32 owner, uint32 other)
     flags = registered_actor_slot(other)->flags;
     if (flags & 1)
     {
-        if (owner == actors.players[1] || registered_actor_slot(owner)->flags & 0x20000000 || flags & 0x20000000)
+        if (registered_actor_slot(owner)->player.port >= registered_actor_slot(other)->player.port || !online_present(registered_actor_slot(other)->player.port) || !online_present(registered_actor_slot(owner)->player.port) || registered_actor_slot(owner)->flags & 0x20000000 || flags & 0x20000000)
             return 0;
         pos_x = registered_actor_slot(owner)->motion.pos.wrap.x;
         other_x = registered_actor_slot(other)->motion.pos.wrap.x;
@@ -645,8 +647,10 @@ void multiplayer_install_scaled_camera(uint32 object)
         actor_matrix.t[2] = 0;
         actor_matrix.t[0] = 0;
         MulMatrix2(&scene, &actor_matrix);
+        modern_viewmodel(object, &actor_matrix);
         memcpy(matrix_words, &actor_matrix, sizeof(matrix_words));
     }
+    hd_weapon_matrix(object, matrix_words);
     rot_xz_yx = matrix_words[1];
     xport_gte_write_control(0, matrix_words[0]);
     xport_gte_write_control(1, rot_xz_yx);
@@ -702,6 +706,7 @@ void multiplayer_install_free_part_transform(ACTOR_PART *part)
     FUNCTION_MARKER(0x8008BC04, "LEVEL2P.BIN");
     memset(&matrix, 0, sizeof(matrix));
     multiplayer_build_scaled_matrix(part->pos.axis, part->rot.axis, part->scale.axis, &matrix);
+    part->matrix = matrix;
     multiplayer_built_scene_matrix_apply(&matrix);
 }
 

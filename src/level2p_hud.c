@@ -1,3 +1,5 @@
+#include "hd.h"
+#include "lan.h"
 #include "level2p_hud.h"
 
 #include "psx_gpu.h"
@@ -159,12 +161,13 @@ static void multiplayer_draw_fade(uint32 owner)
     ACTOR_FADE *fade;
     FUNCTION_MARKER(0x800503D8, "LEVEL2P.BIN");
     fade = actor_fade(owner);
-    uint32 channel = registered_actor_slot(actors.active_player)->player.port;
+    uint32 channel = registered_actor_slot(actors.active_player)->player.port & 1;
     if (!(fade->flags & 8u << (channel & 31)))
         return;
     if (!(fade->flags & 1))
         return;
     setRGB0(&fade->packets.textured[level_disp.packet_idx], fade->r, fade->g, fade->b);
+    hd_style(&fade->packets.textured[level_disp.packet_idx], HD_FILL);
     AddPrim(level_disp.ordering, &fade->packets.textured[level_disp.packet_idx]);
 }
 
@@ -175,6 +178,7 @@ static void multiplayer_draw_scr_flash(uint32 owner)
     fade = actor_fade(owner);
     if (fade->delay)
         return;
+    hd_style(&fade->packets.solid.fill[level_disp.packet_idx], HD_FILL);
     AddPrim(level_disp.ordering, &fade->packets.solid.fill[level_disp.packet_idx]);
     AddPrim(level_disp.ordering, &fade->packets.solid.mode[level_disp.packet_idx]);
 }
@@ -326,8 +330,9 @@ void multiplayer_draw_player_overlay(uint32 owner)
 {
     uint32 channel;
     FUNCTION_MARKER(0x8007CE34, "LEVEL2P.BIN");
-    channel = registered_actor_slot(owner)->player.port;
+    channel = registered_actor_slot(owner)->player.port & 1;
     multiplayer_draw_panels(channel);
+    hd_style(&actor_ammo_icons(owner)[level_disp.packet_idx], HD_RIGHT);
     AddPrim(level_disp.ordering, &actor_ammo_icons(owner)[level_disp.packet_idx]);
 }
 
@@ -335,7 +340,7 @@ void multiplayer_draw_health_ring(uint32 owner)
 {
     FUNCTION_MARKER(0x8005C624, "LEVEL2P.BIN");
     uint32 disabled = level_pause.active;
-    uint32 channel = registered_actor_slot(owner)->player.port;
+    uint32 channel = registered_actor_slot(owner)->player.port & 1;
     if (disabled)
         return;
     uint32 *ordering_table = level_disp.ordering;
@@ -360,6 +365,7 @@ void multiplayer_draw_health_ring(uint32 owner)
         }
         if (!(idx & 1))
         {
+            hd_style(seg, HD_LEFT);
             AddPrim(ordering_table, seg);
         }
         ++idx;
@@ -380,6 +386,7 @@ void multiplayer_draw_health_ring(uint32 owner)
         }
         if (!(idx & 1))
         {
+            hd_style(seg, HD_LEFT);
             AddPrim(ordering_table, seg);
         }
         ++idx;
@@ -423,7 +430,7 @@ void multiplayer_clear_hud_packets(void)
 
 PLAYER_HUD *player_hud(uint32 port)
 {
-    if (port >= 2)
+    if (port >= online_capacity())
         runtime_error("Invalid HUD port", port);
     return &level_text.players[port];
 }
@@ -465,6 +472,8 @@ void multiplayer_draw_panels(uint32 channel)
         for (idx = 0; idx < count; ++idx)
         {
             POLY_F4 *quad = &panel->quads[idx][kind];
+            if (level_pause.active && slot == level_panels.pause_panel[channel])
+                hd_style(quad, HD_FILL);
             AddPrim(level_disp.ordering, quad);
         }
         page = GetTPage(0, panel->blend, 0, 0);
@@ -538,64 +547,71 @@ uint32 multiplayer_draw_radar(uint32 owner, uint32 channel, uint32 *ordering_tab
     for (idx = 0; idx < 2; ++idx)
     {
         LINE_F2 *line = &lines[idx];
+        hd_style(line, HD_LEFT);
         AddPrim(ordering_table, line);
     }
-    other = actors.players[0];
-    if (owner == other)
-        other = actors.players[1];
-    distance = (sint32)multiplayer_radar_distance_fixed(owner, other) >> 16;
-    other_x = registered_actor_slot(other)->motion.pos.wrap.x;
-    owner_x = registered_actor_slot(owner)->motion.pos.wrap.x;
-    delta = other_x - owner_x;
-    point.vy = 0;
-    if (distance >= 0x1401)
+    uint32 marker = 2;
+    for (uint32 i = 0; i < online_capacity(); ++i)
     {
-        point.vx = (sint16)(((sint32)delta >> 16) * 0x1400 / distance);
-        other_z = registered_actor_slot(other)->motion.pos.wrap.z;
-        owner_z = registered_actor_slot(owner)->motion.pos.wrap.z;
-        point.vz = (sint16)(((sint32)(other_z - owner_z) >> 16) * 0x1400 / distance);
-    }
-    else
-    {
-        point.vx = (sint16)((sint32)delta >> 16);
-        other_z = registered_actor_slot(other)->motion.pos.wrap.z;
-        owner_z = registered_actor_slot(owner)->motion.pos.wrap.z;
-        point.vz = (sint16)((sint32)(other_z - owner_z) >> 16);
-    }
-    matrix.m[2][2] = 0x1000;
-    matrix.m[1][1] = 0x1000;
-    matrix.m[0][0] = 0x1000;
-    inverse_yaw = 0 - registered_actor_slot(owner)->motion.rot.wrap.y;
-    RotMatrixY((sint32)inverse_yaw >> 16, &matrix);
-    TransMatrix(&matrix, &translation);
-    SetRotMatrix(&matrix);
-    SetTransMatrix(&matrix);
-    xport_gte_write_data(0, ((uint16)point.vx) | (uint32)(uint16)point.vy << 16);
-    xport_gte_write_data(1, point.vz);
-    xport_gte_execute(0x486012);
-    mac_x = xport_gte_read_data(25);
-    xport_gte_read_data(26);
-    mac_z = xport_gte_read_data(27);
-    other_y = registered_actor_slot(other)->motion.pos.wrap.y;
-    owner_y = registered_actor_slot(owner)->motion.pos.wrap.y;
-    height = (sint32)(owner_y - other_y) >> 18;
-    if (height > 100)
-        height = 100;
-    else if (height < -100)
-        height = -100;
-    scr_x = (mac_x >> 8) + 60;
-    scr_y = ((0 - mac_z) >> 9) + 44;
-    color = 100 - (uint32)height;
-    for (idx = 2; idx < 4; ++idx)
-    {
-        LINE_F2 *line = &lines[idx];
-        if (idx & 1)
-            setXY2(line, scr_x, scr_y - 1, scr_x, scr_y + 1);
+        other = actors.players[i];
+        if (!online_present(i) || other == owner)
+            continue;
+        distance = (sint32)multiplayer_radar_distance_fixed(owner, other) >> 16;
+        other_x = registered_actor_slot(other)->motion.pos.wrap.x;
+        owner_x = registered_actor_slot(owner)->motion.pos.wrap.x;
+        delta = other_x - owner_x;
+        point.vy = 0;
+        if (distance >= 0x1401)
+        {
+            point.vx = (sint16)(((sint32)delta >> 16) * 0x1400 / distance);
+            other_z = registered_actor_slot(other)->motion.pos.wrap.z;
+            owner_z = registered_actor_slot(owner)->motion.pos.wrap.z;
+            point.vz = (sint16)(((sint32)(other_z - owner_z) >> 16) * 0x1400 / distance);
+        }
         else
-            setXY2(line, scr_x - 1, scr_y, scr_x + 1, scr_y);
-        line->rgbc.r = (uint8)~color;
-        line->rgbc.g = (uint8)(color + 32);
-        AddPrim(ordering_table, line);
+        {
+            point.vx = (sint16)((sint32)delta >> 16);
+            other_z = registered_actor_slot(other)->motion.pos.wrap.z;
+            owner_z = registered_actor_slot(owner)->motion.pos.wrap.z;
+            point.vz = (sint16)((sint32)(other_z - owner_z) >> 16);
+        }
+        matrix.m[2][2] = 0x1000;
+        matrix.m[1][1] = 0x1000;
+        matrix.m[0][0] = 0x1000;
+        inverse_yaw = 0 - registered_actor_slot(owner)->motion.rot.wrap.y;
+        RotMatrixY((sint32)inverse_yaw >> 16, &matrix);
+        TransMatrix(&matrix, &translation);
+        SetRotMatrix(&matrix);
+        SetTransMatrix(&matrix);
+        xport_gte_write_data(0, ((uint16)point.vx) | (uint32)(uint16)point.vy << 16);
+        xport_gte_write_data(1, point.vz);
+        xport_gte_execute(0x486012);
+        mac_x = xport_gte_read_data(25);
+        xport_gte_read_data(26);
+        mac_z = xport_gte_read_data(27);
+        other_y = registered_actor_slot(other)->motion.pos.wrap.y;
+        owner_y = registered_actor_slot(owner)->motion.pos.wrap.y;
+        height = (sint32)(owner_y - other_y) >> 18;
+        if (height > 100)
+            height = 100;
+        else if (height < -100)
+            height = -100;
+        scr_x = (mac_x >> 8) + 60;
+        scr_y = ((0 - mac_z) >> 9) + 44;
+        color = 100 - (uint32)height;
+        for (idx = marker; idx < marker + 2; ++idx)
+        {
+            LINE_F2 *line = &lines[idx];
+            if (idx & 1)
+                setXY2(line, scr_x, scr_y - 1, scr_x, scr_y + 1);
+            else
+                setXY2(line, scr_x - 1, scr_y, scr_x + 1, scr_y);
+            line->rgbc.r = (uint8)~color;
+            line->rgbc.g = (uint8)(color + 32);
+            hd_style(line, HD_LEFT);
+            AddPrim(ordering_table, line);
+        }
+        marker += 2;
     }
     next_control = saved_transform[1];
     control = saved_transform[0];
@@ -626,7 +642,7 @@ void multiplayer_init_radar(uint32 channel)
             else
                 setXY2(&lines[idx], 60, 43, 60, 45);
         }
-        for (uint32 idx = 2; idx < 4; ++idx)
+        for (uint32 idx = 2; idx < 8; ++idx)
         {
             game_init_line(&lines[idx]);
             setRGB0(&lines[idx], 255, 32, 32);
@@ -715,6 +731,8 @@ void multiplayer_draw_reticle(uint32 object, uint32 first_bone, uint32 second_bo
     uint32 x0[4], y0[4], x1[4], y1[4];
     FUNCTION_MARKER(0x8007966C, "LEVEL2P.BIN");
 
+    if (!classic_controls())
+        return;
     ordering = level_disp.ordering;
     packet = multiplayer_packet_cursor(level_disp.packet_idx, &limit);
     limit -= 16;
@@ -901,6 +919,8 @@ void multiplayer_register_ammo_text(uint32 owner)
     PLAYER_HUD *hud;
     uint32 mask;
     FUNCTION_MARKER(0x80046C6C, "LEVEL2P.BIN");
+    if (online_playing() && registered_actor_slot(owner)->player.port != lan_slot())
+        return;
     hud = player_hud(registered_actor_slot(owner)->player.port);
     POLY_FT4 *icons = actor_ammo_icons(owner);
     for (uint32 i = 0; i < 2; ++i)
@@ -914,9 +934,9 @@ void multiplayer_register_ammo_text(uint32 owner)
     hud->loaded[2] = 0;
     hud->reserve[3] = 0;
     multiplayer_update_ammo_text(owner);
-    mask = 1u << (registered_actor_slot(owner)->player.port & 31);
+    mask = 1u << (registered_actor_slot(owner)->player.port & 1);
     multiplayer_add_text(hud->reserve, 0x1C5, 0x12, 100, 100, 100, 0, 0xFFFFFFFF, 0xFF, mask, 0);
-    mask = 1u << (registered_actor_slot(owner)->player.port & 31);
+    mask = 1u << (registered_actor_slot(owner)->player.port & 1);
     multiplayer_add_text(hud->loaded, 0x17C, 0x12, 100, 100, 100, 0, 0xFFFFFFFF, 0xFF, mask, 0);
     multiplayer_update_ammo_icon(owner);
 }
@@ -1093,6 +1113,10 @@ sint32 multiplayer_draw_text(uint32 *ordering_table, uint32 packet_idx, uint32 c
                             spr->rgbc.b = text_row->b;
                             spr->p[0].attr = (uint16)clut;
                             ++count;
+                            if (online_playing() && text_row->id >= 240 && text_row->id < 244 && text_row->y == 32)
+                                hd_style(spr, HD_NAME + text_row->id - 240);
+                            else if (text_row->text == level_text.players[channel].loaded || text_row->text == level_text.players[channel].reserve)
+                                hd_style(spr, HD_RIGHT);
                             AddPrim(ordering_table, spr);
                             cursor += 20;
                         }

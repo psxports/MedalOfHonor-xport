@@ -1,6 +1,7 @@
 #include "level_parts.h"
 
 #include "actors.h"
+#include "hd.h"
 #include "animation.h"
 #include "diagnostics.h"
 #include "effects.h"
@@ -409,7 +410,7 @@ void level_detach_actor_parts(uint32 owner, uint32 flags, uint32 bone)
                 goto next;
             if (part->playback.material->identity != 0x61282777)
                 goto next;
-            player = actors.players[0];
+            player = level_closest_player(owner);
             point.vx = (sint16)(registered_actor_slot(player)->motion.pos.wrap.x >> 16);
             player_height = registered_actor_slot(player)->col_height;
             player_y = registered_actor_slot(player)->motion.pos.wrap.y;
@@ -441,7 +442,7 @@ void level_detach_actor_parts(uint32 owner, uint32 flags, uint32 bone)
                 goto next;
             if (part->playback.material->identity != 0x61282777)
                 goto next;
-            player = actors.players[0];
+            player = level_closest_player(owner);
             owner_x = (sint16)(registered_actor_slot(owner)->motion.pos.wrap.x >> 16);
             player_x = (sint16)(registered_actor_slot(player)->motion.pos.wrap.x >> 16);
             point.vy = 0;
@@ -451,7 +452,7 @@ void level_detach_actor_parts(uint32 owner, uint32 flags, uint32 bone)
             point.vz = player_z - owner_z;
             slot_normalize(&point);
             angle = ratan2(point.vx, point.vz);
-            distance = level_approximate_distance_xz(owner, actors.players[0]) - 700;
+            distance = level_approximate_distance_xz(owner, player) - 700;
             if ((sint32)distance < 0)
                 distance = 0;
             speed = (distance >> 4) + 50;
@@ -466,7 +467,7 @@ void level_detach_actor_parts(uint32 owner, uint32 flags, uint32 bone)
             }
             goto detached;
         }
-        if (part->flags & 0x20)
+        if (part->flags & 0x20 || (idx == 1 && hd_keep_helmet(owner)))
             goto next;
         if (!part->bone)
         {
@@ -568,7 +569,7 @@ void level_update_detached_parts(uint32 owner)
                 }
             }
         }
-        else if (flags & 1 && level_actor_property(0xD, owner) == 0xFFFFFFFF)
+        else if (flags & 1 && level_actor_property(0xD, owner) == 0xFFFFFFFF && !(idx == 1 && hd_keep_helmet(owner)))
         {
             replacement = profile->replacement;
             if (replacement)
@@ -667,8 +668,7 @@ static void level_pose_slot(uint32 owner, const MODEL_INSTANCE *playback, ACTOR_
     uint32 quat_xy, quat_zw, rot_x, rot_y, rot_z, quat_zy, matrix_zz, axis_bone, qx, qy, qz, qw;
     uint32 twice_qx, twice_qy, twice_qw, qz_sq, qw_sq, x, y, z;
     FUNCTION_MARKER(0x8005081C, "LEVEL.BIN");
-    uint32 has_playback = playback->present;
-    if (!part)
+    if (!part || !playback || !playback->present)
         return;
 
     part->prev_pos.wrap.x = part->pos.wrap.x;
@@ -757,8 +757,6 @@ static void level_pose_slot(uint32 owner, const MODEL_INSTANCE *playback, ACTOR_
     }
     else
     {
-        if (!has_playback)
-            runtime_error("Missing model for attachment", 0x8008DABC);
         level_model_slot(owner, playback, bone, &axis_start, NULL, NULL);
         part->pos.wrap.x = (uint32)axis_start.vx << 16;
         part->pos.wrap.y = (uint32)axis_start.vy << 16;
@@ -772,24 +770,16 @@ static void level_pose_slot(uint32 owner, const MODEL_INSTANCE *playback, ACTOR_
         if (!bone)
             return;
         axis_bone = part->axis_bones[2];
-        if (!has_playback)
-            runtime_error("Missing model for attachment", 0x8008DABC);
         level_model_slot(owner, playback, axis_bone, &axis_start, NULL, NULL);
         axis_bone = part->axis_bones[3];
-        if (!has_playback)
-            runtime_error("Missing model for attachment", 0x8008DABC);
         level_model_slot(owner, playback, axis_bone, &axis_end, NULL, NULL);
         primary.vx = (uint32)(uint16)axis_end.vx - (uint16)axis_start.vx;
         primary.vy = (uint32)(uint16)axis_end.vy - (uint16)axis_start.vy;
         primary.vz = (uint32)(uint16)axis_end.vz - (uint16)axis_start.vz;
         slot_normalize(&primary);
         axis_bone = part->axis_bones[0];
-        if (!has_playback)
-            runtime_error("Missing model for attachment", 0x8008DABC);
         level_model_slot(owner, playback, axis_bone, &axis_start, NULL, NULL);
         axis_bone = part->axis_bones[1];
-        if (!has_playback)
-            runtime_error("Missing model for attachment", 0x8008DABC);
         level_model_slot(owner, playback, axis_bone, &axis_end, NULL, NULL);
         secondary.vx = (uint32)(uint16)axis_end.vx - (uint16)axis_start.vx;
         secondary.vy = (uint32)(uint16)axis_end.vy - (uint16)axis_start.vy;
@@ -924,7 +914,9 @@ static void level_draw_actor_model(uint32 object, uint32 depth_bias)
         level_install_actor_matrix(object);
     ordering_table = level_disp.ordering;
     buffer_idx = level_disp.packet_idx;
+    uint32 start = level_packets.cursor;
     visible = level_draw_model(&registered_actor_slot(object)->playback, ordering_table, buffer_idx, depth_bias, actor_model_ordering(object));
+    hd_actor(object, &registered_actor_slot(object)->playback, visible ? start : level_packets.cursor);
     flags = registered_actor_slot(object)->flags;
     registered_actor_slot(object)->visibility.draw_result = visible;
     if (flags & 0x8000)
@@ -963,13 +955,14 @@ void level_draw_model_actor(uint32 object)
         level_refresh_col_bounds(object);
     if (!draw)
     {
+        hd_actor(object, &registered_actor_slot(object)->playback, level_packets.cursor);
         level_age_hidden_actor(object);
         return;
     }
     owner = actors.cameras[0];
     handle = registered_actor_slot(owner)->view_handle;
     if (handle)
-        actor = actor_id(actor_slot(handle & 0xFFFF));
+        actor = resolve_actor_handle(handle);
     if (actor == object)
         return;
     if (registered_actor_slot(object)->flags & 1)
@@ -1007,8 +1000,9 @@ static void level_install_part_transform(ACTOR_PART *part)
     SetTransMatrix(&matrix);
 }
 
-static void level_draw_model_part(ACTOR_PART *part)
+static void level_draw_model_part(uint32 owner, uint32 index)
 {
+    ACTOR_PART *part = &registered_actor_slot(owner)->parts[index];
     uint32 *ordering_table, packet_idx;
     FUNCTION_MARKER(0x8006D460, "LEVEL.BIN");
     if (!(part->flags & 1))
@@ -1019,7 +1013,9 @@ static void level_draw_model_part(ACTOR_PART *part)
         level_install_free_part_transform(part);
     ordering_table = level_disp.ordering;
     packet_idx = level_disp.packet_idx;
+    uint32 start = level_packets.cursor;
     level_draw_model(&part->playback, ordering_table, packet_idx, 0x80, NULL);
+    hd_part(owner, index, start);
 }
 
 void level_draw_model_parts(uint32 owner)
@@ -1029,7 +1025,9 @@ void level_draw_model_parts(uint32 owner)
     count = registered_actor_slot(owner)->part_count;
     for (idx = 0; idx < count; ++idx)
     {
-        level_draw_model_part(&registered_actor_slot(owner)->parts[idx]);
+        if (idx == 1 && hd_keep_helmet(owner) && level_actor_property(0xD, owner) == 0xFFFFFFFF)
+            continue;
+        level_draw_model_part(owner, idx);
     }
 }
 

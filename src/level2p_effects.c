@@ -1,3 +1,5 @@
+#include "hd.h"
+#include "hud.h"
 #include "level2p_effects.h"
 
 #include <string.h>
@@ -366,6 +368,14 @@ void multiplayer_draw_impact_marks(void)
             multiplayer_initialize_impact_packet(packet, mark->u, mark->v, mark->width, mark->height, mark->clut_x, mark->clut_y);
             mark->flags &= ~bit;
         }
+        if (xport_hd)
+        {
+            /* the HD projection clips all four world vertices against the actual viewport */
+            setXY4(packet, 0, 0, 1, 0, 0, 1, 1, 1);
+            hd_mark(packet, mark->vertices);
+            AddPrim(ordering_table + 1, packet);
+            continue;
+        }
         flags = xport_gte_read_control(31);
         xport_gte_execute(0x1400006);
         if ((sint32)flags < 0 && flags & 0x7FF98000)
@@ -491,14 +501,15 @@ void multiplayer_draw_muzzle_flash(struct MUZZLE_FLASH *effect)
     SVECTOR point;
     MATRIX matrix;
     uint32 pos[3], origin[3];
-    uint32 owner_flags, camera_y, packet_idx, angle, has_playback, owner, camera, height, *rot, *scale, bone;
+    uint32 owner_flags, camera_y, packet_idx, angle, owner, camera, height, *rot, *scale, bone;
     POLY_FT4 *poly;
     uint32 handle;
     sint32 life;
     MATRIX *matrix_ref = NULL;
     FUNCTION_MARKER(0x80068F0C, "LEVEL2P.BIN");
     life = (sint16)effect->life;
-    if (life <= 0)
+    owner = effect_owner(effect);
+    if (life <= 0 || !live_actor(owner) || !(effect->slot ? effect->slot->playback.present : registered_actor_slot(owner)->playback.present))
     {
         effect->life = 0;
         return;
@@ -511,36 +522,32 @@ void multiplayer_draw_muzzle_flash(struct MUZZLE_FLASH *effect)
     {
         multiplayer_transform_model_point(effect->slot, effect->bone, &point);
     }
-    else
+    else if (!aimed_muzzle(owner, 1, &point))
     {
-        owner = effect_owner(effect);
         owner_flags = registered_actor_slot(owner)->flags;
         if (owner_flags & 1)
         {
-            owner = effect_owner(effect);
             handle = registered_actor_slot(owner)->view_handle;
             camera = resolve_actor_handle(handle);
+            if (!camera)
+            {
+                effect->life = 0;
+                return;
+            }
             origin[0] = registered_actor_slot(camera)->motion.pos.wrap.x;
             height = registered_actor_slot(camera)->camera.eye_height;
             camera_y = registered_actor_slot(camera)->motion.pos.wrap.y;
             origin[1] = camera_y - (height << 16);
             origin[2] = registered_actor_slot(camera)->motion.pos.wrap.z;
-            owner = effect_owner(effect);
             rot = registered_actor_slot(owner)->motion.rot.axis;
-            owner = effect_owner(effect);
             scale = registered_actor_slot(owner)->scale.axis;
             memset(&matrix, 0, sizeof(matrix));
             multiplayer_build_scaled_matrix(origin, rot, scale, &matrix);
             matrix_ref = &matrix;
         }
-        owner = effect_owner(effect);
         bone = effect->bone;
-        has_playback = registered_actor_slot(owner)->playback.present;
         SVECTOR flash_offset = {effect->offset.x, effect->offset.y, effect->offset.z, 0};
         multiplayer_model_slot(owner, &registered_actor_slot(owner)->playback, bone, &point, &flash_offset, matrix_ref);
-        /* TODO establish the gameplay invariant that guarantees a produced point */
-        if (!has_playback)
-            runtime_error("Effect owner has no point-producing model", 0x80068F0C);
     }
     pos[0] = (uint32)point.vx << 16;
     pos[2] = (uint32)point.vz << 16;
@@ -550,7 +557,8 @@ void multiplayer_draw_muzzle_flash(struct MUZZLE_FLASH *effect)
         runtime_error("Muzzle flash buffer", packet_idx);
     poly = &effect->packets[packet_idx];
     multiplayer_draw_effect_quad(pos, 0x800, angle, color, &effect->tex, poly, 0, 0, 0, 1);
-    --effect->life;
+    if (!level_pause.active)
+        --effect->life;
 }
 
 void multiplayer_trigger_muzzle_flash(struct MUZZLE_FLASH *effect)

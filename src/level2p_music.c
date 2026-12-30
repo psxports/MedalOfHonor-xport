@@ -44,7 +44,7 @@ void multiplayer_music_transfer_complete(void)
     uint32 head, tail;
     FUNCTION_MARKER(0x80089188, "LEVEL2P.BIN");
     head = level_files.streams[1].size;
-    tail = level_files.streams[1].consumed;
+    tail = level_files.streams[1].offset;
     if (level_audio.cursor != 0)
     {
         level_audio.cursor = 0;
@@ -55,7 +55,7 @@ void multiplayer_music_transfer_complete(void)
         }
         else
         {
-            multiplayer_refill_music(1, 0xA000);
+            file_stream_read(1, 1);
         }
     }
     else
@@ -83,11 +83,10 @@ static void multiplayer_rewind_music(void)
     uint32 size;
     FUNCTION_MARKER(0x80089494, "LEVEL2P.BIN");
     size = level_files.streams[1].size;
-    level_files.streams[1].consumed = 0;
     level_audio.track_bytes = size;
     level_audio.remaining = size;
     level_files.streams[1].offset = 0;
-    multiplayer_refill_music(1, 0xA000);
+    file_stream_read(1, 1);
 }
 
 static void multiplayer_start_music_voice(uint32 channel)
@@ -134,19 +133,12 @@ uint32 multiplayer_start_music_stream(const char *filename, uint32 filename_byte
     sound_set_irq_mode(0);
     SpuSetTransferMode(1);
     level_audio.block = 0;
-    for (;;)
-    {
-        if (multiplayer_begin_stream(filename, filename_bytes, 1, 0xA000, level_audio.samples))
-            break;
-        fputs("\nWARNING:Audio Stream failed to read from CD. Retrying might screw it up. Retrying...\n", stdout);
-        stop_disc_service();
-        multiplayer_initialize_files();
-    }
+    if (!multiplayer_begin_stream(filename, filename_bytes, 1, sizeof(level_audio.samples), level_audio.samples))
+        runtime_error("Cannot open level music", 1);
     size = level_files.streams[1].size;
     level_audio.cursor = 0;
     level_audio.track_bytes = size;
     level_audio.remaining = size;
-    multiplayer_wait_for_read();
     require_active_level(2);
     sound_set_transfer_callback(NULL);
     SpuSetTransferStartAddr(level_audio.blocks[0]);
@@ -162,7 +154,7 @@ uint32 multiplayer_start_music_stream(const char *filename, uint32 filename_byte
     level_audio.cursor = 0;
     level_audio.remaining = size - 0x5000;
     SpuIsTransferCompleted(1);
-    multiplayer_refill_music(1, 0xA000);
+    file_stream_read(1, 1);
     SpuSetTransferMode(0);
     sound_set_irq_callback(spu_level2p_irq_callback);
     sound_set_transfer_callback(spu_level2p_transfer_callback);
@@ -179,15 +171,11 @@ void multiplayer_stop_music(void)
     require_active_level(2);
     sound_set_transfer_callback(NULL);
     sound_set_irq_callback(NULL);
-    file_set_read_callback(FILE_MODULE_MULTIPLAYER, NULL);
     music_stream_close();
     level_files.streams[0].active = 0;
     sound_set_irq_mode(0);
     SpuSetKey(0, 1);
-    multiplayer_wait_for_read();
-    cancel_asset_reads();
-    VSync(0);
-    VSync(0);
+    psx_native_poll_events();
     require_active_level(2);
     sound_set_transfer_callback(NULL);
     sound_set_irq_callback(NULL);

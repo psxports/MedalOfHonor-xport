@@ -1,4 +1,5 @@
 #include "actors.h"
+#include "lan.h"
 
 #include <string.h>
 
@@ -729,14 +730,34 @@ uint32 actor_id(const ACTOR_SLOT *slot)
 
 uint32 resolve_actor_handle(uint32 handle)
 {
-    return handle ? actor_id(actor_slot(handle & 0xFFFF)) : 0;
+    return actor_handle_expired(handle) ? 0 : (handle & 0xFFFF) + 1;
+}
+
+uint32 live_actor(uint32 object)
+{
+    if (!object || object > actors.count)
+        return 0;
+    const ACTOR_SLOT *slot = &actors.slots[object - 1];
+    return slot->occupied && !slot->pending_removal && !(slot->flags & 0x80000) ? object : 0;
+}
+
+/* scripts can supply literal slot numbers, but cached targets must survive slot reuse */
+uint32 animation_actor(uint32 value)
+{
+    return live_actor(value >> 16 ? resolve_actor_handle(value) : value);
+}
+
+uint32 animation_actor_handle(uint32 value)
+{
+    uint32 object = animation_actor(value);
+    return object ? actor_slot_handle(&actors.slots[object - 1]) : 0;
 }
 
 uint32 actor_handle_expired(uint32 handle)
 {
-    if (!handle)
+    if (!handle || (handle & 0xFFFF) >= actors.count)
         return 1;
-    ACTOR_SLOT *slot = actor_slot(handle & 0xFFFF);
+    const ACTOR_SLOT *slot = &actors.slots[handle & 0xFFFF];
     return !slot->occupied || slot->generation != handle >> 16;
 }
 
@@ -752,6 +773,10 @@ void initialize_actor_slot(uint32 idx)
     ACTOR_SLOT *slot = actor_slot(idx);
     memset(slot, 0, sizeof(*slot));
     slot->occupied = 1;
+    actors.generation = (actors.generation + 1) & 0xFFFF;
+    if (!actors.generation)
+        actors.generation = 1;
+    slot->generation = actors.generation;
     slot->bounds_stamp = 0xFFFFFFFF;
     slot->triggers.current = 0xFFFF;
     slot->triggers.prev = 0xFFFF;
@@ -982,6 +1007,18 @@ void slot_normalize(SVECTOR *vector)
     VectorNormalSS(vector, vector);
 }
 
+uint32 player_camera(uint32 owner, uint32 multiplayer)
+{
+    if (multiplayer || lan_coop())
+    {
+        uint32 view = resolve_actor_handle(registered_actor_slot(owner)->view_handle);
+        if (view || multiplayer)
+            return view;
+        return actors.cameras[registered_actor_slot(owner)->player.port];
+    }
+    return actors.cameras[0];
+}
+
 void transform_slot_point(uint32 owner, const MODEL_INSTANCE *playback, uint32 bone, SVECTOR *output, const SVECTOR *offset, MATRIX *matrix, uint32 multiplayer)
 {
     uint32 saved_transform[8];
@@ -1000,7 +1037,7 @@ void transform_slot_point(uint32 owner, const MODEL_INSTANCE *playback, uint32 b
         output->vz = point[2];
         if (registered_actor_slot(owner)->kind == 1)
         {
-            related = multiplayer ? resolve_actor_handle(registered_actor_slot(owner)->view_handle) : actors.cameras[0];
+            related = player_camera(owner, multiplayer);
             adjusted_y = (uint16)output->vy + ((uint16)registered_actor_slot(related)->camera.eye_height);
             output->vy = (sint16)adjusted_y;
         }
@@ -1068,7 +1105,7 @@ void transform_slot_point(uint32 owner, const MODEL_INSTANCE *playback, uint32 b
         output->vz = (sint16)tz;
         if (registered_actor_slot(owner)->kind == 1)
         {
-            related = multiplayer ? resolve_actor_handle(registered_actor_slot(owner)->view_handle) : actors.cameras[0];
+            related = player_camera(owner, multiplayer);
             adjusted_y = (uint16)output->vy + ((uint16)registered_actor_slot(related)->camera.eye_height);
             output->vy = (sint16)adjusted_y;
         }

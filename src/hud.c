@@ -8,7 +8,13 @@
 
 LEVEL_PANELS level_panels;
 
+#if defined(AP_WIN)
+const char pause_controls[] = "CLICK OR A TO SELECT  ESC TO RESUME";
+#elif defined(AP_WEB)
+const char pause_controls[] = "CLICK TO SELECT  ENTER TO RESUME";
+#else
 const char pause_controls[] = ",X, TO ACCEPT ,START, TO CONTINUE";
+#endif
 const char pause_insert_first[] = "INSERT CONTROLLER 1 AND PRESS ,START,";
 
 LEVEL_PAUSE level_pause;
@@ -266,6 +272,14 @@ uint32 text_buffer_begin(uint32 image, uint32 packet_idx, uint32 *limit)
 }
 
 const char *hud_message(uint32 id)
+{
+    const char *text = hud_try_message(id);
+    if (!text)
+        runtime_error("Invalid message index", id);
+    return text;
+}
+
+const char *hud_try_message(uint32 id)
 {
     static const char *const messages[] = {"IN SHADOW",
                                            "OUT OF SHADOW",
@@ -562,6 +576,6 @@ const char *hud_message(uint32 id)
                                            "THE CARGO DOOR IS LOCKED",
                                            "HALF OF GESTAPO THREAT NEUTRALIZED"};
     if (id >= sizeof(messages) / sizeof(messages[0]))
-        runtime_error("Invalid message index", id);
+        return NULL;
     return messages[id];
 }

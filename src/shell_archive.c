@@ -46,9 +46,6 @@ static uint32 res_file_size(FILE *file, uint32 filename)
 {
     uint32 size;
     long len;
-    if (!asset_reader.ready)
-        runtime_error("Native files are not initialized", filename);
-    asset_reader.status = -1;
     if (!file)
         runtime_error("Cannot open resource file", filename);
     if (fseek(file, 0, SEEK_END) || (len = ftell(file)) < 0 || fseek(file, 0, SEEK_SET))
@@ -88,7 +85,7 @@ const SHELL_DIRECTORY *shell_load_res_directory(const char *filename, SHELL_DIRE
         directory->capacity = required;
     }
     uint8 *archive = directory->file;
-    if (asset_read(file, archive, size) != size)
+    if (xport_fread(archive, 1, size, file) != size)
     {
         fclose(file);
         runtime_error("Short resource file read", 0);

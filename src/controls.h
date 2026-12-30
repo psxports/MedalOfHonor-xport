@@ -50,7 +50,7 @@ typedef struct
 
 typedef struct
 {
-    LEVEL_PAD ports[2];
+    LEVEL_PAD ports[4];
     uint8 vibration_strength;
 } LEVEL_INPUT;
 
@@ -59,5 +59,27 @@ extern LEVEL_INPUT level_input;
 
 void reset_pad_bindings(void);
 uint32 control_mag(uint32 value);
+
+#if defined(AP_WIN) || defined(AP_WEB)
+uint32 modern_pointer(const XportDesktopInput *input, sint32 *out_x, sint32 *out_y);
+#endif
+extern uint32 modern_pause_move;
+extern uint32 modern_active;
+uint32 classic_controls(void);
+void modern_capture(uint32 playing);
+void modern_reset(void);
+void modern_sample(uint32 paused);
+uint32 modern_axis(uint32 port, uint32 axis);
+uint32 modern_action(uint32 port, uint32 action, uint32 edge);
+void modern_weapon(uint32 port, uint32 owner, void (*equip)(uint32), uint32 (*reload)(uint32));
+uint32 modern_throw(uint32 owner, uint32 trigger);
+uint32 modern_aim(uint32 owner);
+#define MOUNT_EYE_BACK 150.0f
+#define MOUNT_EYE_HEIGHT 95.0f
+void look_basis(float yaw, float pitch, MATRIXF *basis);
+uint32 mounted_view(uint32 owner, MATRIXF *basis);
+uint32 modern_look(uint32 owner, uint32 preview, MATRIXF *basis);
+void modern_camera(uint32 owner, MATRIX *matrix);
+void modern_viewmodel(uint32 owner, MATRIX *matrix);
 
 #endif

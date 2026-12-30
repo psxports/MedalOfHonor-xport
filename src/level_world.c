@@ -401,34 +401,6 @@ void level_clear_file_cache(void)
     clear_file_cache();
 }
 
-void level_continue_stream(void)
-{
-    FUNCTION_MARKER(0x800493A8, "LEVEL.BIN");
-    LEVEL_STREAM *level = &level_files.streams[0];
-    if (!level->active || !level_files.resume_level)
-        return;
-    level_files.resume_level = 0;
-    level_read_stream(level->offset, 0x19000, 0);
-}
-
-void level_read_stream(uint32 offset, uint32 bytes, uint32 slot)
-{
-    FUNCTION_MARKER(0x8004977C, "LEVEL.BIN");
-    file_stream_read(0, offset, bytes, slot);
-}
-
-void level_refill_music(uint32 slot, uint32 bytes)
-{
-    FUNCTION_MARKER(0x80049854, "LEVEL.BIN");
-    LEVEL_STREAM *state = &level_files.streams[slot];
-    state->failed = 0;
-    state->remaining = bytes;
-    state->written = 0;
-    level_read_stream(state->offset, 0xA000, 1);
-    level_files.resume_level = 1;
-    file_read_complete();
-}
-
 uint8 *level_begin_stream(const char *filename, uint32 filename_bytes, uint32 slot, uint32 count, uint8 *buffer)
 {
     FUNCTION_MARKER(0x800498B4, "LEVEL.BIN");
@@ -480,23 +452,6 @@ void level_read_parameters(void)
     log_parameters();
 }
 
-void level_initialize_files(void)
-{
-    FUNCTION_MARKER(0x80049410, "LEVEL.BIN");
-    initialize_asset_reader();
-    file_set_read_callback(FILE_MODULE_LEVEL, level_continue_stream);
-}
-
-void level_wait_for_read(void)
-{
-    sint32 status;
-    FUNCTION_MARKER(0x80049A9C, "LEVEL.BIN");
-    do
-    {
-        status = file_poll_read();
-    } while (status > 0);
-}
-
 uint32 level_after_services(void)
 {
     FUNCTION_MARKER(0x8004943C, "LEVEL.BIN");
@@ -506,7 +461,7 @@ uint32 level_after_services(void)
 static char *level_format_file_path(char *path, uint32 capacity, const char *filename, uint32 filename_bytes)
 {
     FUNCTION_MARKER(0x80049444, "LEVEL.BIN");
-    build_disc_path(path, capacity, filename, filename_bytes, 0);
+    asset_cache_path(path, capacity, filename, filename_bytes);
     return path;
 }
 

@@ -1,4 +1,6 @@
 #include "level_actors.h"
+#include "lan.h"
+#include "hd.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -38,11 +40,9 @@ void level_remove_actor(uint32 object)
     SCENE_DESCRIPTOR *desc;
     uint32 flags, retained;
     FUNCTION_MARKER(0x8006B8F0, "LEVEL.BIN");
-    if (!object)
+    if (!live_actor(object))
         return;
     flags = registered_actor_slot(object)->flags;
-    if (flags & 0x80000)
-        return;
     desc = registered_actor_slot(object)->desc;
     registered_actor_slot(object)->flags = flags | 0x80000;
     if (desc)
@@ -63,6 +63,7 @@ void level_remove_actor(uint32 object)
         desc = registered_actor_slot(object)->desc;
         desc->flags &= 0xFFFFFFFE;
     }
+    hd_keep_body(object);
     level_detach_object_voices(object);
     level_unlink_actor(object);
     level_defer_actor_removal(object);
@@ -71,10 +72,13 @@ void level_remove_actor(uint32 object)
         destroy(object);
 }
 
+// keep perception, steering and weapon aim on one target during the update
+static uint32 aim_targets[256];
+
 void level_update_actor_list(uint32 object)
 {
     ACTOR_UPDATE update;
-    uint32 pending[16], depth = 0, next, parent, update_stamp, slot_handle, actor_stamp, parent_stamp, support_flags, contact_events, attached_actor, has_playback;
+    uint32 pending[16], depth = 0, next, parent, update_stamp, slot_handle, actor_stamp, parent_stamp, support_flags, contact_events, attached_actor;
     uint32 axis, rot_delta[3], rotated_offset[3], parent_rot_z, actor_rot_z, motion_delta, actor_rot_x, actor_rot_y, parent_pos, parent_rot_x, prev_rot_y, actor_pos, prev_parent_pos, prev_rot_x, prev_rot_z, parent_rot_y;
     MATRIX matrix;
     uint32 matrix_words[8];
@@ -83,29 +87,35 @@ void level_update_actor_list(uint32 object)
     sint32 relative[3];
     FUNCTION_MARKER(0x8006BA20, "LEVEL.BIN");
     actors.update_stamp += 1;
+    if (lan_coop())
+        memset(aim_targets, 0, sizeof(aim_targets));
     level_process_alert_check();
     while (object)
     {
         update_stamp = actors.update_stamp;
-        next = actor_id(registered_actor_slot(object)->next);
+        next = object <= actors.count ? actor_id(actor_slot(object - 1)->next) : 0;
+        if (!live_actor(object))
+            goto next_actor;
         actor_stamp = registered_actor_slot(object)->update_stamp;
         if (actor_stamp != update_stamp)
         {
             for (;;)
             {
-                parent = resolve_actor_handle(registered_actor_slot(object)->parent_handle);
-                if (!resolve_actor_handle(registered_actor_slot(object)->parent_handle))
+                ACTOR_SLOT *child = registered_actor_slot(object);
+                if (!child->parent_handle)
+                    break;
+                parent = resolve_actor_handle(child->parent_handle);
+                /* detach expired or cyclic supports before pushing another dependency */
+                if (!live_actor(parent) || parent == object || depth >= 16)
                 {
-                    update_stamp = actors.update_stamp;
+                    child->parent_handle = 0;
+                    child->support_flags = 0;
                     break;
                 }
                 parent_stamp = registered_actor_slot(parent)->update_stamp;
                 update_stamp = actors.update_stamp;
                 if (parent_stamp == update_stamp)
                     break;
-                /* reject unsupported depth or cycles before the original sixteen-word area overflows */
-                if (depth >= 16)
-                    runtime_error("Object parent dependency overflow", 0x8006BA20);
                 pending[depth++] = object;
                 object = parent;
             }
@@ -187,46 +197,50 @@ void level_update_actor_list(uint32 object)
             if (update)
             {
                 update(object);
+                if (!live_actor(object))
+                    goto next_actor;
                 slot_handle = registered_actor_slot(object)->slot_handle;
                 registered_actor_slot(object)->frame_flags = 0;
                 registered_actor_slot(object)->action_flags = 0;
                 registered_actor_slot(object)->script_flags = 0;
                 attached_actor = resolve_actor_handle(slot_handle);
-                if (attached_actor)
+                if (slot_handle)
                 {
-                    attached_actor = resolve_actor_handle(registered_actor_slot(object)->slot_handle);
-                    if (actor_handle_expired(registered_actor_slot(object)->slot_handle) || registered_actor_slot(attached_actor)->flags & 0x80000)
-                        registered_actor_slot(object)->slot_handle = 0;
+                    ACTOR_SLOT *attachment = registered_actor_slot(object);
+                    ACTOR_SLOT *host = live_actor(attached_actor) ? registered_actor_slot(attached_actor) : NULL;
+                    if (!host || !host->playback.present)
+                    {
+                        attachment->slot_handle = 0;
+                        attached_actor = 0;
+                    }
                     else
                     {
-                        attached_actor = resolve_actor_handle(registered_actor_slot(object)->slot_handle);
-                        parent = resolve_actor_handle(registered_actor_slot(object)->slot_handle);
-                        bone = registered_actor_slot(object)->slot_bone;
-                        has_playback = registered_actor_slot(attached_actor)->playback.present;
-                        /* a null model leaves the original point output unwritten */
-                        if (!has_playback)
-                            abort();
-                        level_model_slot(parent, &registered_actor_slot(attached_actor)->playback, bone, &point, 0, 0);
-                        registered_actor_slot(object)->motion.pos.wrap.x = (uint32)point.vx << 16;
-                        registered_actor_slot(object)->motion.pos.wrap.y = (uint32)point.vy << 16;
-                        registered_actor_slot(object)->motion.pos.wrap.z = (uint32)point.vz << 16;
+                        bone = attachment->slot_bone;
+                        level_model_slot(attached_actor, &host->playback, bone, &point, 0, 0);
+                        attachment->motion.pos.wrap.x = (uint32)point.vx << 16;
+                        attachment->motion.pos.wrap.y = (uint32)point.vy << 16;
+                        attachment->motion.pos.wrap.z = (uint32)point.vz << 16;
                     }
                 }
-                attached_actor = resolve_actor_handle(registered_actor_slot(object)->slot_handle);
                 if (!attached_actor && !(registered_actor_slot(object)->flags & 0x20000))
                 {
                     contact_events = level_step_actor_physics(object);
-                    if (registered_actor_slot(object)->flags & 5)
+                    if (live_actor(object) && registered_actor_slot(object)->flags & 5)
                         level_check_actor_triggers(object);
-                    if (contact_events)
+                    if (contact_events && live_actor(object))
                     {
                         ACTOR_EVENTS events = registered_actor_slot(object)->events;
                         if (events)
                             events(object, contact_events);
                     }
                 }
-                if (!(registered_actor_slot(object)->flags & 0x80000) && registered_actor_slot(object)->steering.allocation)
+                if (!live_actor(object))
+                    goto next_actor;
+                if (registered_actor_slot(object)->steering.allocation)
+                {
                     level_update_steering(object);
+                    online_sync_npc(object);
+                }
             }
             support_flags = registered_actor_slot(object)->support_flags;
             if (!(support_flags & 2))
@@ -238,6 +252,7 @@ void level_update_actor_list(uint32 object)
         }
         if (registered_actor_slot(object)->kind == 2)
             level_update_view_matrix(object);
+    next_actor:
         object = depth ? pending[--depth] : next;
     }
 }
@@ -327,7 +342,7 @@ void level_release_model_actor(uint32 object)
 void level_insert_after_cameras(uint32 scene)
 {
     FUNCTION_MARKER(0x8006B834, "LEVEL.BIN");
-    ACTOR_SLOT *camera = registered_actor_slot(actors.cameras[0]);
+    ACTOR_SLOT *camera = registered_actor_slot(actors.cameras[lan_coop() ? online_capacity() - 1 : 0]);
     ACTOR_SLOT *actor = registered_actor_slot(scene);
     actor->next = camera->next;
     camera->next = actor;
@@ -474,6 +489,8 @@ uint32 level_allocate_actor(uint32 flags, uint32 extra_bytes, uint32 material_id
             return 0;
     }
     object = level_register_actor();
+    if (!object)
+        goto failed;
     registered_actor_slot(object)->pool_slot = pool_slot;
     registered_actor_slot(object)->heap_reservation = reservation;
     registered_actor_slot(object)->playback.present = (flags & 5) != 0;
@@ -489,18 +506,12 @@ uint32 level_allocate_actor(uint32 flags, uint32 extra_bytes, uint32 material_id
         registered_actor_slot(object)->steering.allocation = 0;
         return object;
     }
+    level_defer_actor_removal(object);
+failed:
     if (reservation)
         game_heap_release(reservation);
     else
-    {
-        /* a pool slot is never a heap block */
-        if (xport_bios_enter_critical())
-            xport_bios_exit_critical();
-#ifdef _DEBUG
-        fputs("WARNING - Attempt to free an invalid or corrupt memory block !\n", stdout);
-        fflush(stdout);
-#endif
-    }
+        level_release_actor_storage(pool_slot, 0);
     return 0;
 }
 
@@ -520,6 +531,55 @@ void level_or_actor_property(uint32 owner, uint32 property_id, uint32 mask)
 {
     FUNCTION_MARKER(0x8005CB00, "LEVEL.BIN");
     level_set_actor_property(owner, property_id, mask | level_actor_property(property_id, owner));
+}
+
+static uint32 active_player(uint32 object)
+{
+    if (!object || !live_actor(object))
+        return 0;
+    const ACTOR_SLOT *p = registered_actor_slot(object);
+    return p->health && !(p->flags & 0x20080000) && online_present(p->player.port);
+}
+
+uint32 level_closest_player(uint32 owner)
+{
+    if (!lan_coop() || !owner)
+        return actors.players[0];
+    const ACTOR_SLOT *actor = registered_actor_slot(owner);
+    uint32 *cached = &aim_targets[actor - actors.slots];
+    if (*cached && active_player(*cached))
+        return *cached;
+    uint32 best = 0;
+    uint64 best_distance = 0;
+    for (uint32 i = 0; i < online_capacity(); ++i)
+    {
+        uint32 candidate = actors.players[i];
+        if (!active_player(candidate))
+            continue;
+        const ACTOR_SLOT *p = registered_actor_slot(candidate);
+        uint64 distance = 0;
+        for (uint32 k = 0; k < 3; ++k)
+        {
+            sint64 delta = ((sint32)p->motion.pos.axis[k] >> 8) - ((sint32)actor->motion.pos.axis[k] >> 8);
+            distance += (uint64)(delta * delta);
+        }
+        if (!best || distance < best_distance)
+        {
+            best_distance = distance;
+            best = candidate;
+        }
+    }
+    if (best && actor->steering.allocation && actors.update_stamp % 30 == 1 && getenv("MOH_LAN_TRACE"))
+        printf("NPC %u at %d %d %d yaw %d target P%u\n", owner, actor->motion.pos.x >> 16, actor->motion.pos.y >> 16, actor->motion.pos.z >> 16, actor->motion.rot.y >> 16, registered_actor_slot(best)->player.port + 1);
+    *cached = best;
+    return best ? best : actors.players[lan_slot()];
+}
+
+uint32 level_aim_target(uint32 owner, uint32 target)
+{
+    if (lan_coop() && owner && target && registered_actor_slot(owner)->steering.allocation && registered_actor_slot(target)->kind == 1)
+        return level_closest_player(owner);
+    return target;
 }
 
 const uint32 *level_read_actor_attribute(uint32 owner, const uint32 *command, uint32 flags)
@@ -546,7 +606,13 @@ const uint32 *level_read_actor_attribute(uint32 owner, const uint32 *command, ui
         else
             target = level_find_actor_by_id(kind, (uint32)(sint32)(sint8)identifier);
     }
+    target = level_aim_target(owner, animation_actor(target));
     mode = (uint8)command[0];
+    if (!target && (mode == 1 || (mode >= 3 && mode <= 6) || mode == 12))
+    {
+        attribute = 0;
+        goto store_value;
+    }
     switch (mode)
     {
         case 1:
@@ -567,14 +633,17 @@ const uint32 *level_read_actor_attribute(uint32 owner, const uint32 *command, ui
             attribute = registered_actor_slot(target)->damage_delay;
             goto store_value;
         case 8:
-            attribute = target;
+            attribute = animation_actor_handle(target);
             goto store_value;
         case 9:
         case 10:
             delta = mode == 9 ? target_delta.bits : sound_delta.bits;
-            distance_actor = mode == 9 ? target : kind;
+            distance_actor = mode == 9 ? target : level_aim_target(owner, animation_actor(kind));
             if (!distance_actor)
-                break;
+            {
+                attribute = 0x7FFF;
+                goto store_value;
+            }
             other_coord = registered_actor_slot(distance_actor)->motion.pos.wrap.x;
             owner_coord = registered_actor_slot(owner)->motion.pos.wrap.x;
             delta[0] = (uint16)((owner_coord - other_coord) >> 16);
@@ -588,7 +657,7 @@ const uint32 *level_read_actor_attribute(uint32 owner, const uint32 *command, ui
             goto store_value;
         case 11:
         case 16:
-            player_id = actors.players[0];
+            player_id = level_closest_player(owner);
             player_flags = registered_actor_slot(player_id)->player.flags;
 
             if (player_flags & 2)
@@ -607,7 +676,7 @@ const uint32 *level_read_actor_attribute(uint32 owner, const uint32 *command, ui
                 attribute = 0 - attribute;
             goto store_value;
         case 13:
-            attribute = owner;
+            attribute = animation_actor_handle(owner);
             goto store_value;
         case 14:
             attribute = (sint32)(sint16)anim_command.playback->clip;
@@ -720,13 +789,13 @@ uint32 level_actor_property(uint32 property, uint32 object)
     switch (property)
     {
         case 0x60:
-            player = actors.players[0];
+            player = level_closest_player(object);
             return registered_actor_slot(player)->playback.material->sound_bank;
         case 0x61:
-            player = actors.players[0];
+            player = level_closest_player(object);
             return registered_actor_slot(player)->roles & 0x400;
         case 0x63:
-            player = actors.players[0];
+            player = level_closest_player(object);
             actor_coord = (uint32)(sint16)(registered_actor_slot(object)->motion.pos.wrap.x >> 16);
             player_coord = (uint32)((sint16)(registered_actor_slot(player)->motion.pos.wrap.x >> 16));
             separation.x = (sint16)(player_coord - actor_coord);
@@ -747,13 +816,13 @@ uint32 level_actor_property(uint32 property, uint32 object)
         case 0x64:
             return registered_actor_slot(object)->visibility.draw_result;
         case 0x65:
-            player = actors.players[0];
+            player = level_closest_player(object);
             return registered_actor_slot(player)->inventory.selection.active.kind;
         case 0x66:
-            player = actors.players[0];
+            player = level_closest_player(object);
             return (uint32)((sint16)registered_actor_slot(player)->streams[0].anim);
         case 0x67:
-            return level_action_held(0, 0);
+            return level_action_held(lan_coop() ? registered_actor_slot(level_closest_player(object))->player.port : 0, 0);
         case 0x68:
             voice = registered_actor_slot(object)->voice_channel;
             if (voice - 1 >= 23)
@@ -765,10 +834,10 @@ uint32 level_actor_property(uint32 property, uint32 object)
         case 0x69:
             return actors.voice_rec;
         case 0x6B:
-            player = actors.players[0];
+            player = level_closest_player(object);
             return registered_actor_slot(player)->roles & 0x800;
         case 0x6C:
-            player = actors.players[0];
+            player = level_closest_player(object);
             return registered_actor_slot(player)->player.flags >> 1 & 1;
         case 0x6D:
             candidate = actor_id(actors.head);
@@ -799,7 +868,7 @@ uint32 level_actor_property(uint32 property, uint32 object)
             }
             return nearby_count;
         case 0x6F:
-            player = actors.players[0];
+            player = level_closest_player(object);
             actor_coord = (uint32)(sint16)(registered_actor_slot(object)->motion.pos.wrap.y >> 16);
             player_coord = (uint32)((sint16)(registered_actor_slot(player)->motion.pos.wrap.y >> 16));
             return actor_coord - player_coord;
@@ -808,13 +877,13 @@ uint32 level_actor_property(uint32 property, uint32 object)
                 runtime_error("Actor material property", property);
             return registered_actor_slot(object)->playback.material->identity;
         case 0x71:
-            initial_angle = (sint16)level_relative_heading(actors.players[0], object);
-            angle = (sint16)level_relative_heading(actors.players[0], object);
+            initial_angle = (sint16)level_relative_heading(level_closest_player(object), object);
+            angle = (sint16)level_relative_heading(level_closest_player(object), object);
             if (initial_angle < 0)
                 angle = -angle;
             if (angle >= 600)
                 return 0;
-            player = actors.players[0];
+            player = level_closest_player(object);
             endpoints[0][0] = registered_actor_slot(player)->motion.pos.wrap.x;
             oy = registered_actor_slot(player)->motion.pos.wrap.y;
             col_height = registered_actor_slot(player)->col_height;
@@ -831,7 +900,7 @@ uint32 level_actor_property(uint32 property, uint32 object)
         case 0x73:
             return level_parameters.stage;
         case 0x74:
-            player = actors.players[0];
+            player = level_closest_player(object);
             script_coord = (uint16)registered_actor_slot(object)->script_pos.x;
             player_coord = (uint32)((sint16)(registered_actor_slot(player)->motion.pos.wrap.x >> 16));
             separation.x = (sint16)(player_coord - script_coord);
@@ -994,8 +1063,7 @@ LEVEL_POOL_SLOT *level_acquire_actor_storage(void)
         level_actor_pools.actors[idx].release_delay = 0xFFFFFFBD;
         level_actor_pools.actors[idx].available = 0;
         model_count = level_actor_pools.model_count;
-        actor_count = level_actor_pools.actor_count;
-        level_actor_pools.occupancy += 1;
+        actor_count = ++level_actor_pools.actor_count;
         level_actor_pools.occupancy = (sint32)actor_count < (sint32)model_count ? model_count : actor_count;
         return &level_actor_pools.actors[idx];
     }
@@ -1028,8 +1096,7 @@ void level_tick_actor_pools(void)
             if (!level_actor_pools.actors[idx].release_delay)
             {
                 model_count = level_actor_pools.model_count;
-                actor_count = level_actor_pools.actor_count;
-                level_actor_pools.occupancy -= 1;
+                actor_count = --level_actor_pools.actor_count;
                 level_actor_pools.occupancy = (sint32)model_count > (sint32)actor_count ? model_count : actor_count;
                 level_reset_actor_slot(idx);
             }
@@ -1087,10 +1154,9 @@ uint32 level_register_actor(void)
                 break;
         }
         if (idx == 256)
-            runtime_error("Actor registry full", idx);
+            return 0;
     }
     initialize_actor_slot(idx);
-    actor_slot(idx)->generation = ++actors.generation;
     return (level_pack_actor_handle(idx, actors.generation) & 0xFFFF) + 1;
 }
 
@@ -1129,6 +1195,13 @@ void level_sweep_actor_slots(void)
             actors.light = 0;
         if (actors.players[0] == object)
             actors.players[0] = 0;
+        for (uint32 i = 1; i < 4; ++i)
+        {
+            if (actors.players[i] == object)
+                actors.players[i] = 0;
+            if (actors.cameras[i] == object)
+                actors.cameras[i] = 0;
+        }
     }
     if (!actors.count)
         return;
@@ -1183,6 +1256,8 @@ uint32 level_nearest_actor_of_kind(uint32 owner, uint32 kind)
     sint32 height_difference;
     uint32 candidate, nearest_distance = 0x7FFF, nearest_actor = 0, owner_coord, candidate_coord, distance;
     FUNCTION_MARKER(0x80057768, "LEVEL.BIN");
+    if (lan_coop() && kind == 1 && registered_actor_slot(owner)->steering.allocation)
+        return level_closest_player(owner);
     candidate = actor_id(actors.head);
     while (candidate)
     {
@@ -1226,6 +1301,8 @@ uint32 level_nearest_actor_by_masks(uint32 owner, uint32 flag_mask, uint32 role_
     {
         uint32 flags_match = flag_mask == 0xFFFFFFFF ? 1 : registered_actor_slot(candidate)->flags & flag_mask;
         uint32 roles_match = role_mask == 0xFFFFFFFF ? 1 : registered_actor_slot(candidate)->roles & role_mask;
+        if (lan_coop() && registered_actor_slot(candidate)->kind == 1 && !active_player(candidate))
+            flags_match = 0;
         if (flags_match && roles_match && candidate != owner && !(registered_actor_slot(candidate)->flags & 0x20080000))
         {
             owner_coord = registered_actor_slot(owner)->motion.pos.wrap.x;
@@ -1368,7 +1445,7 @@ void level_process_alert_check(void)
         return;
     src_actor = resolve_actor_handle(actors.alerts.src_handle);
     listener = resolve_actor_handle(actors.alerts.handles[count - 1]);
-    if (src_actor && listener && !level_actor_handle_expired(actor_slot_handle(registered_actor_slot(src_actor))) && !level_actor_handle_expired(actor_slot_handle(registered_actor_slot(listener))))
+    if (live_actor(src_actor) && live_actor(listener))
     {
         ACTOR_SLOT *src = registered_actor_slot(src_actor);
         if (src->steering.allocation && level_test_visibility(listener, src_actor, 0, src->steering.range, 1, 0))

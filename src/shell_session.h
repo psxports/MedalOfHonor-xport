@@ -15,7 +15,7 @@ typedef struct
 {
     uint32 flow;
     uint32 first_entry;
-    uint32 uniform[2];
+    uint32 uniform[4];
     uint32 stage;
     uint32 mission;
     uint32 unsaved;

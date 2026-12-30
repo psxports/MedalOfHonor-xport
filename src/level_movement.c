@@ -1,4 +1,5 @@
 #include "level_movement.h"
+#include "lan.h"
 
 #include "actors.h"
 #include "controls.h"
@@ -79,6 +80,8 @@ static uint32 player_precision(const PLAYER_STATE *player, uint32 axis_input)
 
 static uint32 player_scaled_axis(const PLAYER_STATE *player, uint32 mode, uint32 axis_input)
 {
+    if (modern_active)
+        return axis_input;
     uint32 flags = player->flags;
     if (flags & 0x100)
         return (uint32)((sint32)axis_input >> 3);
@@ -112,13 +115,13 @@ void level_apply_player_controls(uint32 object, uint32 pad_idx)
     sint16 limit;
     FUNCTION_MARKER(0x8007F300, "LEVEL.BIN");
 
-    camera_object = actors.cameras[0];
+    camera_object = actors.cameras[pad_idx];
     flags = registered_actor_slot(object)->player.flags;
     ACTOR_CAMERA *tracking = &registered_actor_slot(camera_object)->camera;
     registered_actor_slot(object)->player.flags = flags & 0xFFFFFFF3;
-    if (!(flags & 0x20))
+    if (modern_active || !(flags & 0x20))
     {
-        if (registered_actor_slot(object)->player.prev_flags & 0x20)
+        if (!modern_active && (registered_actor_slot(object)->player.prev_flags & 0x20))
         {
             pos_x = registered_actor_slot(object)->player.aim_origin.wrap.x;
             pos_y = registered_actor_slot(object)->player.aim_origin.wrap.y;
@@ -173,7 +176,7 @@ void level_apply_player_controls(uint32 object, uint32 pad_idx)
         registered_actor_slot(object)->player.aim_vel = aim_speed;
     }
     mode = registered_actor_slot(object)->player.sight.mode;
-    if (mode < 2)
+    if (!modern_active && mode < 2)
     {
         if (mode != registered_actor_slot(object)->player.sight.prev_mode)
         {
@@ -281,6 +284,13 @@ void level_apply_player_controls(uint32 object, uint32 pad_idx)
         registered_actor_slot(object)->player.sight.x = (uint16)(mode == 5 ? 0x10E : 0x100);
         registered_actor_slot(object)->player.sight.y = (uint16)(mode == 5 ? 0x73 : 0x83);
     }
+    if (modern_active && mode != 2)
+    {
+        registered_actor_slot(object)->motion.angular_vel.wrap.x = 0;
+        registered_actor_slot(object)->motion.angular_vel.wrap.y = 0;
+        registered_actor_slot(object)->player.sight.x = 256;
+        registered_actor_slot(object)->player.sight.y = 120;
+    }
     yaw_axis = player_scaled_axis(&registered_actor_slot(object)->player, registered_actor_slot(object)->player.sight.mode, player_axis(pad_idx, 3));
     if (yaw_axis + 0x10000 <= 0x20000)
         yaw_input = (sint32)(registered_actor_slot(object)->player.sight.yaw_input + 1) >> 4;
@@ -349,7 +359,7 @@ recenter:
         sight_pitch = (sint32)(sight_pitch * 3 + 1) >> 2;
     registered_actor_slot(object)->player.sight.pitch = sight_pitch;
 finish_look:
-    if (mode - 7 < 2)
+    if (!modern_active && mode - 7 < 2)
         level_update_player_aim(object);
     else
     {
@@ -473,7 +483,7 @@ void level_update_player_hit_recovery(uint32 owner)
 
     FUNCTION_MARKER(0x8007A32C, "LEVEL.BIN");
 
-    src = actors.cameras[0];
+    src = actors.cameras[registered_actor_slot(owner)->player.port];
     port = registered_actor_slot(owner)->player.port;
     old_mode = registered_actor_slot(owner)->player.analog_mode;
     new_mode = level_input.ports[port].analog;
@@ -604,6 +614,8 @@ void level_update_player(uint32 object)
     sint16 anim;
     FUNCTION_MARKER(0x8007A6B0, "LEVEL.BIN");
     pad_idx = registered_actor_slot(object)->player.port;
+    if (!online_present(pad_idx))
+        return;
     analog_mode = registered_actor_slot(object)->player.analog_mode;
     if (analog_mode != (uint32)level_input.ports[pad_idx].analog)
         level_configure_pad(object, pad_idx);
@@ -635,7 +647,7 @@ void level_update_player(uint32 object)
                 registered_actor_slot(object)->player.flags = flags & 0xFFDFFFFF | 0x160;
                 registered_actor_slot(object)->player.target_proj = 0x98F;
             }
-            else if (flags & 0x400000 && level_weapons[registered_actor_slot(object)->inventory.selection.active.kind].can_zoom)
+            else if (!modern_active && flags & 0x400000 && level_weapons[registered_actor_slot(object)->inventory.selection.active.kind].can_zoom)
             {
                 registered_actor_slot(object)->player.flags = flags & 0xFFFFFFBF | 0x200020;
                 registered_actor_slot(object)->player.target_proj = 0x1DB;
@@ -657,6 +669,7 @@ void level_update_player(uint32 object)
             flags &= 0xFF7FFFFF;
     }
     registered_actor_slot(object)->player.flags = flags;
+    modern_weapon(pad_idx, object, level_equip_weapon, level_reload_weapon);
     if (!registered_actor_slot(object)->player.switching_weapon && !registered_actor_slot(object)->player.throw_ticks && level_action_pressed(pad_idx, 2))
         level_begin_weapon_change(object);
     changed = level_actor_property(0x11, object);
@@ -742,7 +755,7 @@ void level_update_player(uint32 object)
         if (registered_actor_slot(object)->player.flags & 0x10000000)
             registered_actor_slot(object)->motion.vel.wrap.y = 0xFFF98000;
     }
-    ACTOR_CAMERA *tracking = &registered_actor_slot(actors.cameras[0])->camera;
+    ACTOR_CAMERA *tracking = &registered_actor_slot(actors.cameras[pad_idx])->camera;
     if (level_action_pressed(pad_idx, 3))
     {
         flags = registered_actor_slot(object)->player.flags;

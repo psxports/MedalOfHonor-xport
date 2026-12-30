@@ -68,90 +68,15 @@ static void level_service_frame(void)
     level_disp.service_phase += 1;
 }
 
-static void level_service_idle(void)
+void level_advance_page(void)
 {
-    FUNCTION_MARKER(0x80090AEC, "LEVEL.BIN");
-    switch ((level_disp.idle_phase))
-    {
-        case 0:
-            level_process_messages();
-            break;
-        case 1:
-            level_retry_pending_spawns();
-            break;
-        case 2:
-            level_service_frame();
-            break;
-        default:
-            level_disp.idle_phase = 0xFFFFFFFF;
-            break;
-    }
-    level_disp.idle_phase += 1;
-}
-
-void level_wait_for_frame(void)
-{
-    uint32 time, toggle, front_idx;
-    sint32 skipped;
-    FUNCTION_MARKER(0x80090B80, "LEVEL.BIN");
-    level_disp.swap_complete = 0;
-    level_disp.swap_armed = 1;
+    /* service each queue once per step instead of spinning until vblank */
     level_service_frame();
-    time = VSync(-1);
-    if (level_disp.prev_vblank == time)
-    {
-        do
-        {
-            level_service_idle();
-            time = VSync(-1);
-        } while (level_disp.prev_vblank == time);
-    }
-    if (level_disp.prev_vblank == time - 1)
-    {
-        do
-        {
-            level_service_frame();
-            time = VSync(-1);
-        } while (level_disp.prev_vblank == time - 1);
-    }
-    toggle = 1 - level_disp.skip_phase;
-    skipped = (sint32)(time - level_disp.prev_vblank + toggle) >> 1;
-    level_disp.skip_phase = toggle;
-    level_timing.remaining_skips = skipped > 0 ? (uint32)skipped - 1 : 0;
-    level_disp.swap_armed = 0;
-    if (!level_disp.swap_complete)
-    {
-        front_idx = level_disp.front_idx;
-        level_disp.swap_complete = 1;
-        front_idx = front_idx == 0;
-        level_disp.front_idx = front_idx;
-        present_frame(&level_disp.disp[front_idx]);
-    }
-    front_idx = level_disp.front_idx;
-    game_put_draw_env(&level_disp.draw[front_idx * 2]);
-    level_disp.prev_vblank = time;
-}
-
-static void level_vblank(void)
-{
-    uint32 front_idx;
-    FUNCTION_MARKER(0x80090D38, "LEVEL.BIN");
-    level_timing.vblank_balance += 1;
-    if (!level_disp.swap_complete && level_disp.swap_armed & 1)
-    {
-        level_disp.swap_complete = 1;
-        level_disp.swap_armed = 0;
-        front_idx = level_disp.front_idx == 0;
-        level_disp.front_idx = front_idx;
-        present_frame(&level_disp.disp[front_idx]);
-    }
-}
-
-void level_vsync_callback(void)
-{
-    if (active_module != 1)
-        runtime_error("Expired LEVEL VBlank callback", 0x80090D38);
-    level_vblank();
+    level_process_messages();
+    level_retry_pending_spawns();
+    level_disp.front_idx ^= 1;
+    present_frame(&level_disp.disp[!level_disp.front_idx]);
+    game_put_draw_env(&level_disp.draw[level_disp.front_idx * 2]);
 }
 
 static void debug_wire_vertices(TSP_REGION *region, uint32 pair, uint16 third_index)
@@ -529,20 +454,15 @@ void level_exit(uint32 mode)
 void level_shutdown(void)
 {
     FUNCTION_MARKER(0x80061600, "LEVEL.BIN");
-    printf("Stopping root counter...\n");
-    psx_root_counter_stop(0xF2000002);
-    printf("Disabling debug counter event...\n");
-    DisableEventPSX(0);
     printf("Resetting GPU...\n");
     ResetGraph(3);
     printf("Stopping callbacks...\n");
     stop_game_callbacks();
     printf("Closing resource files...\n");
-    reset_asset_reader();
+    music_stream_close();
     level_stop_controllers();
     sound_quit_vm();
-    VSync(0);
-    VSync(0);
+    psx_native_poll_events();
     printf("Done shutting down.\n");
 }
 
@@ -572,6 +492,7 @@ static void level_initialize_scene(void)
     level = level_parameters.stage;
     level_timing.frames = 0;
     level_timing.ticks = 0;
+    level_timing.message_fields = 0;
     level_load_scene(mission, level);
     level_disp.draw[0].isbg = 1;
     level_disp.draw[2].isbg = 1;
@@ -595,7 +516,6 @@ static uint32 level_can_run_scene(void)
 uint32 run_single_player(void)
 {
     PSX_RECT rect;
-    uint32 idx;
     uint8 r, g, b;
     FUNCTION_MARKER(0x80064374, "LEVEL.BIN");
     if (player_progress.active_cheats & 8)
@@ -605,10 +525,6 @@ uint32 run_single_player(void)
     fflush(stdout);
 #endif
     reset_game_callbacks();
-    for (idx = 0; idx < 4; ++idx)
-    {
-        start_root_counter(0xF2000000 | idx);
-    }
     level_read_parameters();
     level_initialize_services();
     level_after_services();
@@ -620,14 +536,12 @@ uint32 run_single_player(void)
     rect.w = 60;
     rect.h = 6;
     ClearImage(&rect, r, g, b);
-    set_game_vblank(level_vsync_callback);
     while (!(level_disp.scene_flags & 32))
     {
         level_initialize_disp(level_disp.width, level_disp.height, 400);
         level_assets.tex_variant = (player_progress.active_cheats & 2) != 0;
         level_run_scene_loop();
     }
-    set_game_vblank(NULL);
     return 0;
 }
 
@@ -639,7 +553,6 @@ static void level_initialize_services(void)
     level_init_controllers();
     level_before_graphics();
     level_reset_graphics();
-    level_initialize_files();
     level_initialize_audio();
     level_clear_text();
     level_init_health_ring(0);
@@ -648,7 +561,7 @@ static void level_initialize_services(void)
 
 static void level_run_frame(void)
 {
-    uint32 frame, bypass, active, count, head;
+    uint32 bypass, active;
     FUNCTION_MARKER(0x800616D4, "LEVEL.BIN");
     bypass = level_audio.paused_clock;
     level_timing.frames += 1;
@@ -668,50 +581,35 @@ static void level_run_frame(void)
     level_tick_actor_pools();
     level_sample_controllers();
     if (level_pause.active)
-    {
-        count = level_timing.remaining_skips;
-        level_timing.vblank_balance = 0;
-        if ((sint32)count > 3)
-            count = 3;
-        level_timing.remaining_skips = count;
-        level_timing.frame_skips = count;
-        do
-        {
-            if ((sint32)count > 0)
-                level_sample_controllers();
-            count--;
-        } while ((sint32)count >= 0);
-    }
+        level_timing.message_fields = 0;
     else
     {
-        count = level_timing.remaining_skips;
-        if ((sint32)count > 3)
-            count = 3;
-        level_timing.remaining_skips = count;
-        level_timing.frame_skips = count;
-        do
+        ++level_timing.ticks;
+        level_update_actor_list(actor_id(actors.head));
+        level_process_actor_contacts(actor_id(actors.head));
+        level_update_text();
+        level_timing.message_fields += FIELDS_PER_STEP;
+        if (level_timing.message_fields >= 10)
         {
-            frame = level_timing.ticks;
-            head = actor_id(actors.head);
-            level_timing.ticks = frame + 1;
-            level_update_actor_list(head);
-            level_process_actor_contacts(actor_id(actors.head));
-            level_update_text();
-            if ((sint32)level_timing.remaining_skips > 0)
-                level_sample_controllers();
-            if ((sint32)level_timing.vblank_balance >= 10)
-            {
-                level_timing.vblank_balance -= 20;
-                level_send_without_receiver(0x59, 0, 0, 0);
-            }
-            count = level_timing.remaining_skips - 1;
-            level_timing.remaining_skips = count;
-        } while ((sint32)count >= 0);
-        level_timing.remaining_skips = 0;
+            level_timing.message_fields -= 20;
+            level_send_without_receiver(0x59, 0, 0, 0);
+        }
     }
     level_draw_scene();
     level_update_voices();
     level_scene_tick_hook();
+}
+
+static void level_step(void)
+{
+    if (level_update_pause())
+        level_update_voices();
+    else
+    {
+        level_run_frame();
+        if (level_disp.scene_flags & 0xF5)
+            level_process_messages();
+    }
 }
 
 static void level_run_scene_loop(void)
@@ -750,19 +648,7 @@ life_check:;
     }
     if (level_disp.scene_flags & 0xF7)
         goto life_check;
-frame_loop:
-    if (!level_update_pause())
-    {
-        level_run_frame();
-        if (level_disp.scene_flags & 0xF5)
-            level_process_messages();
-    }
-    else
-    {
-        level_update_voices();
-    }
-    if (!(level_disp.scene_flags & 0xF7))
-        goto frame_loop;
+    run_level_frames(level_step);
     goto life_check;
 change_level:;
     if (level_disp.scene_flags & 8)
@@ -823,7 +709,7 @@ const uint32 *level_read_scene_point(uint32 object, const uint32 *command, uint3
     }
     if (opcode == 6)
     {
-        property = resolve_actor_handle(point->actor_handle);
+        property = animation_actor_handle(point->actor_handle);
         goto store_value;
     }
     if (point->properties[1])
@@ -883,7 +769,7 @@ const uint32 *level_read_scene_point(uint32 object, const uint32 *command, uint3
         }
     }
     distance = level_approximate_distance(delta[0], delta[1], delta[2]);
-    player = actors.players[0];
+    player = level_closest_player(object);
     coord = (sint16)(registered_actor_slot(player)->motion.pos.wrap.x >> 16);
     delta[0] = (sint16)(coord - pos_x);
     coord = (sint16)(registered_actor_slot(player)->motion.pos.wrap.y >> 16);
@@ -924,7 +810,7 @@ const uint32 *level_write_scene_point(uint32 owner, const uint32 *command, uint3
         if (mode == 1)
             scene_point(idx)->properties[0] = operand;
         else if (mode == 6)
-            scene_point(idx)->actor_handle = operand ? actor_slot_handle(registered_actor_slot(operand)) : 0;
+            scene_point(idx)->actor_handle = animation_actor_handle(operand);
     }
     return command + 3;
 }

@@ -1,3 +1,4 @@
+#include "hd.h"
 #include "level2p_terrain.h"
 
 #include <stdio.h>
@@ -371,6 +372,9 @@ uint32 multiplayer_draw_compartment(TSP_REGION *region, uint32 *ordering_table, 
     uint32 cursor, limit;
     FUNCTION_MARKER(0x8008A440, "LEVEL2P.BIN");
     cursor = multiplayer_packet_cursor(buffer, &limit);
+    uint32 scorch = hd_scorch();
+    if (!scorch && hd_terrain(region, idx))
+        return level_packets.cursor;
     terrain.count = 0;
     limit -= 40;
     /* the original stack swap is private to native callees */
@@ -378,6 +382,15 @@ uint32 multiplayer_draw_compartment(TSP_REGION *region, uint32 *ordering_table, 
         multiplayer_walk_visible_tree(region);
     else
         multiplayer_collect_visible_nodes(region);
+    if (scorch)
+    {
+        terrain.colors_changed = 0;
+        multiplayer_draw_tsp_triangles(cursor, limit, region, NULL);
+        if (terrain.colors_changed)
+            hd_forget_region(idx);
+        hd_terrain(region, idx);
+        return level_packets.cursor;
+    }
     if (terrain.debug_mode)
         cursor = multiplayer_draw_debug_triangles(cursor, limit, region, ordering_table, idx);
     else

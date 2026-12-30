@@ -1,13 +1,16 @@
 #include "level_display.h"
+#include "lan.h"
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 #include "actors.h"
+#include "controls.h"
 #include "callbacks.h"
 #include "diagnostics.h"
 #include "game_main.h"
+#include "hd.h"
 #include "hud.h"
 #include "level_hud.h"
 #include "level_music.h"
@@ -107,7 +110,7 @@ static void level_shade_storm_sky(uint32 buffer_idx)
     r = brightness;
     g = brightness;
     b = brightness;
-    if (horizon)
+    if (horizon || xport_hd)
     {
         if (horizon == 1 || horizon == 3 || horizon == 7)
         {
@@ -257,6 +260,7 @@ void level_draw_sky_gradient(void)
     }
     for (idx = 0; idx < 8; ++idx, ++poly)
     {
+        hd_style(poly, HD_SKY);
         AddPrim(&ordering_table[511], poly);
     }
 }
@@ -266,6 +270,14 @@ static void level_draw_moon(uint32 buffer_idx, uint32 *ordering_table)
     uint32 idx;
     POLY_FT4 *poly;
     FUNCTION_MARKER(0x80088280, "LEVEL.BIN");
+    if (xport_hd && buffer_idx < 2)
+    {
+        poly = &level_sky.moon[buffer_idx];
+        setXY4(poly, 0, 0, 1, 0, 0, 1, 1, 1);
+        hd_mark(poly, level_sky.corners);
+        AddPrim(&ordering_table[510], poly);
+        return;
+    }
     for (idx = 0; idx < 3; ++idx)
     {
         const SVECTOR *point = &level_sky.corners[idx];
@@ -341,6 +353,9 @@ uint32 level_draw_background(void)
             if (b > 32)
                 b -= 32;
         }
+        /* preserve the original random stream, HD submits the sky independently */
+        if (xport_hd)
+            continue;
         tile->p[0].xy = xport_gte_read_data(14);
         setRGB0(tile, r, g, b);
         if (!grp_count)
@@ -430,23 +445,25 @@ static void level_finish_drawing(void)
     {
         ++level_timing.draw_polls;
     }
-    level_wait_for_frame();
+    level_advance_page();
 }
 
 static void level_submit_scene(void)
 {
     FUNCTION_MARKER(0x800504F8, "LEVEL.BIN");
     level_finish_drawing();
-    DrawOTag(&level_disp.tables[!level_disp.front_idx][0][511]);
+    hd_ordering_table(&level_disp.tables[!level_disp.front_idx][0][511], &level_disp.draw[level_disp.front_idx * 2], 0);
 }
 
 static void level_begin_scene(uint32 view)
 {
     uint32 proj, elapsed;
     FUNCTION_MARKER(0x80050548, "LEVEL.BIN");
-    proj = registered_actor_slot(actors.players[0])->player.proj;
+    proj = registered_actor_slot(actors.players[0])->player.proj + 40 * modern_aim(actors.players[0]);
     level_disp.proj = proj;
     SetGeomScreen((sint32)proj);
+    hd_start_view(0);
+    hd_capture_camera(0, view, proj);
     level_disp.camera = registered_actor_slot(view)->camera.view.matrix;
     level_disp.ordering = level_disp.tables[level_disp.front_idx][0];
     game_clear_ordering_table(level_disp.ordering, 512);
@@ -462,15 +479,32 @@ static void level_begin_scene(uint32 view)
 void level_draw_scene(void)
 {
     FUNCTION_MARKER(0x800503D4, "LEVEL.BIN");
+    uint32 camera = actors.cameras[0], player = actors.players[0];
+    if (lan_coop() && lan_slot())
+    {
+        actors.players[0] = actors.players[lan_slot()];
+        actors.cameras[0] = actors.cameras[lan_slot()];
+    }
     level_begin_scene(actors.cameras[0]);
     if (level_scene.lighting.star_bias)
         level_draw_background();
     if (level_scene.lighting.sky_r || level_scene.lighting.sky_b || level_scene.lighting.sky_g)
         level_draw_sky_gradient();
     level_draw_hud_packets();
+    uint32 count = level_text.count;
+    for (uint32 i = 0; lan_coop() && i < online_capacity(); ++i)
+    {
+        uint32 partner = i ? actors.players[i] : player;
+        if (i != lan_slot() && online_present(i) && registered_actor_slot(partner)->health)
+            hd_partner(partner);
+    }
+    hd_names(0);
     level_draw_text(level_disp.ordering, level_disp.packet_idx, 0);
+    level_text.count = count;
     level_draw_actor_list(actor_id(actors.head));
     level_draw_player_overlay(actors.players[0]);
+    actors.players[0] = player;
+    actors.cameras[0] = camera;
     level_submit_scene();
     level_disp.scene_submitted = 1;
 }
@@ -502,7 +536,6 @@ void level_initialize_disp(uint32 width, uint32 height, uint32 depth)
     level_setup_environments(secondary_x, secondary_y);
     level_disp.packet_idx = 0;
     level_disp.front_idx = 0;
-    level_disp.prev_vblank = VSync(-1);
 }
 
 uint32 level_packet_cursor(uint32 packet_idx, uint32 *limit)

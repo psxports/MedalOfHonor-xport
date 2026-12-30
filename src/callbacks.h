@@ -10,19 +10,23 @@ typedef struct
 
 typedef struct
 {
-    uint32 remaining_skips, frame_skips;
-    uint32 frames, ticks, vblank_balance, draw_polls;
+    uint32 frames, ticks, draw_polls;
+    sint32 message_fields;
 } LEVEL_TIMING;
 
 extern LEVEL_TIMING level_timing;
 
-uint32 start_root_counter(uint32 counter);
 void clear_interrupt_callback(uint32 idx);
-void clear_disc_dma_callback(void);
-PsxInterruptCallback set_game_vblank(PsxInterruptCallback callback);
-PsxInterruptCallback stop_disc_callbacks(void);
+
+enum
+{
+    FIELDS_PER_STEP = 2
+};
+
+uint32 begin_game_frame(uint64 *cursor);
+void present_game_frame(void);
+void run_level_frames(void (*step)(void));
 void reset_game_callbacks(void);
-uint32 stop_module_counter(uint32 counter);
 void stop_game_callbacks(void);
 
 #endif

@@ -1,4 +1,5 @@
 #include "level_view.h"
+#include "lan.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -15,6 +16,7 @@
 #include "level_models.h"
 #include "level_scene.h"
 #include "level_world.h"
+#include "level2p_world.h"
 #include "models.h"
 #include "render.h"
 #include "surfaces.h"
@@ -346,11 +348,32 @@ void level_create_player_cameras(void)
     actors.cameras[0] = node;
     actors.head = registered_actor_slot(node);
     actors.head->next = prev;
+    for (uint32 i = 1; lan_coop() && i < online_capacity(); ++i)
+    {
+        actors.cameras[i] = level_create_camera(&actors.frusta[i]);
+        ACTOR_SLOT *second = registered_actor_slot(actors.cameras[i]);
+        second->next = prev;
+        registered_actor_slot(actors.cameras[i - 1])->next = second;
+    }
     player_desc = level_find_player_desc(0);
     player = level_spawn_actor(1, player_desc);
     actors.players[0] = player;
     level_setup_player(player);
     level_bind_camera_target(actors.cameras[0], actors.players[0], 0);
+    for (uint32 i = 1; lan_coop() && i < online_capacity(); ++i)
+    {
+        static SCENE_DESCRIPTOR partners[4];
+        partners[i] = *player_desc;
+        partners[i].flags &= ~1u;
+        partners[i].kind = 0;
+        actors.players[i] = level_spawn_actor(1, &partners[i]);
+        level_setup_player(actors.players[i]);
+        level_bind_camera_target(actors.cameras[i], actors.players[i], 0);
+    }
+    for (uint32 i = 0; lan_coop() && i < online_capacity(); ++i)
+    {
+        load_campaign_partner(i);
+    }
 }
 
 static uint32 player_distance_measure(uint32 x, uint32 y, uint32 z)
@@ -456,7 +479,7 @@ void level_update_player_aim(uint32 object)
         registered_actor_slot(object)->motion.angular_vel.wrap.y = yaw + yaw_error - initial_rot_y;
         return;
     }
-    camera = actors.cameras[0];
+    camera = actors.cameras[registered_actor_slot(object)->player.port];
     camera_matrix = &registered_actor_slot(camera)->camera.view.matrix;
     memset(&matrix, 0, sizeof(matrix));
     TransposeMatrix(camera_matrix, &matrix);
@@ -626,6 +649,8 @@ void level_update_player_aim(uint32 object)
     registered_actor_slot(object)->player.sight.target.wrap.x = (uint32)hit.vx << 16;
     registered_actor_slot(object)->player.sight.target.wrap.y = (uint32)hit.vy << 16;
     registered_actor_slot(object)->player.sight.target.wrap.z = (uint32)hit.vz << 16;
+    if (!registered_actor_slot(object)->playback.present)
+        return;
     first_bone = registered_actor_slot(object)->playback.material->anchor_bones[0];
     second_bone = registered_actor_slot(object)->playback.material->anchor_bones[1];
     anchor_offset_a = &registered_actor_slot(object)->playback.material->anchor_offsets[0];

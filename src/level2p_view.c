@@ -1,4 +1,5 @@
 #include "level2p_view.h"
+#include "lan.h"
 
 #include <string.h>
 
@@ -133,7 +134,7 @@ inactive_src:
     level_disp.scene_flags = saved_flags | 2;
     registered_actor_slot(other)->player.flags = other_flags & 0xF7FFFFFF;
     port = registered_actor_slot(owner)->player.port;
-    level_disp.scene_flags = saved_flags | (port != 0 ? 0x402 : 0x202);
+    level_disp.scene_flags = saved_flags | (2 | (0x200u << port));
     port = registered_actor_slot(owner)->player.port;
     multiplayer_create_fade(8u << (port & 31) | 1, 0, 5, 0, 0, 0, 0, 0xFF, 0xFF, 0xFF, &level_disp.draw[0].clip);
     port = registered_actor_slot(owner)->player.port;
@@ -215,7 +216,7 @@ uint32 multiplayer_begin_death_camera(uint32 owner)
     multiplayer_pause_effects(other);
     choice = ((sint32)(random_next() << 1) >> 15) + 3;
     port = registered_actor_slot(owner)->player.port;
-    multiplayer_play_voice(port + 4, choice, owner, 0x20000, 0, 0x8000, 0x1999, 0, 0, 0, 0);
+    multiplayer_play_voice((port & 1) + 4, choice, owner, 0x20000, 0, 0x8000, 0x1999, 0, 0, 0, 0);
     return 1;
 }
 
@@ -520,6 +521,8 @@ void multiplayer_update_player_aim(uint32 owner)
     registered_actor_slot(owner)->player.sight.target.wrap.x = (uint32)point.vx << 16;
     registered_actor_slot(owner)->player.sight.target.wrap.y = (uint32)point.vy << 16;
     registered_actor_slot(owner)->player.sight.target.wrap.z = (uint32)point.vz << 16;
+    if (!registered_actor_slot(owner)->playback.present)
+        return;
     first_bone = registered_actor_slot(owner)->playback.material->anchor_bones[0];
     second_bone = registered_actor_slot(owner)->playback.material->anchor_bones[1];
     anchor_offset_a = &registered_actor_slot(owner)->playback.material->anchor_offsets[0];
@@ -693,7 +696,7 @@ void multiplayer_track_col_center(uint32 owner)
     FUNCTION_MARKER(0x8004E178, "LEVEL2P.BIN");
     slot_handle = registered_actor_slot(owner)->slot_handle;
     if (slot_handle)
-        attached_actor = actor_id(actor_slot(slot_handle & 0xFFFF));
+        attached_actor = resolve_actor_handle(slot_handle);
     if (attached_actor)
         return;
     actor_flags = registered_actor_slot(owner)->flags;
@@ -798,6 +801,12 @@ void multiplayer_create_player_cameras(void)
     registered_actor_slot(player1_camera)->next = registered_actor_slot(player2_camera);
     registered_actor_slot(player2_camera)->next = prev;
     actors.head = registered_actor_slot(player1_camera);
+    for (uint32 i = 2; i < online_capacity(); ++i)
+    {
+        actors.cameras[i] = multiplayer_create_camera(&actors.frusta[i]);
+        registered_actor_slot(actors.cameras[i - 1])->next = registered_actor_slot(actors.cameras[i]);
+        registered_actor_slot(actors.cameras[i])->next = prev;
+    }
     desc = multiplayer_find_player_desc(0);
     player = multiplayer_spawn_actor(1, desc);
     player_ordering[0] = (MODEL_ORDERING){0};
@@ -810,6 +819,18 @@ void multiplayer_create_player_cameras(void)
     multiplayer_setup_player(player);
     multiplayer_bind_camera_target(actors.cameras[0], actors.players[0], 0);
     multiplayer_bind_camera_target(actors.cameras[1], actors.players[1], 0);
+    for (uint32 i = 2; i < online_capacity(); ++i)
+    {
+        static SCENE_DESCRIPTOR extra[2];
+        desc = &extra[i - 2];
+        *desc = *multiplayer_find_player_desc(i & 1);
+        desc->flags &= ~1u;
+        desc->kind = 0;
+        actors.players[i] = multiplayer_spawn_actor(1, desc);
+        player_ordering[i] = (MODEL_ORDERING){0};
+        multiplayer_setup_player(actors.players[i]);
+        multiplayer_bind_camera_target(actors.cameras[i], actors.players[i], 0);
+    }
 }
 
 static void multiplayer_vector_angles(const sint16 *vector, uint32 *pitch_output, uint32 *heading_output)

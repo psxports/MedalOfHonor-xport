@@ -1,3 +1,5 @@
+#include "hd.h"
+#include "lan.h"
 #include "level_hud.h"
 
 #include <stdlib.h>
@@ -114,6 +116,7 @@ static void level_draw_scr_flash(uint32 owner)
     fade = actor_fade(owner);
     if (fade->delay)
         return;
+    hd_style(&fade->packets.solid.fill[level_disp.packet_idx], HD_FILL);
     AddPrim(level_disp.ordering, &fade->packets.solid.fill[level_disp.packet_idx]);
     AddPrim(level_disp.ordering, &fade->packets.solid.mode[level_disp.packet_idx]);
 }
@@ -227,6 +230,7 @@ static void level_draw_fade(uint32 owner)
     fade = actor_fade(owner);
     if (!(fade->flags & 1))
         return;
+    hd_style(&fade->packets.textured[level_disp.packet_idx], HD_FILL);
     AddPrim(level_disp.ordering, &fade->packets.textured[level_disp.packet_idx]);
 }
 
@@ -303,7 +307,8 @@ void level_clear_hud_packets(void)
 void level_draw_player_overlay(uint32 object)
 {
     FUNCTION_MARKER(0x8008019C, "LEVEL.BIN");
-    level_draw_panels(registered_actor_slot(object)->player.port);
+    level_draw_panels(lan_coop() ? 0 : registered_actor_slot(object)->player.port);
+    hd_style(&actor_ammo_icons(object)[level_disp.packet_idx], HD_RIGHT);
     AddPrim(level_disp.ordering, &actor_ammo_icons(object)[level_disp.packet_idx]);
 }
 
@@ -432,6 +437,7 @@ void level_draw_health_ring(uint32 object)
         }
         if (!(idx & 1))
         {
+            hd_style(seg, HD_LEFT);
             AddPrim(ordering_table, seg);
         }
         ++idx;
@@ -452,6 +458,7 @@ void level_draw_health_ring(uint32 object)
         }
         if (!(idx & 1))
         {
+            hd_style(seg, HD_LEFT);
             AddPrim(ordering_table, seg);
         }
         ++idx;
@@ -461,16 +468,18 @@ void level_draw_health_ring(uint32 object)
         uint32 timer = level_panels.damage_ticks[idx];
         if (!timer)
             continue;
-        timer = timer - 1 - level_timing.frame_skips;
+        --timer;
         level_panels.damage_ticks[idx] = timer;
         if ((sint32)timer < 0)
             timer = 0;
         POLY_F3 *arc = &level_panels.damage_arcs[packet_idx][arc_idx[idx]];
         level_panels.damage_ticks[idx] = timer;
+        hd_style(arc, HD_LEFT);
         AddPrim(ordering_table, arc);
         setSemiTrans(arc, timer < 25);
     }
     POLY_FT4 *compass = &level_panels.compass[packet_idx];
+    hd_style(compass, HD_LEFT);
     AddPrim(ordering_table, compass);
 }
 
@@ -555,6 +564,8 @@ void level_draw_panels(uint32 channel)
         for (idx = 0; idx < count; ++idx)
         {
             POLY_F4 *quad = &panel->quads[idx][kind];
+            if (level_pause.active && slot == level_panels.pause_panel[channel])
+                hd_style(quad, HD_FILL);
             AddPrim(level_disp.ordering, quad);
         }
         page = GetTPage(0, panel->blend, 0, 0);
@@ -679,6 +690,8 @@ void level_draw_reticle(uint32 object, uint32 first_bone, uint32 second_bone)
     uint32 x0[4], y0[4], x1[4], y1[4];
     FUNCTION_MARKER(0x8007CAF8, "LEVEL.BIN");
 
+    if (!classic_controls())
+        return;
     ordering = level_disp.ordering;
     packet = level_packet_cursor(level_disp.packet_idx, &limit);
     limit -= 16;
@@ -776,6 +789,8 @@ void level_update_ammo_text(uint32 owner)
 {
     sint32 idx, loaded, weapon_kind, reserve;
     FUNCTION_MARKER(0x800467EC, "LEVEL.BIN");
+    if (lan_coop() && registered_actor_slot(owner)->player.port != lan_slot())
+        return;
     idx = (sint8)registered_actor_slot(owner)->inventory.selection.active.slot;
     loaded = (sint16)*weapon_magazine(&registered_actor_slot(owner)->inventory, idx);
     weapon_kind = (sint8)equipped_weapon_kind(idx);
@@ -810,9 +825,8 @@ void level_register_ammo_text(uint32 player)
     hud->loaded[2] = 0;
     hud->reserve[3] = 0;
     level_update_ammo_text(player);
-    mask = 1u << (registered_actor_slot(player)->player.port & 31);
+    mask = lan_coop() ? 1 : 1u << (registered_actor_slot(player)->player.port & 31);
     level_add_text(hud->reserve, 0x1C5, 0x12, 100, 100, 100, 0, 0xFFFFFFFF, 0xFF, mask, 0);
-    mask = 1u << (registered_actor_slot(player)->player.port & 31);
     level_add_text(hud->loaded, 0x17C, 0x12, 100, 100, 100, 0, 0xFFFFFFFF, 0xFF, mask, 0);
     level_update_ammo_icon(player);
 }
@@ -1211,6 +1225,10 @@ sint32 level_draw_text(uint32 *ordering_table, uint32 packet_idx, uint32 channel
                             spr->rgbc.b = text_row->b;
                             spr->p[0].attr = (uint16)clut;
                             ++count;
+                            if (online_playing() && text_row->id >= 240 && text_row->id < 244 && text_row->y == 32)
+                                hd_style(spr, HD_NAME + text_row->id - 240);
+                            else if (text_row->text == level_text.players[channel].loaded || text_row->text == level_text.players[channel].reserve)
+                                hd_style(spr, HD_RIGHT);
                             AddPrim(ordering_table, spr);
                             cursor += 20;
                         }

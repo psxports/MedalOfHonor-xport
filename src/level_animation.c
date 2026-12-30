@@ -335,6 +335,9 @@ const uint32 *level_write_actor_attribute(uint32 owner, const uint32 *command, u
         if (kind != 0xFFFFFFFF && (sint8)identifier != -1)
             target = level_find_actor_by_id(kind, (uint32)(sint32)(sint8)identifier);
     }
+    target = animation_actor(target);
+    if (!target)
+        return command + 4;
     attribute_id = (uint8)command[0];
     integer_part = (sint32)attribute >> 16;
     switch (attribute_id)
@@ -502,7 +505,7 @@ const uint32 *level_anim_find_actor(uint32 owner, const uint32 *command, uint32 
     FUNCTION_MARKER(0x8005B1B8, "LEVEL.BIN");
     actor_property_id = level_anim_operand(1, flags, command[1], owner);
     kind = level_anim_operand(2, flags, command[2], owner);
-    level_set_actor_property(owner, actor_property_id, level_nearest_actor_of_kind(owner, kind));
+    level_set_actor_property(owner, actor_property_id, animation_actor_handle(level_nearest_actor_of_kind(owner, kind)));
     return command + 3;
 }
 
@@ -518,13 +521,14 @@ const uint32 *level_anim_actor_bearing(uint32 owner, const uint32 *command, uint
     angle_property_id = level_anim_operand(5, flags, command[5], owner);
     if (kind == 0xFFFFFFFF)
     {
-        target = level_anim_operand(3, flags, command[3], owner);
+        target = animation_actor(level_anim_operand(3, flags, command[3], owner));
     }
     else
     {
         signed_identifier = (sint8)identifier;
         target = level_find_actor_by_id(kind, signed_identifier == -1 ? 0 : signed_identifier);
     }
+    target = level_aim_target(owner, target);
     if (!target)
     {
         level_set_actor_property(owner, turn_property_id, 0);
@@ -595,7 +599,7 @@ const uint32 *level_anim_set_target_actions(uint32 owner, const uint32 *command,
 {
     uint32 target, action_mask, action_flags;
     FUNCTION_MARKER(0x8005C0AC, "LEVEL.BIN");
-    target = level_anim_operand(1, flags, command[1], owner);
+    target = animation_actor(level_anim_operand(1, flags, command[1], owner));
     if (target)
     {
         action_mask = level_anim_operand(2, flags, command[2], owner);
@@ -609,7 +613,7 @@ const uint32 *level_anim_set_target_frame_flags(uint32 owner, const uint32 *comm
 {
     uint32 target, frame_mask, frame_flags;
     FUNCTION_MARKER(0x8005C130, "LEVEL.BIN");
-    target = level_anim_operand(1, flags, command[1], owner);
+    target = animation_actor(level_anim_operand(1, flags, command[1], owner));
     if (target)
     {
         frame_mask = level_anim_operand(2, flags, command[2], owner);
@@ -674,7 +678,7 @@ const uint32 *level_anim_pos_relative_to_target(uint32 owner, const uint32 *comm
     sint32 target_component, owner_component;
     FUNCTION_MARKER(0x8005C398, "LEVEL.BIN");
     distance = level_anim_operand(2, flags, ((uint16)command[0]), owner);
-    target = level_anim_operand(1, flags, command[1], owner);
+    target = animation_actor(level_anim_operand(1, flags, command[1], owner));
     placement_args = command[2];
     lateral = level_anim_operand(3, flags, placement_args & 0xFFFF, owner);
     yaw_property_id = level_anim_operand(4, flags, placement_args >> 16 & 0xFFF, owner);
@@ -754,8 +758,9 @@ const uint32 *level_anim_send_target_event(uint32 owner, const uint32 *command, 
 {
     uint32 target;
     FUNCTION_MARKER(0x8005C698, "LEVEL.BIN");
-    target = level_anim_operand(2, flags, command[1], owner);
-    level_send_direct_message(target, 0, level_anim_operand(1, flags, ((uint16)command[0]), owner));
+    target = animation_actor(level_anim_operand(2, flags, command[1], owner));
+    if (target)
+        level_send_direct_message(target, 0, level_anim_operand(1, flags, ((uint16)command[0]), owner));
     return command + 2;
 }
 

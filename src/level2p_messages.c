@@ -39,7 +39,7 @@ uint32 multiplayer_script_handler_idx(uint32 owner, SCENE_DESCRIPTOR *instance)
     FUNCTION_MARKER(0x80061174, "LEVEL2P.BIN");
     if (instance)
         return instance->trigger_program;
-    if (!owner || multiplayer_actor_handle_expired(actor_slot_handle(registered_actor_slot(owner))))
+    if (!live_actor(owner))
         return ~0;
     desc = registered_actor_slot(owner)->desc;
     return desc ? desc->actor_program : 0xFFFFFFFF;
@@ -300,10 +300,8 @@ static uint32 multiplayer_queue_message(const SCRIPT_HANDLER *registration, uint
     }
     handle = registration->owner;
     if (handle)
-        object = actor_id(actor_slot(handle & 0xFFFF));
-    if (object)
     {
-        object = resolve_actor_handle(registration->owner);
+        object = resolve_actor_handle(handle);
         if (multiplayer_actor_missing_or_removed(object))
             return 1;
     }
@@ -342,7 +340,7 @@ static uint32 multiplayer_message_is_registered(const SCRIPT_MESSAGE *message)
     {
         handle = message->handles[0];
         if (handle)
-            object = actor_id(actor_slot(handle & 0xFFFF));
+            object = resolve_actor_handle(handle);
     }
     if (!object)
     {
@@ -1106,7 +1104,7 @@ void multiplayer_script_trace_disabled(void)
 uint32 multiplayer_actor_missing_or_removed(uint32 object)
 {
     FUNCTION_MARKER(0x8005F9B8, "LEVEL2P.BIN");
-    return object ? registered_actor_slot(object)->flags & 0x80000 : 1;
+    return !live_actor(object);
 }
 
 uint8 *multiplayer_script_variable_address(uint32 owner, SCENE_DESCRIPTOR *instance, uint32 offset)

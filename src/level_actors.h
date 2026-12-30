@@ -19,6 +19,8 @@ uint32 level_allocate_actor(uint32 flags, uint32 extra_bytes, uint32 material_id
 void level_xor_actor_property(uint32 owner, uint32 property_id, uint32 mask);
 void level_and_actor_property(uint32 owner, uint32 property_id, uint32 mask);
 void level_or_actor_property(uint32 owner, uint32 property_id, uint32 mask);
+uint32 level_closest_player(uint32 owner);
+uint32 level_aim_target(uint32 owner, uint32 target);
 const uint32 *level_read_actor_attribute(uint32 owner, const uint32 *command, uint32 flags);
 void level_clear_actor_properties(uint32 owner);
 uint32 *level_actor_property_slot(uint32 property_idx, uint32 owner);

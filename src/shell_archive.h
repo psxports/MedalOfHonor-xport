@@ -63,7 +63,7 @@ typedef struct
     uint32 width, height, left, top, right, bottom;
     uint32 center_x, center_y, proj;
     uint8 widescreen;
-    uint32 multiplier, divisor, draw_sync, vertical_sync;
+    uint32 multiplier, divisor, draw_sync;
     uint8 page, secondary_enabled, queue_enabled;
     SHELL_UPLOAD *queue;
     uint32 capacity, queued;

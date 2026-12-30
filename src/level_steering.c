@@ -22,6 +22,7 @@ static void level_steer_to_actor(uint32 owner, uint32 target, uint32 property, u
     sint32 target_x, target_z, owner_x, owner_z, x, z;
     FUNCTION_MARKER(0x800404E8, "LEVEL.BIN");
 
+    target = level_aim_target(owner, target);
     step = (uint16)registered_actor_slot(owner)->steering.turn_step;
     if (!target || registered_actor_slot(target)->flags & 0x180000)
     {
@@ -274,7 +275,7 @@ uint32 level_nearest_scene_point(uint32 object, uint32 radius, uint32 excluded, 
                 sint32 distance = first2_actor_distance(dx, dy, (sint32)((sint16)(actor_z - (uint32)((uint16)candidate->pos.vz))));
                 if (distance <= best_radius && (candidate->properties[3] & mask || mask == 0xFFFFFFFF))
                 {
-                    uint32 player = actors.players[0];
+                    uint32 player = level_closest_player(object);
                     sint32 player_distance;
                     point_x = (uint16)candidate->pos.vx;
                     actor_x = (uint32)(sint16)(registered_actor_slot(player)->motion.pos.wrap.x >> 16);
@@ -404,7 +405,7 @@ const uint32 *level_command_steering(uint32 owner, const uint32 *command, uint32
     FUNCTION_MARKER(0x8005AC00, "LEVEL.BIN");
     ACTOR_STEERING *steering = &registered_actor_slot(owner)->steering;
     if (!steering->allocation)
-        runtime_error("Steering command without state", owner);
+        return command + 4;
     operand_lo = (uint16)command[3];
     operand_hi = (uint16)(command[3] >> 16);
     mode = level_anim_operand(1, flags, command[1], owner);
@@ -451,7 +452,7 @@ const uint32 *level_command_steering(uint32 owner, const uint32 *command, uint32
                 steering->point_idx = target_operand;
             else if (mode != 0x1000)
             {
-                steering->target_actor = target_operand;
+                steering->target_handle = animation_actor_handle(target_operand);
             }
             property_operand = level_anim_operand(3, flags, (uint32)(sint32)(sint16)operand_lo, owner);
             if (mode == 0x4000)
@@ -706,13 +707,13 @@ void level_update_steering(uint32 object)
         registered_actor_slot(object)->steering.contact_flags = old_flags & 0xFFFFFFE0;
     if (flags & 1)
     {
-        target = registered_actor_slot(object)->steering.target_actor;
+        target = resolve_actor_handle(registered_actor_slot(object)->steering.target_handle);
         property = registered_actor_slot(object)->steering.actor_property;
         level_steer_to_actor(object, target, property, 0);
     }
     if (flags & 0x4000)
     {
-        target = registered_actor_slot(object)->steering.target_actor;
+        target = resolve_actor_handle(registered_actor_slot(object)->steering.target_handle);
         property = registered_actor_slot(object)->steering.actor_property;
         level_steer_to_actor(object, target, property, 1);
     }

@@ -1,4 +1,5 @@
 #include "terrain.h"
+#include "hd.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -201,6 +202,32 @@ static void decode_visibility_tree(TSP_REGION *region, uint32 end)
     region->root = region->nodes;
 }
 
+void tsp_apply_face_frame(uint32 slot, const TSP_ANIMATION *anim)
+{
+    TSP_REGION *region = tsp_region(slot);
+    uint64 offset = anim->frames_offset + (uint64)anim->frame * anim->face_count * 10;
+    if (offset + 10u * anim->face_count > region->bytes || (uint64)anim->indices_offset + 2u * anim->face_count > region->bytes)
+        runtime_error("Animated TSP frame", anim->frame);
+    for (uint32 i = 0; i < anim->face_count; ++i)
+    {
+        uint16 index;
+        memcpy(&index, region->file + anim->indices_offset + 2 * i, 2);
+        if (index >= region->face_count)
+            runtime_error("Animated TSP face", index);
+        TSP_FACE *face = &region->faces[index];
+        uint16 data[5];
+        memcpy(data, region->file + offset + 10 * i, sizeof(data));
+        if (face->uv[0] == data[0] && face->clut == data[1] && face->uv[1] == data[2] && face->page_flags == data[3] && face->uv[2] == data[4])
+            continue;
+        hd_face_changed(slot, index, face->page_flags ^ data[3]);
+        face->uv[0] = data[0];
+        face->clut = data[1];
+        face->uv[1] = data[2];
+        face->page_flags = data[3];
+        face->uv[2] = data[4];
+    }
+}
+
 void decode_tsp_geometry(TSP_REGION *region, uint32 idx)
 {
     const uint8 *tsp_bytes = region->file;
@@ -250,6 +277,7 @@ void decode_tsp_geometry(TSP_REGION *region, uint32 idx)
         memcpy(&face->uv[2], src + 14, 2);
     }
     decode_visibility_tree(region, faces);
+    hd_forget_region(idx);
 }
 
 void read_tsp_file(uint32 image, const char *filename, uint32 filename_bytes, TSP_REGION *region)
@@ -263,13 +291,12 @@ void read_tsp_file(uint32 image, const char *filename, uint32 filename_bytes, TS
     region->bytes = 0;
     region->allocation = 0;
     region->streaming = 0;
-    path_bytes = build_disc_path(path, sizeof(path), filename, filename_bytes, 0);
+    path_bytes = asset_cache_path(path, sizeof(path), filename, filename_bytes);
     cached = file_cache_lookup(path, path_bytes);
     if (cached)
     {
         if (!asset_copy_path(cached->id, cached_name, sizeof(cached_name), &logical_size) || cached->size > logical_size)
         {
-            asset_reader.status = -1;
             return;
         }
     }
@@ -279,7 +306,6 @@ void read_tsp_file(uint32 image, const char *filename, uint32 filename_bytes, TS
     if (cached && bytes != logical_size)
     {
         free(tsp_bytes);
-        asset_reader.status = -1;
         return;
     }
     if (cached)
@@ -293,8 +319,6 @@ void read_tsp_file(uint32 image, const char *filename, uint32 filename_bytes, TS
         region->file[bytes] = 0;
         region->bytes = bytes;
     }
-    else
-        asset_reader.status = -1;
     free(tsp_bytes);
 }
 

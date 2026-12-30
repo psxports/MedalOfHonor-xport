@@ -1,4 +1,5 @@
 #include "level2p_scene.h"
+#include "online.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -43,22 +44,6 @@ static uint32 multiplayer_spawn_model_actor(uint32 material_id, SCENE_DESCRIPTOR
 static uint32 multiplayer_spawn_pickup(uint32 pickup_id, SCENE_DESCRIPTOR *desc);
 static void multiplayer_defer_spawn(SCENE_DESCRIPTOR *desc);
 
-static void multiplayer_vblank(void)
-{
-    uint32 front_idx;
-    FUNCTION_MARKER(0x8008D008, "LEVEL2P.BIN");
-    level_timing.vblank_balance += 1;
-    if (level_disp.swap_complete == 0 && level_disp.swap_armed & 1)
-    {
-        level_disp.swap_complete = 1;
-        level_disp.swap_armed = 0;
-        front_idx = level_disp.front_idx;
-        front_idx = front_idx == 0;
-        level_disp.front_idx = front_idx;
-        multiplayer_present(&level_disp.disp[front_idx]);
-    }
-}
-
 static void multiplayer_service_frame(void)
 {
     uint32 phase;
@@ -88,68 +73,15 @@ static void multiplayer_service_frame(void)
     level_disp.service_phase += 1;
 }
 
-static void multiplayer_service_idle(void)
+void multiplayer_advance_page(void)
 {
-    FUNCTION_MARKER(0x8008CDBC, "LEVEL2P.BIN");
-    if (level_disp.idle_phase == 0)
-        multiplayer_process_messages();
-    else if (level_disp.idle_phase == 1)
-        multiplayer_retry_pending_spawns();
-    else if (level_disp.idle_phase == 2)
-        multiplayer_service_frame();
-    else
-        level_disp.idle_phase = 0xFFFFFFFF;
-    level_disp.idle_phase += 1;
-}
-
-void multiplayer_wait_for_frame(void)
-{
-    uint32 tick, phase, elapsed, front_idx;
-    FUNCTION_MARKER(0x8008CE50, "LEVEL2P.BIN");
-    level_disp.swap_complete = 0;
-    level_disp.swap_armed = 1;
+    /* service each queue once per step instead of spinning until vblank */
     multiplayer_service_frame();
-    tick = VSync(-1);
-    if (level_disp.prev_vblank == tick)
-    {
-        do
-        {
-            multiplayer_service_idle();
-            tick = VSync(-1);
-        } while (level_disp.prev_vblank == tick);
-    }
-    if (level_disp.prev_vblank == tick - 1)
-    {
-        do
-        {
-            multiplayer_service_frame();
-            tick = VSync(-1);
-        } while (level_disp.prev_vblank == tick - 1);
-    }
-    phase = level_disp.skip_phase;
-    phase = 1 - phase;
-    elapsed = (sint32)(tick - level_disp.prev_vblank + phase) >> 1;
-    level_disp.skip_phase = phase;
-    level_timing.remaining_skips = (sint32)elapsed > 0 ? elapsed - 1 : 0;
-    level_disp.swap_armed = 0;
-    if (!level_disp.swap_complete)
-    {
-        front_idx = level_disp.front_idx;
-        level_disp.swap_complete = 1;
-        front_idx = front_idx == 0;
-        level_disp.front_idx = front_idx;
-        multiplayer_present(&level_disp.disp[front_idx]);
-    }
-    front_idx = level_disp.front_idx;
-    game_put_draw_env(&level_disp.draw[front_idx * 2]);
-    level_disp.prev_vblank = tick;
-}
-
-void multiplayer_vsync_callback(void)
-{
-    if (active_module != 2)
-        runtime_error("Expired LEVEL2P VBlank callback", 0x8008D008);
-    multiplayer_vblank();
+    multiplayer_process_messages();
+    multiplayer_retry_pending_spawns();
+    level_disp.front_idx ^= 1;
+    multiplayer_present(&level_disp.disp[!level_disp.front_idx]);
+    game_put_draw_env(&level_disp.draw[level_disp.front_idx * 2]);
 }
 
 static void debug_triangle_input(TSP_REGION *region, uint32 pair, uint16 third_index)
@@ -489,20 +421,19 @@ static void multiplayer_reset_graphics(void)
 void multiplayer_shutdown(void)
 {
     FUNCTION_MARKER(0x8005CC20, "LEVEL2P.BIN");
-    printf("Stopping root counter...\n");
-    psx_root_counter_stop(0xF2000002);
-    printf("Disabling debug counter event...\n");
-    DisableEventPSX(0);
     printf("Resetting GPU...\n");
     ResetGraph(3);
     printf("Stopping callbacks...\n");
     StopCallback();
     printf("Closing resource files...\n");
-    reset_asset_reader();
+    music_stream_close();
     multiplayer_stop_controllers();
-    SpuQuit();
-    VSync(0);
-    VSync(0);
+    // keep the native device available when returning through the lobby
+    if (online_playing())
+        sound_quit_vm();
+    else
+        SpuQuit();
+    psx_native_poll_events();
     printf("Done shutting down.\n");
 }
 
@@ -513,7 +444,6 @@ void multiplayer_initialize_services(void)
     multiplayer_init_controllers();
     multiplayer_set_viewport_height();
     multiplayer_reset_graphics();
-    multiplayer_initialize_files();
     multiplayer_initialize_audio();
     multiplayer_clear_text();
     multiplayer_init_health_ring(0);
@@ -523,7 +453,7 @@ void multiplayer_initialize_services(void)
 
 static void multiplayer_run_frame(void)
 {
-    uint32 frame, gate, reading, count, player, mode;
+    uint32 gate, reading, mode;
     FUNCTION_MARKER(0x8005CCF4, "LEVEL2P.BIN");
     gate = level_audio.paused_clock;
     level_timing.frames += 1;
@@ -541,58 +471,27 @@ static void multiplayer_run_frame(void)
     }
     multiplayer_tick_deferred_releases();
     multiplayer_sample_controllers();
+    multiplayer_process_voice_queue();
     if (level_pause.active)
-    {
-        count = level_timing.remaining_skips;
-        level_timing.vblank_balance = 0;
-        if ((sint32)count > 3)
-            count = 3;
-        level_timing.remaining_skips = count;
-        level_timing.frame_skips = count;
-        do
-        {
-            multiplayer_process_voice_queue();
-            if ((sint32)count > 0)
-                multiplayer_sample_controllers();
-            --count;
-        } while ((sint32)count >= 0);
-    }
+        level_timing.message_fields = 0;
     else
     {
-        count = level_timing.remaining_skips;
-        if ((sint32)count > 3)
-            count = 3;
-        level_timing.remaining_skips = count;
-        level_timing.frame_skips = count;
-        do
+        ++level_timing.ticks;
+        multiplayer_update_actor_list(actor_id(actors.head));
+        multiplayer_process_actor_contacts(actor_id(actors.head));
+        multiplayer_update_text();
+        level_timing.message_fields += FIELDS_PER_STEP;
+        if (level_timing.message_fields >= 10)
         {
-            multiplayer_process_voice_queue();
-            frame = level_timing.ticks;
-            player = actor_id(actors.head);
-            level_timing.ticks = frame + 1;
-            multiplayer_update_actor_list(player);
-            multiplayer_process_actor_contacts(actor_id(actors.head));
-            multiplayer_update_text();
-            if ((sint32)level_timing.remaining_skips > 0)
-                multiplayer_sample_controllers();
-            if ((sint32)level_timing.vblank_balance >= 10)
-            {
-                level_timing.vblank_balance -= 20;
-                multiplayer_send_without_receiver(0x59, 0, 0, 0);
-            }
-            count = level_timing.remaining_skips;
-            --count;
-            level_timing.remaining_skips = count;
-        } while ((sint32)count >= 0);
+            level_timing.message_fields -= 20;
+            multiplayer_send_without_receiver(0x59, 0, 0, 0);
+        }
         mode = multiplayer_match.finished;
-        level_timing.remaining_skips = 0;
         if (mode)
         {
-            if (level_input.ports[0].buttons & 0x100)
-                multiplayer_request_exit();
-            else
+            for (uint32 i = 0; i < online_capacity(); ++i)
             {
-                if (((uint8)(level_input.ports[1].buttons >> 8)) & 1)
+                if (online_present(i) && (level_input.ports[i].buttons & 0x100))
                     multiplayer_request_exit();
             }
         }
@@ -608,6 +507,18 @@ static void multiplayer_run_frame(void)
     multiplayer_draw_scene();
     multiplayer_update_voices();
     multiplayer_scene_tick_hook();
+}
+
+static void multiplayer_step(void)
+{
+    if (multiplayer_update_pause())
+        multiplayer_update_voices();
+    else
+    {
+        multiplayer_run_frame();
+        if (level_disp.scene_flags & 0xF5)
+            multiplayer_process_messages();
+    }
 }
 
 void multiplayer_run_scene_loop(void)
@@ -635,19 +546,7 @@ life:;
         multiplayer_respawn_flagged_players();
     else
         multiplayer_start_life();
-frame_check:;
-    if (!(level_disp.scene_flags & 0xF7))
-    {
-        if (multiplayer_update_pause())
-            multiplayer_update_voices();
-        else
-        {
-            multiplayer_run_frame();
-            if (level_disp.scene_flags & 0xF5)
-                multiplayer_process_messages();
-        }
-        goto frame_check;
-    }
+    run_level_frames(multiplayer_step);
     if (!(level_disp.scene_flags & 0xF5))
         goto life;
     goto scene_check;
@@ -692,6 +591,7 @@ static void multiplayer_initialize_scene(void)
     level = level_parameters.stage;
     level_timing.frames = 0;
     level_timing.ticks = 0;
+    level_timing.message_fields = 0;
     multiplayer_load_scene(mission, level);
     level_disp.draw[0].isbg = 1;
     level_disp.draw[2].isbg = 1;
@@ -782,9 +682,7 @@ const uint32 *multiplayer_read_scene_point(uint32 owner, const uint32 *command, 
     if (mode == 6)
     {
         actor_handle = point->actor_handle;
-        property = 0;
-        if (actor_handle)
-            property = actor_id(actor_slot(actor_handle & 0xFFFF));
+        property = animation_actor_handle(actor_handle);
         goto store_value;
     }
     if (point->properties[1])
@@ -874,7 +772,7 @@ const uint32 *multiplayer_write_scene_point(uint32 owner, const uint32 *command,
         if (mode == 1)
             scene_point(idx)->properties[0] = operand;
         else if (mode == 6)
-            scene_point(idx)->actor_handle = operand ? actor_slot_handle(registered_actor_slot(operand)) : 0;
+            scene_point(idx)->actor_handle = animation_actor_handle(operand);
     }
     return command + 3;
 }

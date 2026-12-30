@@ -77,7 +77,6 @@ void fatal_gradient_scr(uint32 category, uint32 code)
 
     POLY_G4 *prim = &packets.prim;
     SetGraphDebug(0);
-    set_game_vblank(NULL);
     DrawSyncCallback(NULL);
     /* legacy repair: define the private command tails copied into the SDK cache */
     memset(&first_draw.dr_env, 0, sizeof(first_draw.dr_env));
@@ -129,15 +128,19 @@ void fatal_gradient_scr(uint32 category, uint32 code)
     for (;;)
     {
         DrawSync(0);
-        VSync(0);
+        gpu_frame_begin();
+        psx_native_poll_events();
         PutDispEnv(&disp0);
         PutDrawEnv(&first_draw);
         DrawOTag(&packets.ordering);
+        present_game_frame();
         DrawSync(0);
-        VSync(0);
+        gpu_frame_begin();
+        psx_native_poll_events();
         PutDispEnv(&disp1);
         PutDrawEnv(&second_draw);
         DrawOTag(&packets.ordering);
+        present_game_frame();
     }
 }
 

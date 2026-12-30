@@ -1,4 +1,6 @@
 #include "level2p_display.h"
+#include "lan.h"
+#include "online.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -7,8 +9,10 @@
 #include "psx_gpu.h"
 
 #include "actors.h"
+#include "controls.h"
 #include "callbacks.h"
 #include "diagnostics.h"
+#include "hd.h"
 #include "hud.h"
 #include "level2p_hud.h"
 #include "level2p_music.h"
@@ -153,7 +157,7 @@ static void multiplayer_setup_environments(uint32 x, uint32 y)
 
 void multiplayer_initialize_disp(uint32 width, uint32 height, uint32 distance)
 {
-    uint32 vblank, scr_x = 0, scr_y = 0;
+    uint32 scr_x = 0, scr_y = 0;
     FUNCTION_MARKER(0x80051120, "LEVEL2P.BIN");
     fputs("\n\n==================\n", stdout);
     fputs("Initialize Display\n", stdout);
@@ -177,14 +181,12 @@ void multiplayer_initialize_disp(uint32 width, uint32 height, uint32 distance)
     multiplayer_setup_environments(scr_x, scr_y);
     level_disp.packet_idx = 0;
     level_disp.front_idx = 0;
-    vblank = VSync(-1);
-    level_disp.prev_vblank = vblank;
 }
 
 static void multiplayer_draw_divider(uint32 edge)
 {
     FUNCTION_MARKER(0x80051240, "LEVEL2P.BIN");
-    if (level_pause.active)
+    if (level_pause.active || online_playing())
         return;
     POLY_F4 *divider = &level_panels.divider[level_disp.packet_idx];
     setPolyF4(divider);
@@ -194,6 +196,7 @@ static void multiplayer_draw_divider(uint32 edge)
     sint16 top = edge ? 0 : 118;
     sint16 bottom = edge ? 2 : 120;
     setXY4(divider, 0, top, 512, top, 0, bottom, 512, bottom);
+    hd_style(divider, HD_FILL);
     AddPrim(level_disp.ordering, divider);
 }
 
@@ -204,14 +207,14 @@ static void multiplayer_finish_drawing(void)
     {
         ++level_timing.draw_polls;
     }
-    multiplayer_wait_for_frame();
+    multiplayer_advance_page();
 }
 
 static void multiplayer_submit_view0(void)
 {
     FUNCTION_MARKER(0x800515A4, "LEVEL2P.BIN");
     multiplayer_finish_drawing();
-    DrawOTag(&level_disp.tables[!level_disp.front_idx][0][511]);
+    hd_ordering_table(&level_disp.tables[!level_disp.front_idx][0][511], &level_disp.draw[level_disp.front_idx * 2], 0);
 }
 
 static void multiplayer_begin_scene(uint32 owner, uint32 view_idx)
@@ -220,11 +223,15 @@ static void multiplayer_begin_scene(uint32 owner, uint32 view_idx)
     FUNCTION_MARKER(0x800515F0, "LEVEL2P.BIN");
     target_handle = registered_actor_slot(owner)->camera.target_handle;
     actors.active_camera = owner;
-    player = actor_id(actor_slot(target_handle & 0xFFFF));
-    scr = registered_actor_slot(player)->player.proj;
+    player = resolve_actor_handle(target_handle);
+    if (!player)
+        player = actors.players[view_idx];
+    scr = registered_actor_slot(player)->player.proj + 40 * modern_aim(player);
     actors.active_player = player;
     level_disp.proj = scr;
     SetGeomScreen((sint32)scr);
+    hd_start_view(view_idx);
+    hd_capture_camera(view_idx, owner, scr);
     level_disp.camera = registered_actor_slot(owner)->camera.view.matrix;
     level_disp.ordering = level_disp.tables[level_disp.front_idx][view_idx];
     game_clear_ordering_table(level_disp.ordering, 512);
@@ -247,7 +254,7 @@ void multiplayer_submit_view1(void)
     buffer = level_disp.front_idx;
     PutDrawEnv(&level_disp.draw[buffer * 2 + 1]);
     buffer = level_disp.front_idx;
-    DrawOTag(&level_disp.tables[buffer][1][511]);
+    hd_ordering_table(&level_disp.tables[buffer][1][511], &level_disp.draw[buffer * 2 + 1], 1);
     level_disp.second_view_sent = 1;
 }
 
@@ -275,25 +282,37 @@ void multiplayer_draw_scene(void)
         {
         }
     }
-    multiplayer_begin_scene(actors.cameras[0], 0);
+    uint32 first = online_playing() && lan_slot() == 2 ? 2 : 0;
+    uint32 second = online_playing() && lan_slot() == 3 ? 3 : 1;
+    multiplayer_begin_scene(actors.cameras[first], 0);
     multiplayer_draw_divider(0);
-    multiplayer_draw_health_ring(actors.players[0]);
+    multiplayer_draw_health_ring(actors.players[first]);
     multiplayer_draw_hud_packets();
-    multiplayer_draw_text(level_disp.ordering, level_disp.packet_idx, 0);
+    {
+        uint32 count = level_text.count;
+        hd_names(0);
+        multiplayer_draw_text(level_disp.ordering, level_disp.packet_idx, 0);
+        level_text.count = count;
+    }
     multiplayer_draw_actor_list(actor_id(actors.head));
-    multiplayer_draw_player_overlay(actors.players[0]);
+    multiplayer_draw_player_overlay(actors.players[first]);
     multiplayer_submit_view0();
-    player1_camera = actors.cameras[0];
-    player2_camera = actors.cameras[1];
+    player1_camera = actors.cameras[first];
+    player2_camera = actors.cameras[second];
     far_depth = registered_actor_slot(player1_camera)->camera.far_depth;
     registered_actor_slot(player2_camera)->camera.far_depth = far_depth;
     multiplayer_begin_scene(player2_camera, 1);
     multiplayer_draw_divider(1);
-    multiplayer_draw_health_ring(actors.players[1]);
+    multiplayer_draw_health_ring(actors.players[second]);
     multiplayer_draw_hud_packets();
-    multiplayer_draw_text(level_disp.ordering, level_disp.packet_idx, 1);
+    {
+        uint32 count = level_text.count;
+        hd_names(1);
+        multiplayer_draw_text(level_disp.ordering, level_disp.packet_idx, 1);
+        level_text.count = count;
+    }
     multiplayer_draw_actor_list(actor_id(actors.head));
-    multiplayer_draw_player_overlay(actors.players[1]);
+    multiplayer_draw_player_overlay(actors.players[second]);
     SetGeomScreen(400);
     gpu_busy = DrawSync(1);
     level_disp.second_view_sent = 0;
@@ -334,6 +353,14 @@ void multiplayer_present(DISPENV *environment)
         sint32 rows = timing.vertical_end - timing.vertical_start;
         if (timing.mode & 4)
             rows *= 2;
+#if USE_NET
+        if (online_playing())
+        {
+            rows = level_disp.height;
+            gpu_set_display(environment->disp.x, environment->disp.y + (online_slot() & 1) * rows, visible.w, rows);
+            return;
+        }
+#endif
         gpu_set_display(environment->disp.x, environment->disp.y, visible.w, rows);
     }
 }
@@ -362,9 +389,11 @@ void multiplayer_commit_packets(uint32 cursor)
 
 MODEL_ORDERING *player_body_ordering(uint32 object)
 {
-    if (object == actors.players[0])
-        return &player_ordering[0];
-    if (object != actors.players[1])
-        runtime_error("Player body owner", object);
-    return &player_ordering[1];
+    for (uint32 i = 0; i < online_capacity(); ++i)
+    {
+        if (object == actors.players[i])
+            return &player_ordering[i];
+    }
+    runtime_error("Player body owner", object);
+    return NULL;
 }

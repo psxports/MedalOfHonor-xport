@@ -3,6 +3,10 @@
 #include <string.h>
 
 #include "controls.h"
+#include "psx_gpu.h"
+#include "shell_session.h"
+#include "shell_callbacks.h"
+#include "shell_title.h"
 #include "diagnostics.h"
 
 PAD_CALIBRATION pad_calibration[2];
@@ -239,6 +243,108 @@ static void input_shared_bit(BUTTON_EVENT *event, uint32 mask)
     input_changed(event, event->prev, event->cur);
 }
 
+#if defined(AP_WIN) || defined(AP_WEB)
+static uint32 pointer_region(const SHELL_IMAGE *image, sint32 x, sint32 y, uint32 *u, uint32 *v)
+{
+    if (!image || image->disabled || !image->tex || !image->tex->first)
+        return 0;
+    const SHELL_TEXTURE *tex = image->tex->first;
+    uint32 w = image->use_size ? image->width : image->rotated ? tex->height : tex->width;
+    uint32 h = image->use_size ? image->height : image->rotated ? tex->width : tex->height;
+    uint32 dx = x - (sint16)image->x, dy = y - (sint16)image->y;
+    if (dx >= w || dy >= h || tex->depth > 2)
+        return 0;
+    *u = image->rotated ? dy * tex->width / h : dx * tex->width / w;
+    *v = image->rotated ? tex->height - 1 - dx * tex->height / w : dy * tex->height / h;
+    return 1;
+}
+
+static uint32 pointer_hit(const SHELL_IMAGE *image, sint32 x, sint32 y)
+{
+    uint32 u, v;
+    if (!pointer_region(image, x, y, &u, &v) || image->hidden)
+        return 0;
+    const SHELL_TEXTURE *tex = image->tex->first;
+    uint32 bits = 4u << tex->depth;
+    uint32 word = VRAM[((tex->y + v) & 511) * 1024 + ((tex->x + u * bits / 16) & 1023)];
+    if (bits < 16)
+    {
+        uint32 index = (word >> (u * bits % 16)) & ((1u << bits) - 1);
+        word = VRAM[((tex->clut << 4) + index) & (1024 * 512 - 1)];
+    }
+    return word != 0;
+}
+
+static void shell_pointer(void)
+{
+    static sint32 last_x = -1, last_y = -1;
+    static uint32 down;
+    SCREEN_STATE *scr = shell_scrs.active;
+    XportDesktopInput input;
+    xport_pointer_mode(0);
+    if (!xport_desktop_input(&input))
+    {
+        down = 0;
+        return;
+    }
+    uint32 buttons = (input.keys[1] ? 0x40u : 0) | (input.keys[2] ? 0x10u : 0);
+    uint32 click = buttons & ~down;
+    down = buttons;
+    if (scr && scr->movie.present)
+    {
+        pads[0].buttons |= click & 0x40;
+        return;
+    }
+    if (!scr || scr->enter || !scr_transition.input_enabled || !input.width || !input.height)
+        return;
+    uint32 title = shell_name_equal(scr->name, "m_title");
+    if (title && title_menu.waiting_for_voice)
+        return;
+    /* let the normal pad decoder publish both shared and player one events */
+    pads[0].buttons |= click;
+    sint32 x, y;
+    if (!scr->sel || !modern_pointer(&input, &x, &y) || (x == last_x && y == last_y && !(click & 0x40)))
+        return;
+    last_x = x;
+    last_y = y;
+    uint32 war = shell_name_equal(scr->name, "m_war");
+    if (war && war_menu.confirming)
+    {
+        /* both red frames define hit areas even when only one is drawn */
+        for (uint32 choice = 4; choice <= 5; ++choice)
+        {
+            uint32 u, v;
+            if (!pointer_region(shell_find_image(scr->layers[0], choice), x, y, &u, &v))
+                continue;
+            if (war_menu.choice != choice)
+                war_event(scr, 12);
+            break;
+        }
+        return;
+    }
+    /* prefer the smaller hotspot where the desk overlaps the map */
+    SHELL_GROUP *hit = NULL;
+    uint32 area = 0;
+    for (SHELL_GROUP *grp = scr->first_grp; grp; grp = grp->next)
+    {
+        if (grp->hidden || grp->disabled || grp->draw_mode != 8 || !pointer_hit(grp->image, x, y))
+            continue;
+        const SHELL_IMAGE *image = grp->image;
+        uint32 size = image->use_size ? (uint32)image->width * image->height : image->tex->first->width * image->tex->first->height;
+        if (!hit || size < area)
+        {
+            hit = grp;
+            area = size;
+        }
+    }
+    if (!hit)
+        return;
+    scr->sel = hit;
+    if (scr->selection)
+        *scr->selection = hit->idx;
+}
+#endif
+
 void shell_poll_input(void)
 {
     static const uint32 masks[14] = {0x1000, 0x4000, 0x8000, 0x2000, 4, 1, 0x10, 0x40, 0x80, 0x20, 8, 2, 0x800, 0x100};
@@ -246,6 +352,9 @@ void shell_poll_input(void)
     FUNCTION_MARKER(0x8005D590, "SHELL.BIN");
     input_packet(0);
     input_packet(1);
+#if defined(AP_WIN) || defined(AP_WEB)
+    shell_pointer();
+#endif
     for (player = 0; player < 2; ++player)
     {
         BUTTON_EVENT *event = &pads[player].events[18 + player * 8];

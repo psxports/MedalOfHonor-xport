@@ -1,4 +1,5 @@
 #include "level2p_movement.h"
+#include "lan.h"
 
 #include <stdio.h>
 
@@ -101,6 +102,8 @@ static uint32 multiplayer_control_attenuate(uint32 axis_input, uint32 flags)
 
 static uint32 multiplayer_control_scale(const PLAYER_STATE *player, uint32 mode, uint32 axis_input)
 {
+    if (modern_active)
+        return axis_input;
     uint32 flags = player->flags;
     if (flags & 0x100)
         return (uint32)((sint32)axis_input >> 3);
@@ -158,9 +161,9 @@ void multiplayer_apply_player_controls(uint32 owner, uint32 pad_idx)
     player_flags = registered_actor_slot(owner)->player.flags;
     ACTOR_CAMERA *tracking = &registered_actor_slot(related)->camera;
     registered_actor_slot(owner)->player.flags = player_flags & 0xFFFFFFF3;
-    if (!(player_flags & 0x20))
+    if (modern_active || !(player_flags & 0x20))
     {
-        if (registered_actor_slot(owner)->player.prev_flags & 0x20)
+        if (!modern_active && (registered_actor_slot(owner)->player.prev_flags & 0x20))
         {
             aim_x = registered_actor_slot(owner)->player.aim_origin.wrap.x;
             aim_oy = registered_actor_slot(owner)->player.aim_origin.wrap.y;
@@ -241,7 +244,7 @@ void multiplayer_apply_player_controls(uint32 owner, uint32 pad_idx)
         registered_actor_slot(owner)->motion.speed = 0;
     }
     mode = registered_actor_slot(owner)->player.sight.mode;
-    if (mode < 2)
+    if (!modern_active && mode < 2)
     {
         if (mode != registered_actor_slot(owner)->player.sight.prev_mode)
         {
@@ -356,6 +359,13 @@ void multiplayer_apply_player_controls(uint32 owner, uint32 pad_idx)
         registered_actor_slot(owner)->player.sight.x = (uint16)(mode == 5 ? 270 : 256);
         registered_actor_slot(owner)->player.sight.y = (uint16)(mode == 5 ? 55 : 71);
     }
+    if (modern_active && mode != 2)
+    {
+        registered_actor_slot(owner)->motion.angular_vel.wrap.x = 0;
+        registered_actor_slot(owner)->motion.angular_vel.wrap.y = 0;
+        registered_actor_slot(owner)->player.sight.x = 256;
+        registered_actor_slot(owner)->player.sight.y = 60;
+    }
     yaw_axis = multiplayer_control_axis(pad_idx, 3, 0, &registered_actor_slot(owner)->player);
     yaw_axis = multiplayer_control_scale(&registered_actor_slot(owner)->player, registered_actor_slot(owner)->player.sight.mode, yaw_axis);
     yaw_input = registered_actor_slot(owner)->player.sight.yaw_input;
@@ -413,7 +423,7 @@ void multiplayer_apply_player_controls(uint32 owner, uint32 pad_idx)
                 multiplayer_control_recenter(&registered_actor_slot(owner)->player.sight);
         }
     }
-    if (mode - 7 < 2)
+    if (!modern_active && mode - 7 < 2)
         multiplayer_update_player_aim(owner);
     else
     {
@@ -574,6 +584,8 @@ void multiplayer_update_player_hit_recovery(uint32 owner)
     view_handle = registered_actor_slot(owner)->view_handle;
     target = resolve_actor_handle(view_handle);
     port = registered_actor_slot(owner)->player.port;
+    if (!online_present(port))
+        return;
     old_mode = registered_actor_slot(owner)->player.analog_mode;
     mode = level_input.ports[port].analog;
     ACTOR_CAMERA *tracking = target ? &registered_actor_slot(target)->camera : NULL;
@@ -693,6 +705,8 @@ void multiplayer_update_player(uint32 owner)
 
     FUNCTION_MARKER(0x800767D8, "LEVEL2P.BIN");
     port = registered_actor_slot(owner)->player.port;
+    if (!online_present(port))
+        return;
     old_mode = registered_actor_slot(owner)->player.analog_mode;
     if (old_mode != level_input.ports[port].analog)
         multiplayer_configure_pad(owner, port);
@@ -725,7 +739,7 @@ void multiplayer_update_player(uint32 owner)
                 registered_actor_slot(owner)->player.flags = player_flags & 0xFFDFFFFF | 0x140;
                 registered_actor_slot(owner)->player.target_proj = 0x98F;
             }
-            else if (player_flags & 0x400000)
+            else if (!modern_active && player_flags & 0x400000)
             {
                 kind = registered_actor_slot(owner)->inventory.selection.active.kind;
                 if (level_weapons[kind].can_zoom)
@@ -765,6 +779,7 @@ movement_ready:
     }
     else if (registered_actor_slot(owner)->player.scoreboard_visible && multiplayer_match.limits.time_limit != 0xFFFFFFFF && !(uint8)level_timing.ticks)
         multiplayer_update_scoreboard(owner);
+    modern_weapon(port, owner, multiplayer_equip_weapon, multiplayer_reload_weapon);
     if (!registered_actor_slot(owner)->player.switching_weapon && !registered_actor_slot(owner)->player.throw_ticks && multiplayer_action_pressed(port, 2))
         multiplayer_begin_weapon_change(owner, owner);
     refresh = multiplayer_actor_property(0x11, owner) != 0;

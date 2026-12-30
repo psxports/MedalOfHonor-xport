@@ -10,7 +10,6 @@
     #include "audio.h"
 #endif
 
-#include "callbacks.h"
 #include "diagnostics.h"
 #include "game_main.h"
 #include "heap.h"
@@ -20,10 +19,7 @@
 #include "level_world.h"
 #include "terrain.h"
 
-static void clear_asset_read_status(void);
 static uint32 asset_find_file(FILE_ENTRY *file_info, const char *path, uint32 path_bytes);
-static void file_require_module(FILE_MODULE owner);
-static uint32 asset_reader_ready(void);
 
 LEVEL_FILES level_files;
 
@@ -45,19 +41,13 @@ typedef struct
 static ASSET_FILE *asset_files;
 static uint32 asset_file_count, asset_file_capacity;
 
-ASSET_READER asset_reader;
-
 void clear_file_cache(void)
 {
     while (level_files.first)
     {
-        FILE_ENTRY **last = &level_files.first;
-        while ((*last)->next)
-        {
-            last = &(*last)->next;
-        }
-        free(*last);
-        *last = NULL;
+        FILE_ENTRY *entry = level_files.first;
+        level_files.first = entry->next;
+        free(entry);
     }
 }
 
@@ -95,17 +85,13 @@ uint8 *begin_asset_stream(uint32 peer_overlay, const char *filename, uint32 file
     {
         if (!music.source || !music.size || peer_overlay != music.image || buffer != level_audio.samples || count != sizeof(level_audio.samples))
             runtime_error("Invalid music stream", peer_overlay);
-        level_files.streams[1] = (LEVEL_STREAM){.size = music.size, .buffer = buffer, .capacity = count, .remaining = count, .active = 1};
-        level_files.resume_level = 0;
-        if (peer_overlay)
-            multiplayer_read_stream(0, count, 1);
-        else
-            level_read_stream(0, count, 1);
+        level_files.streams[1] = (LEVEL_STREAM){.size = music.size, .buffer = buffer, .capacity = count, .active = 1};
+        file_stream_read(peer_overlay, 1);
         return buffer;
     }
 #endif
     cached_file = level_files.first;
-    path_bytes = build_disc_path(path, sizeof(path), filename, filename_bytes, 0);
+    path_bytes = asset_cache_path(path, sizeof(path), filename, filename_bytes);
     basename = strrchr(path, '\\');
     if (basename)
         ++basename;
@@ -141,24 +127,9 @@ uint8 *begin_asset_stream(uint32 peer_overlay, const char *filename, uint32 file
         if (!buffer)
             return NULL;
     }
-    *stream = (LEVEL_STREAM){.file_id = cached_file->id, .size = size, .buffer = buffer, .capacity = capacity, .remaining = capacity, .active = 1};
-    level_files.resume_level = 0;
-    if (peer_overlay)
-        multiplayer_read_stream(0, capacity, slot);
-    else
-        level_read_stream(0, capacity, slot);
+    *stream = (LEVEL_STREAM){.file_id = cached_file->id, .size = size, .buffer = buffer, .capacity = capacity, .active = 1};
+    file_stream_read(peer_overlay, slot);
     return stream->buffer;
-}
-
-FILE_READ_CALLBACK file_set_read_callback(FILE_MODULE owner, FILE_READ_CALLBACK callback)
-{
-    FILE_READ_CALLBACK prev = asset_reader.callback;
-    FUNCTION_MARKER(0x80019640, "SLUS_009.74");
-    file_require_module(owner);
-    asset_reader.callback = callback;
-    asset_reader.owner = callback ? owner : FILE_MODULE_ANY;
-    asset_reader.pending = 0;
-    return prev;
 }
 
 static sint32 asset_name_normalize(const char *src, char name[128])
@@ -354,18 +325,6 @@ static sint32 asset_read_bytes(uint32 file_id, uint32 offset, uint32 bytes, void
     return complete;
 }
 
-PsxInterruptCallback stop_disc_service(void)
-{
-    FUNCTION_MARKER(0x8001D180, "SLUS_009.74");
-    return stop_disc_callbacks();
-}
-
-void cancel_asset_reads(void)
-{
-    FUNCTION_MARKER(0x8001AD98, "SLUS_009.74");
-    clear_asset_read_status();
-}
-
 FILE_ENTRY *file_list_add_path(const char *path, uint32 path_bytes)
 {
     FILE_ENTRY **tail = &level_files.first;
@@ -397,19 +356,12 @@ FILE_ENTRY *file_list_add_path(const char *path, uint32 path_bytes)
     return node;
 }
 
-uint32 build_disc_path(char *path, uint32 capacity, const char *filename, uint32 filename_bytes, uint32 cdrom_prefix)
+uint32 asset_cache_path(char *path, uint32 capacity, const char *filename, uint32 filename_bytes)
 {
     uint32 input, output = 0;
     uint8 byte;
     if (!path || capacity < 4 || !filename || !filename_bytes || filename_bytes > capacity || !xport_memory_readable(filename, filename_bytes) || memchr(filename, 0, filename_bytes) != filename + filename_bytes - 1)
         runtime_error("Invalid native file-list name", 0);
-    if (cdrom_prefix)
-    {
-        if (capacity < 10)
-            runtime_error("Disc path prefix exceeds capacity", capacity);
-        memcpy(path, "cdrom:", 6);
-        output = 6;
-    }
     if (filename[0] != '\\')
         path[output++] = '\\';
     for (input = 0; input + 1 < filename_bytes; ++input)
@@ -423,56 +375,6 @@ uint32 build_disc_path(char *path, uint32 capacity, const char *filename, uint32
         runtime_error("Native file-list path exceeds capacity", 0);
     memcpy(path + output, ";1", 3);
     return output + 3;
-}
-
-sint32 file_poll_read(void)
-{
-    if (!asset_reader.ready)
-        return -1;
-    file_read_complete();
-    return asset_reader.status;
-}
-
-static void cancel_pending_read(void)
-{
-    asset_reader.pending = 0;
-}
-
-uint32 initialize_asset_reader(void)
-{
-    FILE *file;
-    asset_reader = (ASSET_READER){0};
-    file = xport_fopen("DATA/DATA/GLOBAL.RSC", "rb");
-    if (!file)
-        runtime_error("Initial GLOBAL.RSC unavailable", 0);
-    if (fclose(file))
-        runtime_error("Cannot close GLOBAL.RSC", 0);
-    asset_reader.ready = 1;
-    return 1;
-}
-
-uint32 reset_asset_reader(void)
-{
-    music_stream_close();
-    cancel_pending_read();
-    file_set_read_callback(FILE_MODULE_ANY, NULL);
-    asset_reader.status = 0;
-    return asset_reader_ready();
-}
-
-static void clear_asset_read_status(void)
-{
-    asset_reader.pending = 0;
-    asset_reader.status = 0;
-}
-
-size_t asset_read(FILE *file, void *buffer, uint32 bytes)
-{
-    size_t received;
-    asset_reader.status = 1;
-    received = xport_fread(buffer, 1, bytes, file);
-    asset_reader.status = received == bytes ? 0 : -1;
-    return received;
 }
 
 void asset_name_host(const char *filename, char name[128])
@@ -504,8 +406,6 @@ void asset_name_host(const char *filename, char name[128])
 static uint32 asset_find_file(FILE_ENTRY *file_info, const char *path, uint32 path_bytes)
 {
     char name[128];
-    if (!asset_reader.ready)
-        runtime_error("Native files are not initialized", 0);
     if (!path || !path_bytes || !xport_memory_readable(path, path_bytes) || memchr(path, 0, path_bytes) != path + path_bytes - 1)
         runtime_error("Invalid bounded native metadata path", 0);
     if (path[0] != 0x5C || path_bytes == 2 || path[1] == 0x5C)
@@ -527,10 +427,7 @@ FILE *open_host_asset(const char *filename)
 uint8 *read_asset_bytes(const char *filename, uint32 *size)
 {
     long len;
-    if (!asset_reader.ready)
-        runtime_error("Native files are not initialized", 0);
     *size = 0;
-    asset_reader.status = -1;
     FILE *file = open_host_asset(filename);
     if (!file)
         return NULL;
@@ -554,98 +451,41 @@ uint8 *read_asset_bytes(const char *filename, uint32 *size)
         return NULL;
     }
     contents[*size] = 0;
-    asset_reader.status = 0;
     return contents;
 }
 
-static uint32 file_read_range(uint32 image, uint32 file_id, uint32 offset, uint32 bytes, uint8 *output)
-{
-    if (image > 1 || active_module != image + 1)
-        runtime_error("File read belongs to a different overlay", image);
-    if (!asset_reader.ready)
-        runtime_error("Native files are not initialized", file_id);
-    if (!output || !bytes)
-        runtime_error("Invalid native file-read destination", file_id);
-    asset_reader.status = 1;
-    if (!asset_read_bytes(file_id, offset, bytes, output))
-    {
-        asset_reader.status = -1;
-        return 0;
-    }
-    asset_reader.status = 0;
-    asset_reader.pending = 1;
-    return 1;
-}
-
-void file_read_complete(void)
-{
-    FILE_READ_CALLBACK callback;
-    if (!asset_reader.pending)
-        return;
-    callback = asset_reader.callback;
-    asset_reader.pending = 0;
-    if (callback)
-    {
-        file_require_module(asset_reader.owner);
-        callback();
-    }
-}
-
-void file_stream_read(uint32 image, uint32 offset, uint32 bytes, uint32 slot)
+void file_stream_read(uint32 image, uint32 slot)
 {
     LEVEL_STREAM *stream;
-    uint32 requested = bytes;
-    sint32 complete;
-    uint8 *output;
+    uint32 bytes;
     if (image > 1 || slot > 1 || active_module != image + 1)
         runtime_error("Invalid native file stream", image);
     stream = &level_files.streams[slot];
-    if (stream->consumed > stream->size || offset != stream->offset)
-        runtime_error("Invalid byte cursor in file stream", offset);
-    if (bytes > stream->size - stream->consumed)
-        bytes = stream->size - stream->consumed;
+    if (!stream->buffer || !stream->capacity || stream->offset > stream->size)
+        runtime_error("Invalid asset stream", slot);
+    bytes = stream->size - stream->offset;
+    if (bytes > stream->capacity)
+        bytes = stream->capacity;
+    if (bytes < stream->capacity)
+        memset(stream->buffer + bytes, 0, stream->capacity - bytes);
     if (!bytes)
     {
         stream->active = 0;
         return;
     }
-    if (stream->written > stream->capacity || (slot ? requested : bytes) > stream->capacity - stream->written)
-        runtime_error("File stream exceeds buffer capacity", stream->file_id);
-    output = stream->buffer + stream->written;
-    if (slot == 1 && bytes < requested)
-        memset(output, 0, requested);
 #if defined(AP_WEB)
     if (slot == 1)
     {
-        bytes = read_music_blocks(offset, output, bytes);
-        complete = 1;
+        bytes = read_music_blocks(stream->offset, stream->buffer, bytes);
     }
     else
 #endif
-        complete = file_read_range(image, stream->file_id, offset, bytes, output);
-    if (!complete)
     {
-        stream->failed = 1;
-        stream->active = 0;
-        runtime_error("File stream read failed", stream->file_id);
+        if (!asset_read_bytes(stream->file_id, stream->offset, bytes, stream->buffer))
+            runtime_error("File stream read failed", stream->file_id);
     }
-    stream->written += bytes;
     stream->offset += bytes;
-    stream->consumed += bytes;
-    stream->remaining = stream->remaining > bytes ? stream->remaining - bytes : 0;
-    stream->active = stream->consumed < stream->size;
-    file_read_complete();
-}
-
-static void file_require_module(FILE_MODULE owner)
-{
-    if (owner != FILE_MODULE_ANY && (uint32)owner != active_module)
-        runtime_error("Inactive file-read callback module", (uint32)owner);
-}
-
-static uint32 asset_reader_ready(void)
-{
-    return asset_reader.ready;
+    stream->active = stream->offset < stream->size;
 }
 
 uint32 allocate_scene_variant(const uint32 header[512], uint32 *sel)

@@ -1,3 +1,5 @@
+#include "hd.h"
+#include "hud.h"
 #include "level_effects.h"
 
 #include <string.h>
@@ -89,6 +91,14 @@ void level_draw_impact_marks(void)
         {
             level_initialize_impact_packet(packet, mark->u, mark->v, mark->width, mark->height, mark->clut_x, mark->clut_y);
             mark->flags &= ~update;
+        }
+        if (xport_hd)
+        {
+            /* the HD projection clips all four world vertices against the actual viewport */
+            setXY4(packet, 0, 0, 1, 0, 0, 1, 1, 1);
+            hd_mark(packet, mark->vertices);
+            AddPrim(level_disp.ordering + 1, packet);
+            continue;
         }
         flags = xport_gte_read_control(31);
         xport_gte_execute(0x1400006);
@@ -654,6 +664,7 @@ void level_draw_rotating_quads(ROTATING_QUAD *effects)
         poly->p[2].xy.y = (sint16)((uint16)(scr_xy[0] >> 16) - dy2);
         poly->p[3].xy.x = (sint16)((uint16)scr_xy[0] - dx1);
         poly->p[3].xy.y = (sint16)((uint16)(scr_xy[0] >> 16) - dy1);
+        hd_smoke(poly, quad->pos.axis, angle, scale >> 4, width, height, NULL);
         link = gpu_packet_link((uintptr)poly);
         packet_tag = poly->tag;
         slot = orders + (uint32)((sint32)proj_depth >> 4);
@@ -859,6 +870,7 @@ void level_draw_impact_trails(IMPACT_TRAIL *effects)
             poly->p[2].xy.xy = c;
             poly->p[3].xy.xy = d;
         }
+        hd_impact_trail(poly, trail);
         depth = proj_depth;
         tag = poly->tag;
         slot = orders + (uint32)((sint32)depth >> 4);
@@ -1747,13 +1759,14 @@ void level_draw_muzzle_flash(struct MUZZLE_FLASH *effect)
     SVECTOR point;
     MATRIX matrix;
     uint32 pos[3], origin[3];
-    uint32 owner_flags, camera_y, packet_idx, angle, has_playback, owner, camera, height, *rot, *scale, bone;
+    uint32 owner_flags, camera_y, packet_idx, angle, owner, camera, height, *rot, *scale, bone;
     POLY_FT4 *poly;
     sint32 life;
     MATRIX *matrix_ref = NULL;
     FUNCTION_MARKER(0x8006DD54, "LEVEL.BIN");
     life = (sint16)effect->life;
-    if (life <= 0)
+    owner = effect_actor(effect);
+    if (life <= 0 || !live_actor(owner) || !(effect->slot ? effect->slot->playback.present : registered_actor_slot(owner)->playback.present))
     {
         effect->life = 0;
         return;
@@ -1766,34 +1779,31 @@ void level_draw_muzzle_flash(struct MUZZLE_FLASH *effect)
     {
         level_transform_model_point(effect->slot, effect->bone, &point);
     }
-    else
+    else if (!aimed_muzzle(owner, 0, &point))
     {
-        owner = effect_actor(effect);
         owner_flags = registered_actor_slot(owner)->flags;
         if (owner_flags & 1)
         {
             camera = actors.cameras[0];
+            if (!camera)
+            {
+                effect->life = 0;
+                return;
+            }
             origin[0] = registered_actor_slot(camera)->motion.pos.wrap.x;
             height = registered_actor_slot(camera)->camera.eye_height;
             camera_y = registered_actor_slot(camera)->motion.pos.wrap.y;
             origin[1] = camera_y - (height << 16);
             origin[2] = registered_actor_slot(camera)->motion.pos.wrap.z;
-            owner = effect_actor(effect);
             rot = registered_actor_slot(owner)->motion.rot.axis;
-            owner = effect_actor(effect);
             scale = registered_actor_slot(owner)->scale.axis;
             memset(&matrix, 0, sizeof(matrix));
             level_build_scaled_matrix(origin, rot, scale, &matrix);
             matrix_ref = &matrix;
         }
-        owner = effect_actor(effect);
         bone = effect->bone;
-        has_playback = registered_actor_slot(owner)->playback.present;
         SVECTOR flash_offset = {effect->offset.x, effect->offset.y, effect->offset.z, 0};
         level_model_slot(owner, &registered_actor_slot(owner)->playback, bone, &point, &flash_offset, matrix_ref);
-        /* TODO establish the gameplay invariant that guarantees a produced point */
-        if (!has_playback)
-            runtime_error("Effect owner has no point-producing model", 0x8006DD54);
     }
     pos[0] = (uint32)point.vx << 16;
     pos[2] = (uint32)point.vz << 16;
@@ -1803,7 +1813,8 @@ void level_draw_muzzle_flash(struct MUZZLE_FLASH *effect)
         runtime_error("Muzzle flash buffer", packet_idx);
     poly = &effect->packets[packet_idx];
     level_draw_effect_quad(pos, 0x800, angle, color, &effect->tex, poly, 0, 0, 0, 1);
-    --effect->life;
+    if (!level_pause.active)
+        --effect->life;
 }
 
 void level_trigger_muzzle_flash(struct MUZZLE_FLASH *effect)

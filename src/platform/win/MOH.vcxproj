@@ -39,6 +39,8 @@
     <WholeProgramOptimization>true</WholeProgramOptimization>
   </PropertyGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
+  <PropertyGroup><USE_NET Condition="'$(USE_NET)'==''">1</USE_NET></PropertyGroup>
+  <Import Project="$(ProjectDir)..\..\..\..\xport\src\platform\win\net.props" />
   <ImportGroup Label="ExtensionSettings"><Import Project="$(VCTargetsPath)\BuildCustomizations\masm.props" /></ImportGroup>
   <PropertyGroup>
     <NativeArch Condition="'$(Platform)'=='Win32'">x86</NativeArch>
@@ -62,7 +64,7 @@
       <TreatWarningAsError>true</TreatWarningAsError>
       <DisableSpecificWarnings>4100;%(DisableSpecificWarnings)</DisableSpecificWarnings>
       <SDLCheck>true</SDLCheck>
-      <PreprocessorDefinitions>_CRT_SECURE_NO_WARNINGS;FULL_NAME="Medal Of Honor";WND_TITLE="Medal Of Honor (xport)";WND_WIDTH=960;WND_HEIGHT=720;FIELD_RATE=50;XPORT_NATIVE_CALLBACK_BOOTSTRAP=1;XPORT_NATIVE_VM=1;XPORT_NATIVE_VAB=1;XPORT_NATIVE_SEQUENCE=1;XPORT_LIBSND_GUEST_CALLBACKS=0;XPORT_NATIVE_GPU_CD=1;XPORT_SPU_VM_ACTIVE_MASK_PSYQ43=1;XPORT_SPU_SEQUENCE_TICK_PSYQ43=1;XPORT_SPU_SEQUENCE_LINEAR_VOLUME_PSYQ43=1;XPORT_GPU_RESET_PSYQ43=1;XPORT_GPU_DISP_ENV_PSYQ43=1;XPORT_CALLBACK_CONTEXT_PSYQ43=1;XPORT_CD_CW_REQUIRED_PARAMETERS=1;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <PreprocessorDefinitions>_CRT_SECURE_NO_WARNINGS;FULL_NAME="Medal Of Honor";WND_TITLE="Medal Of Honor (xport)";WND_WIDTH=960;WND_HEIGHT=720;FIELD_RATE=60;XPORT_NATIVE_CALLBACK_BOOTSTRAP=1;XPORT_NATIVE_VM=1;XPORT_NATIVE_VAB=1;XPORT_NATIVE_SEQUENCE=1;XPORT_LIBSND_GUEST_CALLBACKS=0;XPORT_NATIVE_GPU_CD=1;XPORT_SPU_VM_ACTIVE_MASK_PSYQ43=1;XPORT_SPU_SEQUENCE_TICK_PSYQ43=1;XPORT_SPU_SEQUENCE_LINEAR_VOLUME_PSYQ43=1;XPORT_GPU_RESET_PSYQ43=1;XPORT_GPU_DISP_ENV_PSYQ43=1;XPORT_CALLBACK_CONTEXT_PSYQ43=1;XPORT_CD_CW_REQUIRED_PARAMETERS=1;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <AdditionalIncludeDirectories>$(ProjectDir)..\..;$(ProjectDir)..\..\..\..\xport\src;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <CompileAs>CompileAsC</CompileAs>
       <Optimization>Disabled</Optimization>
@@ -87,7 +89,7 @@
       <TreatWarningAsError>true</TreatWarningAsError>
       <DisableSpecificWarnings>4100;%(DisableSpecificWarnings)</DisableSpecificWarnings>
       <SDLCheck>true</SDLCheck>
-      <PreprocessorDefinitions>_CRT_SECURE_NO_WARNINGS;FULL_NAME="Medal Of Honor";WND_TITLE="Medal Of Honor (xport)";WND_WIDTH=960;WND_HEIGHT=720;FIELD_RATE=50;XPORT_NATIVE_CALLBACK_BOOTSTRAP=1;XPORT_NATIVE_VM=1;XPORT_NATIVE_VAB=1;XPORT_NATIVE_SEQUENCE=1;XPORT_LIBSND_GUEST_CALLBACKS=0;XPORT_NATIVE_GPU_CD=1;XPORT_SPU_VM_ACTIVE_MASK_PSYQ43=1;XPORT_SPU_SEQUENCE_TICK_PSYQ43=1;XPORT_SPU_SEQUENCE_LINEAR_VOLUME_PSYQ43=1;XPORT_GPU_RESET_PSYQ43=1;XPORT_GPU_DISP_ENV_PSYQ43=1;XPORT_CALLBACK_CONTEXT_PSYQ43=1;XPORT_CD_CW_REQUIRED_PARAMETERS=1;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <PreprocessorDefinitions>_CRT_SECURE_NO_WARNINGS;FULL_NAME="Medal Of Honor";WND_TITLE="Medal Of Honor (xport)";WND_WIDTH=960;WND_HEIGHT=720;FIELD_RATE=60;XPORT_NATIVE_CALLBACK_BOOTSTRAP=1;XPORT_NATIVE_VM=1;XPORT_NATIVE_VAB=1;XPORT_NATIVE_SEQUENCE=1;XPORT_LIBSND_GUEST_CALLBACKS=0;XPORT_NATIVE_GPU_CD=1;XPORT_SPU_VM_ACTIVE_MASK_PSYQ43=1;XPORT_SPU_SEQUENCE_TICK_PSYQ43=1;XPORT_SPU_SEQUENCE_LINEAR_VOLUME_PSYQ43=1;XPORT_GPU_RESET_PSYQ43=1;XPORT_GPU_DISP_ENV_PSYQ43=1;XPORT_CALLBACK_CONTEXT_PSYQ43=1;XPORT_CD_CW_REQUIRED_PARAMETERS=1;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <AdditionalIncludeDirectories>$(ProjectDir)..\..;$(ProjectDir)..\..\..\..\xport\src;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <CompileAs>CompileAsC</CompileAs>
       <Optimization>MaxSpeed</Optimization>
@@ -115,9 +117,15 @@
     <ClCompile Include="..\..\controls.c" />
     <ClCompile Include="..\..\diagnostics.c" />
     <ClCompile Include="..\..\effects.c" />
+    <ClCompile Include="..\..\lan.c" />
+    <ClCompile Include="..\..\online.c" />
+    <ClCompile Include="..\..\online_ui.c" />
+    <ClInclude Include="..\..\online.h" />
+    <ClInclude Include="..\..\lan.h" />
     <ClCompile Include="..\..\game_main.c" />
     <ClCompile Include="..\..\geometry.c" />
     <ClCompile Include="..\..\graphics.c" />
+    <ClCompile Include="..\..\hd.c" />
     <ClCompile Include="..\..\heap.c" />
     <ClCompile Include="..\..\hud.c" />
     <ClCompile Include="..\..\level2p_actions.c" />
@@ -229,6 +237,7 @@
     <ClInclude Include="..\..\game_types.h" />
     <ClInclude Include="..\..\geometry.h" />
     <ClInclude Include="..\..\graphics.h" />
+    <ClInclude Include="..\..\hd.h" />
     <ClInclude Include="..\..\heap.h" />
     <ClInclude Include="..\..\hud.h" />
     <ClInclude Include="..\..\level2p_actions.h" />
@@ -471,7 +480,7 @@
       <TreatWarningAsError>true</TreatWarningAsError>
       <DisableSpecificWarnings>4100;%(DisableSpecificWarnings)</DisableSpecificWarnings>
       <SDLCheck>true</SDLCheck>
-      <PreprocessorDefinitions>_DEBUG;_CRT_SECURE_NO_WARNINGS;FULL_NAME="Medal Of Honor";WND_TITLE="Medal Of Honor (xport)";WND_WIDTH=960;WND_HEIGHT=720;FIELD_RATE=50;XPORT_NATIVE_CALLBACK_BOOTSTRAP=1;XPORT_NATIVE_VM=1;XPORT_NATIVE_VAB=1;XPORT_NATIVE_SEQUENCE=1;XPORT_LIBSND_GUEST_CALLBACKS=0;XPORT_NATIVE_GPU_CD=1;XPORT_SPU_VM_ACTIVE_MASK_PSYQ43=1;XPORT_SPU_SEQUENCE_TICK_PSYQ43=1;XPORT_SPU_SEQUENCE_LINEAR_VOLUME_PSYQ43=1;XPORT_GPU_RESET_PSYQ43=1;XPORT_GPU_DISP_ENV_PSYQ43=1;XPORT_CALLBACK_CONTEXT_PSYQ43=1;XPORT_CD_CW_REQUIRED_PARAMETERS=1;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <PreprocessorDefinitions>_DEBUG;_CRT_SECURE_NO_WARNINGS;FULL_NAME="Medal Of Honor";WND_TITLE="Medal Of Honor (xport)";WND_WIDTH=960;WND_HEIGHT=720;FIELD_RATE=60;XPORT_NATIVE_CALLBACK_BOOTSTRAP=1;XPORT_NATIVE_VM=1;XPORT_NATIVE_VAB=1;XPORT_NATIVE_SEQUENCE=1;XPORT_LIBSND_GUEST_CALLBACKS=0;XPORT_NATIVE_GPU_CD=1;XPORT_SPU_VM_ACTIVE_MASK_PSYQ43=1;XPORT_SPU_SEQUENCE_TICK_PSYQ43=1;XPORT_SPU_SEQUENCE_LINEAR_VOLUME_PSYQ43=1;XPORT_GPU_RESET_PSYQ43=1;XPORT_GPU_DISP_ENV_PSYQ43=1;XPORT_CALLBACK_CONTEXT_PSYQ43=1;XPORT_CD_CW_REQUIRED_PARAMETERS=1;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <AdditionalIncludeDirectories>$(ProjectDir)..\..;$(ProjectDir)..\..\..\..\xport\src;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <CompileAs>CompileAsC</CompileAs>
       <Optimization>Disabled</Optimization>
@@ -496,7 +505,7 @@
       <TreatWarningAsError>true</TreatWarningAsError>
       <DisableSpecificWarnings>4100;%(DisableSpecificWarnings)</DisableSpecificWarnings>
       <SDLCheck>true</SDLCheck>
-      <PreprocessorDefinitions>NDEBUG;_CRT_SECURE_NO_WARNINGS;FULL_NAME="Medal Of Honor";WND_TITLE="Medal Of Honor (xport)";WND_WIDTH=960;WND_HEIGHT=720;FIELD_RATE=50;XPORT_NATIVE_CALLBACK_BOOTSTRAP=1;XPORT_NATIVE_VM=1;XPORT_NATIVE_VAB=1;XPORT_NATIVE_SEQUENCE=1;XPORT_LIBSND_GUEST_CALLBACKS=0;XPORT_NATIVE_GPU_CD=1;XPORT_SPU_VM_ACTIVE_MASK_PSYQ43=1;XPORT_SPU_SEQUENCE_TICK_PSYQ43=1;XPORT_SPU_SEQUENCE_LINEAR_VOLUME_PSYQ43=1;XPORT_GPU_RESET_PSYQ43=1;XPORT_GPU_DISP_ENV_PSYQ43=1;XPORT_CALLBACK_CONTEXT_PSYQ43=1;XPORT_CD_CW_REQUIRED_PARAMETERS=1;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <PreprocessorDefinitions>NDEBUG;_CRT_SECURE_NO_WARNINGS;FULL_NAME="Medal Of Honor";WND_TITLE="Medal Of Honor (xport)";WND_WIDTH=960;WND_HEIGHT=720;FIELD_RATE=60;XPORT_NATIVE_CALLBACK_BOOTSTRAP=1;XPORT_NATIVE_VM=1;XPORT_NATIVE_VAB=1;XPORT_NATIVE_SEQUENCE=1;XPORT_LIBSND_GUEST_CALLBACKS=0;XPORT_NATIVE_GPU_CD=1;XPORT_SPU_VM_ACTIVE_MASK_PSYQ43=1;XPORT_SPU_SEQUENCE_TICK_PSYQ43=1;XPORT_SPU_SEQUENCE_LINEAR_VOLUME_PSYQ43=1;XPORT_GPU_RESET_PSYQ43=1;XPORT_GPU_DISP_ENV_PSYQ43=1;XPORT_CALLBACK_CONTEXT_PSYQ43=1;XPORT_CD_CW_REQUIRED_PARAMETERS=1;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <AdditionalIncludeDirectories>$(ProjectDir)..\..;$(ProjectDir)..\..\..\..\xport\src;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <CompileAs>CompileAsC</CompileAs>
       <Optimization>MaxSpeed</Optimization>

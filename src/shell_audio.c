@@ -68,7 +68,7 @@ void shell_init_audio(void)
     uint32 idx;
     FUNCTION_MARKER(0x800631D0, "SHELL.BIN");
     memset(shell_audio.slots, 0, sizeof(shell_audio.slots));
-    VSync((shell_session.first_entry ? 16 : 1));
+    psx_native_poll_events();
     initialize_sound_device();
     SpuSetTransferStartAddr(0x66FFF);
     clear_sound_memory(0x19000);
@@ -278,7 +278,7 @@ void shell_shutdown_audio(void)
     SsUtSetReverbDepth(0, 0);
     SpuSetTransferStartAddr(0x66FFF);
     clear_sound_memory(0x19000);
-    VSync(10);
+    psx_native_poll_events();
     sound_stop_sequence_clock();
     sound_quit_vm();
 }

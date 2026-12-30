@@ -7,6 +7,7 @@
 #include "actors.h"
 #include "animation.h"
 #include "assets.h"
+#include "controls.h"
 #include "diagnostics.h"
 #include "game_main.h"
 #include "heap.h"
@@ -326,6 +327,27 @@ void decode_mesh_groups(SCENE_POSES *poses, const uint8 *model_data, uint32 byte
     }
 }
 
+/* f2 can switch controls after the enemy has spawned */
+void update_aim_scale(ACTOR_SLOT *actor)
+{
+    uint32 scale = 1 + classic_controls();
+    if (!actor->aim_scale || actor->aim_scale == scale)
+        return;
+    for (uint32 i = 0; i < actor->shape_count; ++i)
+    {
+        ACTOR_SHAPE *shape = &actor->shapes[i];
+        const ACTOR_SHAPE *base = &shape->model_instance->material->shapes[i];
+        /* preserve temporary animation overrides and the original squared threshold */
+        if (shape->radius == base->radius * actor->aim_scale || shape->radius == shape->default_radius)
+        {
+            shape->radius = base->radius * scale;
+            shape->radius_sq = base->radius_sq * scale;
+        }
+        shape->default_radius = base->default_radius * scale;
+    }
+    actor->aim_scale = scale;
+}
+
 uint32 initialize_scene_model(MODEL_INSTANCE *playback, SCENE_MATERIAL *material, uint32 flags, uint32 object, uint32 multiplayer)
 {
     uint32 bytes = 0, count, packed_root, idx;
@@ -431,6 +453,7 @@ uint32 initialize_scene_model(MODEL_INSTANCE *playback, SCENE_MATERIAL *material
         actor->col_height = material->col_height;
         memcpy(actor->scale.axis, material->scale.axis, sizeof(material->scale.axis));
         actor->shape_count = material->shape_count;
+        actor->aim_scale = (flags & 0x200) != 0;
         idx = 0;
         count = material->shape_count;
         if (count)
@@ -453,15 +476,10 @@ uint32 initialize_scene_model(MODEL_INSTANCE *playback, SCENE_MATERIAL *material
                     shape->offset.bits[axis] = src_shape->offset.bits[axis];
                 }
                 shape->model_instance = playback;
-                if (flags & 0x200)
-                {
-                    shape->radius <<= 1;
-                    shape->default_radius <<= 1;
-                    shape->radius_sq <<= 1;
-                }
                 shape->effect_playback.present = 0;
                 ++idx;
             } while (idx < count);
+        update_aim_scale(actor);
     }
     else if (multiplayer)
     {
@@ -606,6 +624,102 @@ static void decode_model_clip_set(SCENE_MATERIAL *entry, SCENE_POSES *poses, con
     entry->clips = set;
 }
 
+void decode_model_geometry(SCENE_MATERIAL *entry, const uint8 *bsd, uint32 bytes, uint32 i)
+{
+    if (bytes < 0x5A8 || i >= (bytes - 0x5A8) / 256)
+        runtime_error("Invalid model index", i);
+    const uint8 *material_bytes = bsd + 0x5A8 + i * 256;
+    memcpy(&entry->identity, material_bytes, 4);
+    memcpy(entry->depth_scale, material_bytes + 60, 8);
+    memcpy(&entry->claimed, material_bytes + 0x1C, 4);
+    memcpy(entry->corners, material_bytes + 0x44, sizeof(entry->corners));
+    memcpy(&entry->vertex_count, material_bytes + 0x8C, 2);
+    memcpy(&entry->secondary_vertex_count, material_bytes + 0x8E, 2);
+    uint32 points, secondary, colors, indices, unsupported;
+    memcpy(&points, material_bytes + 0x88, 4);
+    memcpy(&secondary, material_bytes + 0x90, 4);
+    memcpy(&colors, material_bytes + 0xC4, 4);
+    memcpy(&indices, material_bytes + 0x30, 4);
+    for (uint32 j = 0x10; j <= 0x18; j += 4)
+    {
+        memcpy(&unsupported, material_bytes + j, 4);
+        if (unsupported)
+            runtime_error("Unsupported vertex layout", i);
+    }
+    for (uint32 j = 0x20; j <= 0x28; j += 4)
+    {
+        memcpy(&unsupported, material_bytes + j, 4);
+        if (unsupported)
+            runtime_error("Unsupported model pass", i);
+    }
+    if (entry->vertex_count > MODEL_POINT_LIMIT || entry->secondary_vertex_count > MODEL_SECONDARY_LIMIT)
+        runtime_error("Invalid model point count", i);
+    entry->points = entry->point_storage;
+    entry->secondary = entry->secondary_storage;
+    entry->colors = NULL;
+    if (entry->vertex_count)
+    {
+        if (!points || points > bytes || entry->vertex_count > (bytes - points) / 8 || !colors || colors > bytes || entry->vertex_count > (bytes - colors) / 4)
+            runtime_error("Truncated model vertices", i);
+        memcpy(entry->point_storage, bsd + points, entry->vertex_count * 8);
+        memcpy(entry->color_storage, bsd + colors, entry->vertex_count * 4);
+        entry->colors = entry->color_storage;
+    }
+    if (entry->secondary_vertex_count)
+    {
+        if (!secondary || secondary > bytes || entry->secondary_vertex_count > (bytes - secondary) / 8)
+            runtime_error("Truncated secondary vertices", i);
+        memcpy(entry->secondary_storage, bsd + secondary, entry->secondary_vertex_count * 8);
+    }
+    entry->untextured = NULL;
+    if (indices)
+    {
+        if (indices > bytes - 4)
+            runtime_error("Invalid triangle offset", i);
+        MODEL_INDEX_LIST *list = &entry->idx_storage;
+        memcpy(&list->count, bsd + indices, 4);
+        if (!list->count || list->count > MODEL_INDEX_LIMIT || list->count > (bytes - indices - 4) / 4)
+            runtime_error("Invalid triangle count", i);
+        memcpy(list->packed, bsd + indices + 4, list->count * 4);
+        for (uint32 j = 0; j < list->count; ++j)
+        {
+            for (uint32 corner = 0; corner < 3; ++corner)
+            {
+                if ((list->packed[j] >> (10 * corner) & 1023) >= entry->vertex_count)
+                    runtime_error("Invalid untextured triangle vertex", j);
+            }
+        }
+        entry->untextured = list;
+    }
+    for (uint32 pass = 0; pass < 2; ++pass)
+    {
+        uint32 offset;
+        memcpy(&offset, material_bytes + 0x2C + 8 * pass, 4);
+        entry->faces[pass] = NULL;
+        if (!offset)
+            continue;
+        if (offset > bytes - 4)
+            runtime_error("Invalid model face offset", offset);
+        MODEL_FACE_LIST *list = &entry->face_storage[pass];
+        memcpy(&list->count, bsd + offset, 4);
+        if (!list->count || list->count > MODEL_FACE_LIMIT || list->count > (bytes - offset - 4) / 16)
+            runtime_error("Invalid model face count", list->count);
+        for (uint32 j = 0; j < list->count; ++j)
+        {
+            MODEL_FACE *face = &list->faces[j];
+            const uint8 *encoded = bsd + offset + 4 + 16 * j;
+            memcpy(face->uv_attr, encoded, 12);
+            memcpy(&face->indices, encoded + 12, 4);
+            for (uint32 corner = 0; corner < 3; ++corner)
+            {
+                if ((face->indices >> (10 * corner) & 1023) >= entry->vertex_count)
+                    runtime_error("Invalid model face vertex", j);
+            }
+        }
+        entry->faces[pass] = list;
+    }
+}
+
 void decode_scene_materials(SCENE_MATERIAL *materials, uint32 count, const uint8 *bsd, uint32 bytes)
 {
     if (bytes < 0x5A8 || count > (bytes - 0x5A8) / 256)
@@ -694,95 +808,7 @@ void decode_scene_materials(SCENE_MATERIAL *materials, uint32 count, const uint8
                 level_scene.anim_word_count += anim->len;
             }
         }
-        memcpy(&entry->identity, material_bytes, 4);
-        memcpy(entry->depth_scale, material_bytes + 60, 8);
-        memcpy(&entry->claimed, material_bytes + 0x1C, 4);
-        memcpy(entry->corners, material_bytes + 0x44, sizeof(entry->corners));
-        memcpy(&entry->vertex_count, material_bytes + 0x8C, 2);
-        memcpy(&entry->secondary_vertex_count, material_bytes + 0x8E, 2);
-        uint32 points, secondary, colors, indices, unsupported;
-        memcpy(&points, material_bytes + 0x88, 4);
-        memcpy(&secondary, material_bytes + 0x90, 4);
-        memcpy(&colors, material_bytes + 0xC4, 4);
-        memcpy(&indices, material_bytes + 0x30, 4);
-        for (uint32 j = 0x10; j <= 0x18; j += 4)
-        {
-            memcpy(&unsupported, material_bytes + j, 4);
-            if (unsupported)
-                runtime_error("Unsupported vertex layout", i);
-        }
-        for (uint32 j = 0x20; j <= 0x28; j += 4)
-        {
-            memcpy(&unsupported, material_bytes + j, 4);
-            if (unsupported)
-                runtime_error("Unsupported model pass", i);
-        }
-        if (entry->vertex_count > MODEL_POINT_LIMIT || entry->secondary_vertex_count > MODEL_SECONDARY_LIMIT)
-            runtime_error("Invalid model point count", i);
-        entry->points = entry->point_storage;
-        entry->secondary = entry->secondary_storage;
-        entry->colors = NULL;
-        if (entry->vertex_count)
-        {
-            if (!points || points > bytes || entry->vertex_count > (bytes - points) / 8 || !colors || colors > bytes || entry->vertex_count > (bytes - colors) / 4)
-                runtime_error("Truncated model vertices", i);
-            memcpy(entry->point_storage, bsd + points, entry->vertex_count * 8);
-            memcpy(entry->color_storage, bsd + colors, entry->vertex_count * 4);
-            entry->colors = entry->color_storage;
-        }
-        if (entry->secondary_vertex_count)
-        {
-            if (!secondary || secondary > bytes || entry->secondary_vertex_count > (bytes - secondary) / 8)
-                runtime_error("Truncated secondary vertices", i);
-            memcpy(entry->secondary_storage, bsd + secondary, entry->secondary_vertex_count * 8);
-        }
-        entry->untextured = NULL;
-        if (indices)
-        {
-            if (indices > bytes - 4)
-                runtime_error("Invalid triangle offset", i);
-            MODEL_INDEX_LIST *list = &entry->idx_storage;
-            memcpy(&list->count, bsd + indices, 4);
-            if (!list->count || list->count > MODEL_INDEX_LIMIT || list->count > (bytes - indices - 4) / 4)
-                runtime_error("Invalid triangle count", i);
-            memcpy(list->packed, bsd + indices + 4, list->count * 4);
-            for (uint32 j = 0; j < list->count; ++j)
-            {
-                for (uint32 corner = 0; corner < 3; ++corner)
-                {
-                    if ((list->packed[j] >> (10 * corner) & 1023) >= entry->vertex_count)
-                        runtime_error("Invalid untextured triangle vertex", j);
-                }
-            }
-            entry->untextured = list;
-        }
-        for (uint32 pass = 0; pass < 2; ++pass)
-        {
-            uint32 offset;
-            memcpy(&offset, material_bytes + 0x2C + 8 * pass, 4);
-            entry->faces[pass] = NULL;
-            if (!offset)
-                continue;
-            if (offset > bytes - 4)
-                runtime_error("Invalid model face offset", offset);
-            MODEL_FACE_LIST *list = &entry->face_storage[pass];
-            memcpy(&list->count, bsd + offset, 4);
-            if (!list->count || list->count > MODEL_FACE_LIMIT || list->count > (bytes - offset - 4) / 16)
-                runtime_error("Invalid model face count", list->count);
-            for (uint32 j = 0; j < list->count; ++j)
-            {
-                MODEL_FACE *face = &list->faces[j];
-                const uint8 *encoded = bsd + offset + 4 + 16 * j;
-                memcpy(face->uv_attr, encoded, 12);
-                memcpy(&face->indices, encoded + 12, 4);
-                for (uint32 corner = 0; corner < 3; ++corner)
-                {
-                    if ((face->indices >> (10 * corner) & 1023) >= entry->vertex_count)
-                        runtime_error("Invalid model face vertex", j);
-                }
-            }
-            entry->faces[pass] = list;
-        }
+        decode_model_geometry(entry, bsd, bytes, i);
         memcpy(&entry->col_height, material_bytes + 0xA0, 4);
         memcpy(entry->scale.axis, material_bytes + 0xA4, sizeof(entry->scale.axis));
         memcpy(&entry->shape_count, material_bytes + 0xBE, 2);
@@ -806,6 +832,7 @@ void decode_scene_materials(SCENE_MATERIAL *materials, uint32 count, const uint8
             memcpy(&shape->default_kind, src + 12, 4);
             memcpy(&shape->damage, src + 16, 4);
             memcpy(&shape->default_damage, src + 20, 4);
+            uint32 unsupported;
             memcpy(&unsupported, src + 24, 4);
             if (unsupported)
                 runtime_error("Unexpected model reference", i);
@@ -1177,26 +1204,22 @@ static uint32 read_scene_file(const char *name, uint32 *count_out, uint32 image)
     if (fseek(file, 0, SEEK_END) || (file_bytes = ftell(file)) < 0 || (uint64)file_bytes < sizeof(header) || (uint64)file_bytes > 0xFFFFFFFF || fseek(file, 0, SEEK_SET))
     {
         fclose(file);
-        asset_reader.status = -1;
         return 0;
     }
     logical_size = (uint32)file_bytes;
-    if (asset_read(file, header, sizeof(header)) != sizeof(header) || ferror(file))
+    if (xport_fread(header, 1, sizeof(header), file) != sizeof(header) || ferror(file))
     {
         fclose(file);
-        asset_reader.status = -1;
         return 0;
     }
     if ((sint32)header[0] >= 512)
     {
         fclose(file);
-        asset_reader.status = -1;
         return 0;
     }
     asset = image ? multiplayer_choose_bsd_variant(header, count_out) : level_choose_bsd_variant(header, count_out);
     if (!asset)
     {
-        asset_reader.status = -1;
         fclose(file);
         return 0;
     }
@@ -1209,23 +1232,20 @@ static uint32 read_scene_file(const char *name, uint32 *count_out, uint32 image)
     {
         fclose(file);
         game_heap_release(asset);
-        asset_reader.status = -1;
         return 0;
     }
-    received = asset_read(file, payload, bytes);
+    received = xport_fread(payload, 1, bytes, file);
     if (received != bytes || ferror(file))
     {
         free(payload);
         fclose(file);
         game_heap_release(asset);
-        asset_reader.status = -1;
         return 0;
     }
     if (fclose(file))
     {
         free(payload);
         game_heap_release(asset);
-        asset_reader.status = -1;
         return 0;
     }
     if (bytes < 0x571 || !memchr(payload, 0, sizeof(compartments.prefix)))
@@ -1265,9 +1285,6 @@ uint32 load_scene_file(uint32 image, const char *path, uint32 path_bytes, uint32
     if (!sel)
         runtime_error("Invalid native BSD selection output", image);
     *sel = 0;
-    if (!asset_reader.ready)
-        runtime_error("Native files are not initialized", image);
-    asset_reader.status = -1;
     asset_name_host(path, name);
     return read_scene_file(name, sel, image);
 }

@@ -1,6 +1,7 @@
 #include "level_weapons.h"
 
 #include "actors.h"
+#include "controls.h"
 #include "game_main.h"
 #include "heap.h"
 #include "hud.h"
@@ -418,7 +419,7 @@ static void level_fire_player_weapon(uint32 object, uint32 first_bone, uint32 se
     if ((sint16)*ammunition <= 0)
         return;
     sight_mode = registered_actor_slot(object)->player.sight.mode;
-    if (sight_mode == 0 || sight_mode == 1 || sight_mode == 7 || sight_mode == 8)
+    if (!modern_active && (sight_mode == 0 || sight_mode == 1 || sight_mode == 7 || sight_mode == 8))
         mode = 1;
     mission_stats.shots += 1;
     kind = registered_actor_slot(object)->inventory.selection.active.kind;
@@ -534,7 +535,7 @@ void level_dispatch_player_fire(uint32 object)
         kind = registered_actor_slot(object)->inventory.selection.active.kind;
         if (kind == 3 || kind == 10)
         {
-            trigger = level_actor_property(1, object);
+            trigger = modern_throw(object, level_actor_property(1, object));
             row = &level_weapons[registered_actor_slot(object)->inventory.selection.active.kind];
             first_bone = row->first_bone;
             second_bone = row->second_bone;

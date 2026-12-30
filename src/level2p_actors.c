@@ -1,4 +1,5 @@
 #include "level2p_actors.h"
+#include "lan.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -72,7 +73,7 @@ void multiplayer_update_actor_list(uint32 head)
 {
     uint32 object = head;
     ACTOR_UPDATE update;
-    uint32 pending[16], depth = 0, next, parent, update_stamp, slot_handle, actor_stamp, parent_stamp, support_flags, contact_events, attached_actor, has_playback;
+    uint32 pending[16], depth = 0, next, parent, update_stamp, slot_handle, actor_stamp, parent_stamp, support_flags, contact_events, attached_actor;
     uint32 axis, rot_delta[3], rotated_offset[3], parent_rot_z, actor_rot_z, motion_delta, actor_rot_x, actor_rot_y, parent_pos, parent_rot_x, prev_rot_y, actor_pos, prev_parent_pos, prev_rot_x, prev_rot_z, parent_rot_y;
     MATRIX matrix;
     uint32 matrix_words[8];
@@ -84,25 +85,29 @@ void multiplayer_update_actor_list(uint32 head)
     while (object)
     {
         update_stamp = actors.update_stamp;
-        next = actor_id(registered_actor_slot(object)->next);
+        next = object <= actors.count ? actor_id(actor_slot(object - 1)->next) : 0;
+        if (!live_actor(object))
+            goto next_actor;
         actor_stamp = registered_actor_slot(object)->update_stamp;
         if (actor_stamp != update_stamp)
         {
             for (;;)
             {
-                parent = resolve_actor_handle(registered_actor_slot(object)->parent_handle);
-                if (!resolve_actor_handle(registered_actor_slot(object)->parent_handle))
+                ACTOR_SLOT *child = registered_actor_slot(object);
+                if (!child->parent_handle)
+                    break;
+                parent = resolve_actor_handle(child->parent_handle);
+                /* detach expired or cyclic supports before pushing another dependency */
+                if (!live_actor(parent) || parent == object || depth >= 16)
                 {
-                    update_stamp = actors.update_stamp;
+                    child->parent_handle = 0;
+                    child->support_flags = 0;
                     break;
                 }
                 parent_stamp = registered_actor_slot(parent)->update_stamp;
                 update_stamp = actors.update_stamp;
                 if (parent_stamp == update_stamp)
                     break;
-                /* reject unsupported depth or cycles before the original sixteen-word area overflows */
-                if (depth >= 16)
-                    runtime_error("Object parent dependency overflow", 0x80066D94);
                 pending[depth++] = object;
                 object = parent;
             }
@@ -184,45 +189,46 @@ void multiplayer_update_actor_list(uint32 head)
             if (update)
             {
                 update(object);
+                if (!live_actor(object))
+                    goto next_actor;
                 slot_handle = registered_actor_slot(object)->slot_handle;
                 registered_actor_slot(object)->frame_flags = 0;
                 registered_actor_slot(object)->action_flags = 0;
                 registered_actor_slot(object)->script_flags = 0;
                 attached_actor = resolve_actor_handle(slot_handle);
-                if (attached_actor)
+                if (slot_handle)
                 {
-                    attached_actor = resolve_actor_handle(registered_actor_slot(object)->slot_handle);
-                    if (actor_handle_expired(registered_actor_slot(object)->slot_handle) || registered_actor_slot(attached_actor)->flags & 0x80000)
-                        registered_actor_slot(object)->slot_handle = 0;
+                    ACTOR_SLOT *attachment = registered_actor_slot(object);
+                    ACTOR_SLOT *host = live_actor(attached_actor) ? registered_actor_slot(attached_actor) : NULL;
+                    if (!host || !host->playback.present)
+                    {
+                        attachment->slot_handle = 0;
+                        attached_actor = 0;
+                    }
                     else
                     {
-                        attached_actor = resolve_actor_handle(registered_actor_slot(object)->slot_handle);
-                        parent = resolve_actor_handle(registered_actor_slot(object)->slot_handle);
-                        bone = registered_actor_slot(object)->slot_bone;
-                        has_playback = registered_actor_slot(attached_actor)->playback.present;
-                        /* a null model leaves the original point output unwritten */
-                        if (!has_playback)
-                            abort();
-                        multiplayer_model_slot(parent, &registered_actor_slot(attached_actor)->playback, bone, &point, 0, 0);
-                        registered_actor_slot(object)->motion.pos.wrap.x = (uint32)point.vx << 16;
-                        registered_actor_slot(object)->motion.pos.wrap.y = (uint32)point.vy << 16;
-                        registered_actor_slot(object)->motion.pos.wrap.z = (uint32)point.vz << 16;
+                        bone = attachment->slot_bone;
+                        multiplayer_model_slot(attached_actor, &host->playback, bone, &point, 0, 0);
+                        attachment->motion.pos.wrap.x = (uint32)point.vx << 16;
+                        attachment->motion.pos.wrap.y = (uint32)point.vy << 16;
+                        attachment->motion.pos.wrap.z = (uint32)point.vz << 16;
                     }
                 }
-                attached_actor = resolve_actor_handle(registered_actor_slot(object)->slot_handle);
                 if (!attached_actor && !(registered_actor_slot(object)->flags & 0x20000))
                 {
                     contact_events = multiplayer_step_actor_physics(object);
-                    if (registered_actor_slot(object)->flags & 5)
+                    if (live_actor(object) && registered_actor_slot(object)->flags & 5)
                         multiplayer_check_actor_triggers(object);
-                    if (contact_events)
+                    if (contact_events && live_actor(object))
                     {
                         ACTOR_EVENTS events = registered_actor_slot(object)->events;
                         if (events)
                             events(object, contact_events);
                     }
                 }
-                if (!(registered_actor_slot(object)->flags & 0x80000) && registered_actor_slot(object)->steering.allocation)
+                if (!live_actor(object))
+                    goto next_actor;
+                if (registered_actor_slot(object)->steering.allocation)
                     multiplayer_update_steering(object);
             }
             support_flags = registered_actor_slot(object)->support_flags;
@@ -238,6 +244,7 @@ void multiplayer_update_actor_list(uint32 head)
         }
         if (registered_actor_slot(object)->kind == 2)
             multiplayer_update_view_matrix(object);
+    next_actor:
         object = depth ? pending[--depth] : next;
     }
 }
@@ -253,11 +260,9 @@ void multiplayer_remove_actor(uint32 owner)
     SCENE_DESCRIPTOR *desc;
     uint32 flags, retained;
     FUNCTION_MARKER(0x80066C64, "LEVEL2P.BIN");
-    if (!owner)
+    if (!live_actor(owner))
         return;
     flags = registered_actor_slot(owner)->flags;
-    if (flags & 0x80000)
-        return;
     desc = registered_actor_slot(owner)->desc;
     registered_actor_slot(owner)->flags = flags | 0x80000;
     if (desc)
@@ -289,7 +294,7 @@ void multiplayer_remove_actor(uint32 owner)
 void multiplayer_insert_after_cameras(uint32 owner)
 {
     FUNCTION_MARKER(0x80066BA8, "LEVEL2P.BIN");
-    ACTOR_SLOT *camera = registered_actor_slot(actors.cameras[1]);
+    ACTOR_SLOT *camera = registered_actor_slot(actors.cameras[online_capacity() - 1]);
     ACTOR_SLOT *actor = registered_actor_slot(owner);
     actor->next = camera->next;
     camera->next = actor;
@@ -334,6 +339,8 @@ uint32 multiplayer_allocate_actor(uint32 flags, uint32 extra_bytes, uint32 mater
     if (!reservation)
         return 0;
     object = multiplayer_register_actor();
+    if (!object)
+        goto failed;
     registered_actor_slot(object)->heap_reservation = reservation;
     registered_actor_slot(object)->playback.present = (flags & 5) != 0;
     if (plane_count > 6)
@@ -348,6 +355,8 @@ uint32 multiplayer_allocate_actor(uint32 flags, uint32 extra_bytes, uint32 mater
         registered_actor_slot(object)->steering.allocation = 0;
         return object;
     }
+    multiplayer_defer_actor_removal(object);
+failed:
     game_heap_release(reservation);
     return 0;
 }
@@ -513,7 +522,13 @@ const uint32 *multiplayer_read_actor_attribute(uint32 owner, const uint32 *comma
         else
             target = multiplayer_find_actor_by_id(kind, (uint32)(sint32)(sint8)identifier);
     }
+    target = animation_actor(target);
     mode = (uint8)command[0];
+    if (!target && (mode == 1 || (mode >= 3 && mode <= 6) || mode == 12))
+    {
+        attribute = 0;
+        goto store_value;
+    }
     switch (mode)
     {
         case 1:
@@ -534,14 +549,17 @@ const uint32 *multiplayer_read_actor_attribute(uint32 owner, const uint32 *comma
             attribute = registered_actor_slot(target)->damage_delay;
             goto store_value;
         case 8:
-            attribute = target;
+            attribute = animation_actor_handle(target);
             goto store_value;
         case 9:
         case 10:
             delta = mode == 9 ? target_delta.bits : sound_delta.bits;
-            distance_actor = mode == 9 ? target : kind;
+            distance_actor = mode == 9 ? target : animation_actor(kind);
             if (!distance_actor)
-                break;
+            {
+                attribute = 0x7FFF;
+                goto store_value;
+            }
             other_coord = registered_actor_slot(distance_actor)->motion.pos.wrap.x;
             owner_coord = registered_actor_slot(owner)->motion.pos.wrap.x;
             delta[0] = (uint32)((sint32)(owner_coord - other_coord) >> 16);
@@ -574,7 +592,7 @@ const uint32 *multiplayer_read_actor_attribute(uint32 owner, const uint32 *comma
                 attribute = 0 - attribute;
             goto store_value;
         case 13:
-            attribute = owner;
+            attribute = animation_actor_handle(owner);
             goto store_value;
         case 14:
             attribute = (sint32)(sint16)anim_command.playback->clip;
@@ -899,8 +917,7 @@ void multiplayer_sweep_actor_slots(void)
         actor_slot(idx)->next = NULL;
         if (actors.cameras[0] == object)
             actors.cameras[0] = 0;
-        if (actors.cameras[1] == object)
-            actors.cameras[1] = 0;
+
         if (actors.scene == object)
             actors.scene = 0;
         if (actors.head == actor_slot(idx))
@@ -909,8 +926,13 @@ void multiplayer_sweep_actor_slots(void)
             actors.light = 0;
         if (actors.players[0] == object)
             actors.players[0] = 0;
-        if (actors.players[1] == object)
-            actors.players[1] = 0;
+        for (uint32 i = 1; i < 4; ++i)
+        {
+            if (actors.players[i] == object)
+                actors.players[i] = 0;
+            if (actors.cameras[i] == object)
+                actors.cameras[i] = 0;
+        }
     }
     if (!actors.count)
         return;
@@ -988,10 +1010,9 @@ uint32 multiplayer_register_actor(void)
                 break;
         }
         if (idx == 256)
-            runtime_error("Actor registry full", idx);
+            return 0;
     }
     initialize_actor_slot(idx);
-    actor_slot(idx)->generation = ++actors.generation;
     return (multiplayer_pack_actor_handle(idx, actors.generation) & 0xFFFF) + 1;
 }
 
@@ -1039,10 +1060,20 @@ uint32 multiplayer_nearest_player(uint32 owner)
 {
     uint32 player0_distance;
     FUNCTION_MARKER(0x8007D038, "LEVEL2P.BIN");
-    player0_distance = multiplayer_approximate_distance_xz(owner, actors.players[0]);
-    if ((sint32)multiplayer_approximate_distance_xz(owner, actors.players[1]) < (sint32)player0_distance)
-        return actors.players[1];
-    return actors.players[0];
+    player0_distance = 0xFFFFFFFF;
+    uint32 nearest = actors.players[lan_slot()];
+    for (uint32 i = 0; i < online_capacity(); ++i)
+    {
+        if (!online_present(i))
+            continue;
+        uint32 distance = multiplayer_approximate_distance_xz(owner, actors.players[i]);
+        if (distance < player0_distance)
+        {
+            nearest = actors.players[i];
+            player0_distance = distance;
+        }
+    }
+    return nearest;
 }
 
 uint32 multiplayer_nearest_actor_of_kind(uint32 owner, uint32 kind)

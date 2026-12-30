@@ -648,7 +648,9 @@ const uint32 *multiplayer_write_actor_attribute(uint32 owner, const uint32 *comm
         if (target_kind != 0xFFFFFFFF && (sint8)identifier != -1)
             target = multiplayer_find_actor_by_id(target_kind, (uint32)(sint32)(sint8)identifier);
     }
-    /* original setters also use a null lookup result */
+    target = animation_actor(target);
+    if (!target)
+        return command + 4;
     attribute_id = (uint8)command[0];
     integer_part = (sint32)attribute >> 16;
     switch (attribute_id)
@@ -745,7 +747,7 @@ const uint32 *multiplayer_anim_find_actor(uint32 owner, const uint32 *command, u
     FUNCTION_MARKER(0x80058BF4, "LEVEL2P.BIN");
     actor_property_id = multiplayer_anim_operand(1, flags, command[1], owner);
     kind = multiplayer_anim_operand(2, flags, command[2], owner);
-    multiplayer_set_actor_property(owner, actor_property_id, multiplayer_nearest_actor_of_kind(owner, kind));
+    multiplayer_set_actor_property(owner, actor_property_id, animation_actor_handle(multiplayer_nearest_actor_of_kind(owner, kind)));
     return command + 3;
 }
 
@@ -761,7 +763,7 @@ const uint32 *multiplayer_anim_actor_bearing(uint32 owner, const uint32 *command
     angle_property_id = multiplayer_anim_operand(5, flags, command[5], owner);
     if (kind == 0xFFFFFFFF)
     {
-        target = multiplayer_anim_operand(3, flags, command[3], owner);
+        target = animation_actor(multiplayer_anim_operand(3, flags, command[3], owner));
     }
     else
     {
@@ -885,7 +887,7 @@ const uint32 *multiplayer_anim_set_target_actions(uint32 owner, const uint32 *co
 {
     uint32 target, action_mask, action_flags;
     FUNCTION_MARKER(0x80059B44, "LEVEL2P.BIN");
-    target = multiplayer_anim_operand(1, flags, command[1], owner);
+    target = animation_actor(multiplayer_anim_operand(1, flags, command[1], owner));
     if (target)
     {
         action_mask = multiplayer_anim_operand(2, flags, command[2], owner);
@@ -899,7 +901,7 @@ const uint32 *multiplayer_anim_set_target_frame_flags(uint32 owner, const uint32
 {
     uint32 target, frame_mask, frame_flags;
     FUNCTION_MARKER(0x80059BC8, "LEVEL2P.BIN");
-    target = multiplayer_anim_operand(1, flags, command[1], owner);
+    target = animation_actor(multiplayer_anim_operand(1, flags, command[1], owner));
     if (target)
     {
         frame_mask = multiplayer_anim_operand(2, flags, command[2], owner);
@@ -971,7 +973,7 @@ const uint32 *multiplayer_anim_pos_relative_to_target(uint32 owner, const uint32
     sint32 target_component, owner_component;
     FUNCTION_MARKER(0x80059E30, "LEVEL2P.BIN");
     distance = multiplayer_anim_operand(2, flags, ((uint16)command[0]), owner);
-    target = multiplayer_anim_operand(1, flags, command[1], owner);
+    target = animation_actor(multiplayer_anim_operand(1, flags, command[1], owner));
     placement_args = command[2];
     lateral = multiplayer_anim_operand(3, flags, placement_args & 0xFFFF, owner);
     yaw_property_id = multiplayer_anim_operand(4, flags, placement_args >> 16 & 0xFFF, owner);
@@ -1051,8 +1053,9 @@ const uint32 *multiplayer_anim_send_target_event(uint32 owner, const uint32 *com
 {
     uint32 target;
     FUNCTION_MARKER(0x8005A130, "LEVEL2P.BIN");
-    target = multiplayer_anim_operand(2, flags, command[1], owner);
-    multiplayer_send_direct_message(target, 0, multiplayer_anim_operand(1, flags, ((uint16)command[0]), owner));
+    target = animation_actor(multiplayer_anim_operand(2, flags, command[1], owner));
+    if (target)
+        multiplayer_send_direct_message(target, 0, multiplayer_anim_operand(1, flags, ((uint16)command[0]), owner));
     return command + 2;
 }
 

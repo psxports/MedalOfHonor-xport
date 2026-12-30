@@ -5,8 +5,7 @@
 #include "models.h"
 #include "terrain.h"
 
-void level_wait_for_frame(void);
-void level_vsync_callback(void);
+void level_advance_page(void);
 uint32 level_draw_debug_triangles(uint32 packet, uint32 end, TSP_REGION *region, uint32 *ordering_table, uint32 channel);
 void level_fatal_gradient(uint32 category, uint32 code);
 void level_before_exit_mode_three(void);

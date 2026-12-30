@@ -2,16 +2,20 @@
 
 #include <string.h>
 
+#include "callbacks.h"
+#include "hd.h"
+#include "psx_gpu.h"
 #include "maps.h"
 #include "shell_archive.h"
 #include "shell_session.h"
 
 static void shell_loading_link_tex(POLY_FT4 *packets)
 {
+    hd_style(&packets[shell_disp.page], HD_FILTER);
     AddPrim(&shell_disp.current->primary_ot[3], &packets[shell_disp.page]);
 }
 
-static void shell_draw_loading(void)
+static void shell_draw_loading(uint64 *cursor)
 {
     SHELL_FRAME *frame;
     uint32 *head;
@@ -44,10 +48,25 @@ static void shell_draw_loading(void)
     AddPrim(frame->primary_ot, poly);
     shell_disp.draw_sync = DrawSync(0);
     shell_flush_uploads();
-    shell_disp.vertical_sync = VSync(2);
-    PutDispEnv(&frame->disp);
+    for (;;)
+    {
+        gpu_frame_begin();
+        psx_native_poll_events();
+        uint64 now = xport_frame();
+        if (now < *cursor || now - *cursor > 8)
+            *cursor = now;
+        if (now > *cursor)
+        {
+            ++*cursor;
+            break;
+        }
+        gpu_frame_end();
+    }
+    hd_select();
+    PutDispEnv(&shell_disp.frames[!shell_disp.page].disp);
     PutDrawEnv(&frame->draw);
-    DrawOTag(&frame->primary_ot[1535]);
+    hd_ordering_table(&frame->primary_ot[1535], &frame->draw, 0);
+    present_game_frame();
 }
 
 static void shell_loading_images(const char *res_name, const char *left_name, const char *right_name)
@@ -92,6 +111,7 @@ void shell_update_loading(uint32 mode)
         shell_res.loading.initialized = 1;
     }
     shell_res.loading.mode = mode;
+    uint64 cursor = xport_frame();
     switch (mode)
     {
         case 0:
@@ -136,9 +156,9 @@ void shell_update_loading(uint32 mode)
                 {
                     shell_res.loading.brightness = (uint8)0;
                 }
-                shell_draw_loading();
+                shell_draw_loading(&cursor);
             }
-            shell_draw_loading();
+            shell_draw_loading(&cursor);
             shell_res.loading.mode = 1;
             break;
         case 1:
@@ -166,9 +186,10 @@ void shell_update_loading(uint32 mode)
                 {
                     shell_res.loading.brightness = (uint8)128;
                 }
-                shell_draw_loading();
+                shell_draw_loading(&cursor);
             }
             shell_res.loading.mode = 2;
+            hd_leave_scene();
             shell_release_textures(shell_res.loading.images[0]);
             shell_release_textures(shell_res.loading.images[1]);
             shell_res.loading.images[1] = 0;

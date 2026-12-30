@@ -4,6 +4,14 @@
 #include "psx.h"
 #include "models.h"
 
+typedef struct
+{
+    uint32 model, bone;
+    sint16 offset[4];
+} PLAYER_WEAPON_MOUNT;
+
+extern const PLAYER_WEAPON_MOUNT player_weapon_mounts[13];
+
 void multiplayer_select_hit_reaction(uint32 owner);
 void multiplayer_update_body_reaction(uint32 owner);
 void multiplayer_update_body_action(uint32 owner);

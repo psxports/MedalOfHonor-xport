@@ -6,6 +6,7 @@
 #include "models.h"
 #include "surfaces.h"
 
+void load_campaign_partner(uint32 slot);
 void multiplayer_update_compartments(void);
 uint32 multiplayer_create_compartments(void);
 void multiplayer_reset_compartment_request(void);
@@ -17,13 +18,8 @@ void multiplayer_reset_deferred_releases(void);
 void multiplayer_tick_deferred_releases(void);
 void multiplayer_flush_deferred_releases(void);
 void multiplayer_release_after_delay(uint32 allocation, uint32 deferred);
-void multiplayer_read_stream(uint32 offset, uint32 bytes, uint32 slot);
-void multiplayer_continue_stream(void);
-void multiplayer_initialize_files(void);
-void multiplayer_refill_music(uint32 slot, uint32 bytes);
 FILE_ENTRY *multiplayer_cache_file(const char *filename, uint32 filename_bytes);
 uint8 *multiplayer_begin_stream(const char *filename, uint32 filename_bytes, uint32 slot, uint32 count, uint8 *buffer);
-void multiplayer_wait_for_read(void);
 uint32 multiplayer_choose_bsd_variant(const uint32 header[512], uint32 *sel);
 uint32 multiplayer_load_bsd(const char *path, uint32 path_bytes, uint32 *sel);
 void multiplayer_read_parameters(void);

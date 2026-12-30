@@ -1,4 +1,5 @@
 #include "level_part_hits.h"
+#include "hd.h"
 
 #include "actors.h"
 #include "diagnostics.h"
@@ -268,10 +269,10 @@ static void level_after_impact_trails(void)
     FUNCTION_MARKER(0x800563E8, "LEVEL.BIN");
 }
 
-static void level_update_range_properties(uint32 owner)
+static void level_update_range_properties(uint32 owner, uint32 player)
 {
     sint32 long_range, medium_range, short_range;
-    uint32 player, flags;
+    uint32 flags;
     FUNCTION_MARKER(0x80055528, "LEVEL.BIN");
     if (!actors.range_cached)
     {
@@ -279,7 +280,6 @@ static void level_update_range_properties(uint32 owner)
         actors.range_cached = 1;
         actors.first_range_third = (sint16)(long_range / 3);
     }
-    player = actors.players[0];
     flags = registered_actor_slot(player)->player.flags;
     long_range = registered_actor_slot(owner)->steering.range;
     if (flags & 2)
@@ -303,7 +303,7 @@ static void level_update_part_hit_actor(uint32 owner)
     uint32 player, kind, slot_handle, parent, fire_mode, detach_flags, yaw, impact_bone;
     FUNCTION_MARKER(0x80055628, "LEVEL.BIN");
     HIT_PARTICLES *particles = &registered_actor_slot(owner)->hit_particles;
-    player = actors.players[0];
+    player = level_closest_player(owner);
     kind = level_actor_property(0xF, owner);
     if ((sint16)(registered_actor_slot(owner)->health >> 16) <= 0)
     {
@@ -317,7 +317,7 @@ static void level_update_part_hit_actor(uint32 owner)
                 registered_actor_slot(parent)->slot_handle = 0;
         }
     }
-    level_update_range_properties(owner);
+    level_update_range_properties(owner, player);
     fire_mode = level_actor_property(0x16, owner);
     registered_actor_slot(owner)->fire.mode = (uint8)fire_mode;
     level_fire_actor_weapon(owner, player, kind & 0xFF, &registered_actor_slot(owner)->parts[0]);
@@ -543,6 +543,8 @@ static void level_draw_part_hit_actor(uint32 owner)
             }
         }
     }
+    else
+        hd_keep_body(owner);
     visible = registered_actor_slot(owner)->visibility.draw_result;
     if (!visible)
     {

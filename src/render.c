@@ -22,12 +22,12 @@
 #include "surfaces.h"
 #include "terrain.h"
 
-static void tim_upload_payload(const uint8 *tim_stream, uint32 readable_bytes, PSX_RECT *rect, const uint8 *pix);
+static void tim_upload_payload(const uint8 *tim_stream, uint32 readable_bytes, PSX_RECT *rect, const uint8 *pix, uint16 *atlas);
 
 uint32 model_sort_word;
 uint32 cached_model_depths;
 
-MODEL_ORDERING player_ordering[2];
+MODEL_ORDERING player_ordering[4];
 
 LEVEL_SKY level_sky;
 
@@ -383,6 +383,8 @@ uint32 emit_attached_triangles(const MODEL_INSTANCE *playback, uint32 *ordering,
     if (!parent_playback || !parent_playback->present)
     {
         uint32 owner = resolve_actor_handle(playback->owner_handle);
+        if (!owner)
+            return 0;
         parent_playback = &registered_actor_slot(owner)->playback;
     }
     minimum = parent_playback->min_depth;
@@ -519,7 +521,7 @@ uint32 emit_model_triangles(const MODEL_INSTANCE *playback, uint32 *ordering, ui
     count = faces->count;
     load_triangle_vertices(playback->material, cursor->indices);
     owner_handle = playback->owner_handle;
-    related = multiplayer ? resolve_actor_handle(owner_handle) : (owner_handle ? actor_id(actor_slot(owner_handle & 0xFFFF)) : 0);
+    related = resolve_actor_handle(owner_handle);
     while ((sint32)count > 0 && packet < limit)
     {
         xport_gte_execute(0x280030);
@@ -542,7 +544,7 @@ uint32 emit_model_triangles(const MODEL_INSTANCE *playback, uint32 *ordering, ui
         if (related && (!parent_playback || !parent_playback->present))
         {
             owner_handle = playback->owner_handle;
-            parent_actor = multiplayer ? resolve_actor_handle(owner_handle) : (owner_handle ? actor_id(actor_slot(owner_handle & 0xFFFF)) : 0);
+            parent_actor = resolve_actor_handle(owner_handle);
             parent_playback = parent_actor ? &registered_actor_slot(parent_actor)->playback : NULL;
         }
         if (related && parent_playback && parent_playback->clips)
@@ -754,6 +756,8 @@ uint32 sky_step(uint32 color, uint32 divisor)
 {
     switch (divisor)
     {
+        case 1u:
+            return color;
         case 2u:
             return color >> 1;
         case 3u:
@@ -797,7 +801,7 @@ void shade_sky_bands(uint32 buffer_idx, sint32 angle)
     band = (angle + 1) >> 5;
     horizon = (band >= 0 ? 4 : 3) - band;
     level_sky.horizon = horizon;
-    if (horizon)
+    if (horizon || xport_hd)
     {
         if (horizon == 1 || horizon == 3 || horizon == 7)
         {
@@ -875,6 +879,11 @@ void shade_sky_bands(uint32 buffer_idx, sint32 angle)
 
 uint32 upload_tim_sequence(const uint8 *tim_stream, uint32 readable_bytes, uint32 *end)
 {
+    return decode_tim_sequence(tim_stream, readable_bytes, end, NULL);
+}
+
+uint32 decode_tim_sequence(const uint8 *tim_stream, uint32 readable_bytes, uint32 *end, uint16 *atlas)
+{
     uint32 cursor = 0, available = readable_bytes, count = 0;
     uint32 mode, block_bytes;
     GpuTimImage image;
@@ -893,14 +902,14 @@ uint32 upload_tim_sequence(const uint8 *tim_stream, uint32 readable_bytes, uint3
             break;
         if (available < 8 || !gpu_read_tim_body(tim_stream + cursor + 4, available - 4, &image))
             abort();
-        tim_upload_payload(tim_stream, readable_bytes, &image.pixels, image.pixel_data);
+        tim_upload_payload(tim_stream, readable_bytes, &image.pixels, image.pixel_data, atlas);
         cursor += 8;
         available -= 8;
         mode = image.mode;
         ++count;
         if (mode & 8)
         {
-            tim_upload_payload(tim_stream, readable_bytes, &image.clut, image.clut_data);
+            tim_upload_payload(tim_stream, readable_bytes, &image.clut, image.clut_data, atlas);
             memcpy(&block_bytes, tim_stream + cursor, sizeof(block_bytes));
             if (block_bytes > available)
                 abort();
@@ -920,13 +929,23 @@ uint32 upload_tim_sequence(const uint8 *tim_stream, uint32 readable_bytes, uint3
     return count;
 }
 
-static void tim_upload_payload(const uint8 *tim_stream, uint32 readable_bytes, PSX_RECT *rect, const uint8 *pix)
+static void tim_upload_payload(const uint8 *tim_stream, uint32 readable_bytes, PSX_RECT *rect, const uint8 *pix, uint16 *atlas)
 {
     size_t offset = pix - tim_stream;
     if (rect->w < 0 || rect->h < 0)
         abort();
     if (offset > readable_bytes || ((uint32)rect->w * rect->h + 1) / 2 * 4 > readable_bytes - offset)
         abort();
+    if (atlas)
+    {
+        if (rect->x < 0 || rect->y < 0 || rect->x + rect->w > 1024 || rect->y + rect->h > 512)
+            abort();
+        for (sint32 y = 0; y < rect->h; ++y)
+        {
+            memcpy(atlas + (rect->y + y) * 1024 + rect->x, pix + y * rect->w * 2, rect->w * 2);
+        }
+        return;
+    }
     /* the SDK borrows the source without modifying it */
     LoadImagePSX(rect, (uint32 *)pix);
 }

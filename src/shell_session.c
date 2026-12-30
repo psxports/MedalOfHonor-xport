@@ -1,4 +1,6 @@
 #include "shell_session.h"
+#include "lan.h"
+#include "online.h"
 
 #include <stddef.h>
 #include <stdio.h>
@@ -8,7 +10,9 @@
 #include "psx_gpu.h"
 
 #include "assets.h"
+#include "callbacks.h"
 #include "game_main.h"
+#include "hd.h"
 #include "maps.h"
 #include "render.h"
 #include "shell_archive.h"
@@ -144,8 +148,9 @@ static void shell_shutdown(void)
     PadStopCom();
     /* retain the GPU wait from the omitted card teardown */
     DrawSync(0);
-    stop_disc_service();
     shell_update_loading(3);
+    /* retire the loading draw list before level uploads reuse its texture pages */
+    hd_leave_scene();
     shell_release_textures(shell_res.loading.images[0]);
     shell_res.loading.images[0] = 0;
     shell_release_textures(shell_res.loading.images[1]);
@@ -253,10 +258,9 @@ static uint32 shell_run_scr(void)
         buffer = shell_disp.current;
         shell_disp.draw_sync = DrawSync(0);
         shell_flush_uploads();
-        shell_disp.vertical_sync = VSync(2);
-        PutDispEnv(&buffer->disp);
+        PutDispEnv(&shell_disp.frames[!shell_disp.page].disp);
         PutDrawEnv(&buffer->draw);
-        DrawOTag(&buffer->primary_ot[1535]);
+        hd_ordering_table(&buffer->primary_ot[1535], &buffer->draw, 0);
         shell_free_retired_packets();
         for (uint32 i = 0; i < 2; ++i)
         {
@@ -425,14 +429,12 @@ static void shell_initialize(void)
         DrawSync(0);
         shell_start_pads();
         shell_clear_events();
-        initialize_asset_reader();
         shell_update_loading(0);
     }
     else
     {
         shell_start_pads();
         shell_clear_events();
-        initialize_asset_reader();
         if (!shell_session.first_entry)
         {
             rect = (PSX_RECT){0, 0, 512, 240};
@@ -616,43 +618,80 @@ initial_scr_sel:
     shell_update_loading(1);
 }
 
-uint32 shell_run(void)
+static uint32 shell_step(void)
 {
     SHELL_FRAME *frame;
     uint32 *ordering_table;
+    uint32 alternate = shell_disp.page == 0;
+    shell_disp.page = alternate;
+    shell_disp.current = &shell_disp.frames[alternate];
+    ClearOTagR(shell_disp.current->primary_ot, 0x600);
+    if (shell_disp.secondary_enabled != 0)
+    {
+        ordering_table = shell_disp.current->secondary_ot;
+        if (ordering_table != 0)
+            ClearOTagR(ordering_table, 0x600);
+    }
+    shell_poll_input();
+    shell_renderer.rejected_faces = 0;
+    shell_renderer.submitted_faces = 0;
+    uint8 stop = shell_scrs.exit_requested;
+    ++shell_scrs.frames;
+    if (stop || shell_run_scr() == 1)
+        return 1;
+    frame = shell_disp.current;
+    shell_disp.draw_sync = DrawSync(0);
+    shell_flush_uploads();
+    PutDispEnv(&shell_disp.frames[!shell_disp.page].disp);
+    PutDrawEnv(&frame->draw);
+    hd_ordering_table(&frame->primary_ot[1535], &frame->draw, 0);
+    shell_free_retired_packets();
+    return 0;
+}
+
+uint32 shell_run(void)
+{
     FUNCTION_MARKER(0x8005FC28, "SHELL.BIN");
     if (shell_session.first_entry != 0)
         shell_res.loading.use_mgs = 0;
     shell_initialize();
-    shell_scrs.exit_requested = 0;
-    for (;;)
+#if USE_NET
+    if (getenv("MOH_NETWORK_MENU") && online_menu() == ONLINE_START)
     {
-        uint32 alternate = shell_disp.page == 0;
-        shell_disp.page = alternate;
-        shell_disp.current = &shell_disp.frames[alternate];
-        ClearOTagR(shell_disp.current->primary_ot, 0x600);
-        if (shell_disp.secondary_enabled != 0)
-        {
-            ordering_table = shell_disp.current->secondary_ot;
-            if (ordering_table != 0)
-                ClearOTagR(ordering_table, 0x600);
-        }
-        shell_poll_input();
-        shell_renderer.rejected_faces = 0;
-        shell_renderer.submitted_faces = 0;
-        uint8 stop = shell_scrs.exit_requested;
-        ++shell_scrs.frames;
-        if (stop || shell_run_scr() == 1)
-            break;
-        frame = shell_disp.current;
-        shell_disp.draw_sync = DrawSync(0);
-        shell_flush_uploads();
-        shell_disp.vertical_sync = VSync(2);
-        PutDispEnv(&frame->disp);
-        PutDrawEnv(&frame->draw);
-        DrawOTag(&frame->primary_ot[1535]);
-        shell_free_retired_packets();
+        shell_shutdown();
+        return 0;
     }
+#endif
+    if (lan_start())
+    {
+        shell_prepare_level(lan_coop() ? 1 : 2);
+        shell_shutdown();
+        return 0;
+    }
+    shell_scrs.exit_requested = 0;
+    uint64 cursor = xport_frame();
+    uint32 done = 0;
+    while (!done)
+    {
+        uint32 due = begin_game_frame(&cursor);
+        for (uint32 i = 0; i < due; ++i)
+        {
+            SCREEN_STATE *screen = shell_scrs.active;
+            done = shell_step();
+            cursor += FIELDS_PER_STEP;
+            if (done || screen != shell_scrs.active)
+            {
+                cursor = xport_frame();
+                break;
+            }
+        }
+        uint64 now;
+        float fraction = xport_frame_fract(&now);
+        float phase = now < cursor ? 0.0f : now - cursor >= FIELDS_PER_STEP ? 1.0f : ((float)(now - cursor) + fraction) / FIELDS_PER_STEP;
+        hd_interpolate_views(phase);
+        present_game_frame();
+    }
+    hd_leave_scene();
     shell_shutdown();
     return 0;
 }

@@ -1,5 +1,8 @@
+#include "hd.h"
+#include "lan.h"
 #include "effects.h"
 
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -7,6 +10,7 @@
 #include "psx_gte.h"
 
 #include "actors.h"
+#include "callbacks.h"
 #include "controls.h"
 #include "diagnostics.h"
 #include "game_main.h"
@@ -32,6 +36,7 @@
 #include "level_world.h"
 #include "models.h"
 #include "render.h"
+#include "surfaces.h"
 
 typedef struct
 {
@@ -86,6 +91,122 @@ void calculate_aim_angles(const uint32 origin[3], const uint32 target[3], uint32
     len = SquareRoot0((sint32)sum);
     encoded_angle = 0 - ((uint32)ratan2(y, len) << 16);
     angles[0] = encoded_angle;
+}
+
+static ACTOR_SLOT *weapon_camera(uint32 owner, uint32 multiplayer)
+{
+    uint32 camera = player_camera(owner, multiplayer);
+    return camera ? registered_actor_slot(camera) : NULL;
+}
+
+static SVECTOR muzzle_offset(const MODEL_INSTANCE *model)
+{
+    uint32 bone = model->material->anchor_bones[1];
+    SVECTOR tip = model->material->anchor_offsets[1];
+    /* some aim anchors sit beside the barrel, on the same end plane */
+    if (!model->mesh_vertices || bone >= model->mesh_vertices->count)
+        return tip;
+    const MESH_GROUP *group = &model->mesh_vertices->grps[bone];
+    sint32 left = 32767, right = -32768, top = 32767, bottom = -32768;
+    for (uint32 i = 0; i < group->count; ++i)
+    {
+        const MESH_POINT *p = &group->points[i];
+        sint32 x = (sint16)p->xy, y = (sint16)(p->xy >> 16);
+        if ((sint16)p->z_pad != tip.vz || abs(x - tip.vx) > 24 || abs(y - tip.vy) > 24)
+            continue;
+        if (x < left)
+            left = x;
+        if (x > right)
+            right = x;
+        if (y < top)
+            top = y;
+        if (y > bottom)
+            bottom = y;
+    }
+    if (left < right && top < bottom)
+    {
+        tip.vx = (sint16)((left + right) / 2);
+        tip.vy = (sint16)((top + bottom) / 2);
+    }
+    return tip;
+}
+
+uint32 aimed_muzzle(uint32 owner, uint32 multiplayer, SVECTOR *point)
+{
+    if (!modern_active || !owner)
+        return 0;
+    ACTOR_SLOT *player = registered_actor_slot(owner);
+    if (player->kind != 1 || (player->player.flags & 0x4000) || !player->player.proj)
+        return 0;
+    ACTOR_SLOT *camera = weapon_camera(owner, multiplayer);
+    const MODEL_INSTANCE *model = &player->playback;
+    if (!camera || (camera->camera.mode & 0x1800) || !model->present || !model->skeleton || !model->material)
+        return 0;
+    MATRIX pose;
+    modern_viewmodel(owner, &pose);
+    /* transform_slot_point adds the player eye height after the matrix */
+    pose.t[1] -= camera->camera.eye_height;
+    SVECTOR tip, offset = muzzle_offset(model);
+    transform_slot_point(owner, model, model->material->anchor_bones[1], &tip, &offset, &pose, multiplayer);
+    const CAMERA_VIEW *view = &camera->camera.view;
+    MATRIX basis = view->matrix;
+    modern_camera(owner, &basis);
+    /* invert the doubled view basis and its five-eighths vertical scale */
+    sint16 world[3];
+    /* match the weapon lens to the zoomed world projection */
+    float lens = 133.0f / (player->player.proj + 40 * modern_aim(owner));
+    for (uint32 i = 0; i < 3; ++i)
+    {
+        float delta = lens * (tip.vx * (float)basis.m[0][i] + tip.vy * 2.56f * basis.m[1][i]) + tip.vz * (float)basis.m[2][i];
+        world[i] = (sint16)roundf((sint32)camera->motion.pos.axis[i] / 65536.0f + delta / 16384.0f);
+    }
+    *point = (SVECTOR){world[0], world[1], world[2], 0};
+    return 1;
+}
+
+uint32 aimed_projectile(uint32 owner, uint32 projectile, uint32 multiplayer)
+{
+    SVECTOR muzzle;
+    // a remote viewmodel may be culled or interpolated on a different frame
+    uint32 coop = lan_coop() && owner && registered_actor_slot(owner)->kind == 1;
+    if (!coop && !aimed_muzzle(owner, multiplayer, &muzzle))
+        return 0;
+    ACTOR_SLOT *camera = weapon_camera(owner, multiplayer);
+    if (!camera || (coop && (camera->camera.mode & 0x1800)))
+        return 0;
+    ACTOR_SLOT *shot = registered_actor_slot(projectile);
+    const uint32 *eye = camera->motion.pos.axis;
+    MATRIXF basis;
+    uint32 direct = modern_look(owner, 0, &basis);
+    uint32 target[3], distance;
+    SVECTOR normal, hit;
+    ACTOR_IMPACT impact = {0};
+    for (uint32 i = 0; i < 3; ++i)
+        target[i] = eye[i] + (direct ? (uint32)(sint32)(basis.m[2][i] * (8192.0f * 65536.0f)) : (uint32)camera->camera.view.matrix.m[2][i] << 16);
+    if (coop)
+    {
+        uint32 *origin = shot->motion.pos.axis;
+        memcpy(origin, eye, sizeof(target));
+        calculate_aim_angles(origin, target, shot->motion.rot.axis, 0);
+        return 1;
+    }
+    if ((sint32)trace_world(target, eye, &normal, &hit, &distance, &impact, 0, multiplayer) >= 0)
+    {
+        target[0] = (uint32)hit.vx << 16;
+        target[1] = (uint32)hit.vy << 16;
+        target[2] = (uint32)hit.vz << 16;
+    }
+    uint32 *origin = shot->motion.pos.axis;
+    /* the oversized first-person mesh can extend through the ground or past a nearby enemy
+       keep the launch on the projected barrel tip, within the player's reach */
+    const sint16 tip[3] = {muzzle.vx, muzzle.vy, muzzle.vz};
+    for (uint32 i = 0; i < 3; ++i)
+        origin[i] = eye[i] + ((sint32)(((uint32)tip[i] << 16) - eye[i]) >> 2);
+    /* a wall closer than the barrel must still stop the shot */
+    if ((sint32)trace_world(origin, eye, &normal, &hit, &distance, &impact, 0, multiplayer) >= 0)
+        memcpy(origin, eye, sizeof(target));
+    calculate_aim_angles(origin, target, shot->motion.rot.axis, 0);
+    return 1;
 }
 
 static SCREEN_FADE_PACKETS *scr_fade_packets_acquire(uint32 original_address)
@@ -170,6 +291,7 @@ uint32 scr_fade(uint32 x, uint32 y, uint32 width, uint32 height, uint32 fade_in,
         }
     }
     SetDispMask(1);
+    uint64 cursor = xport_frame();
     if (!fade_in)
         fade_phase = 1;
     for (;;)
@@ -177,12 +299,23 @@ uint32 scr_fade(uint32 x, uint32 y, uint32 width, uint32 height, uint32 fade_in,
         if (fade_phase == 3)
         {
             DrawSync(0);
-            VSync(0);
             ClearOTagR(level_disp.tables[packet_idx][0], 512);
             ClearOTagR(level_disp.tables[1 - packet_idx][0], 512);
+            hd_leave_scene();
             scr_fade_packets_release(packets);
             return pressed_buttons;
         }
+        gpu_frame_begin();
+        psx_native_poll_events();
+        uint64 now = xport_frame();
+        if (now < cursor || now - cursor > 8)
+            cursor = now;
+        if (now == cursor)
+        {
+            present_game_frame();
+            continue;
+        }
+        ++cursor;
         if (peer_overlay)
         {
             multiplayer_poll_controllers();
@@ -253,7 +386,14 @@ uint32 scr_fade(uint32 x, uint32 y, uint32 width, uint32 height, uint32 fade_in,
         }
         ordering = level_disp.tables[packet_idx][0];
         ClearOTagR(ordering, 512);
-        if (fade_phase != 1)
+        if (hd_fade_scene(brightness))
+        {
+            present_game_frame();
+            ++ticks;
+            continue;
+        }
+        hd_select();
+        if (fade_phase != 1 || xport_hd)
         {
             for (row = 0; row < rows; ++row)
             {
@@ -261,7 +401,7 @@ uint32 scr_fade(uint32 x, uint32 y, uint32 width, uint32 height, uint32 fade_in,
                 for (column = 0; column < columns; ++column)
                 {
                     page = &packets->pages[packet_idx][row * 5 + column];
-                    if (fade_phase - 2 < 2)
+                    if (!xport_hd && fade_phase - 2 < 2)
                         tex_page = GetTPage(2, 1, (sint32)(column << 7), (sint32)(row << 8));
                     else
                         tex_page = GetTPage(2, 1, (sint32)cur_x, (sint32)(y + (row << 8)));
@@ -278,11 +418,12 @@ uint32 scr_fade(uint32 x, uint32 y, uint32 width, uint32 height, uint32 fade_in,
             }
         }
         DrawSync(0);
-        VSync(0);
+        psx_native_poll_events();
         packet_idx = packet_idx == 0;
         PutDrawEnv(&draw[packet_idx]);
-        PutDispEnv(&disp[packet_idx]);
-        DrawOTag(level_disp.tables[1 - packet_idx][0]);
+        PutDispEnv(&disp[!packet_idx]);
+        hd_ordering_table(level_disp.tables[1 - packet_idx][0], &draw[packet_idx], 0);
+        present_game_frame();
         ++ticks;
     }
 }
@@ -376,20 +517,16 @@ uint32 create_particle_streaks(uint32 peer_overlay, uint32 x, uint32 y, uint32 z
     registered_actor_slot(owner)->motion.rot.wrap.z = 0;
     registered_actor_slot(owner)->motion.grounded = 0;
     registered_actor_slot(owner)->motion.pos.wrap.z = z;
-    particle_bank->texs[0].tex_y = 0x20;
-    particle_bank->texs[0].clut_x = 0x1F;
-    particle_bank->texs[0].clut_y = 0x1F;
-    particle_bank->texs[0].tex_x = 0x3F0;
-    particle_bank->texs[0].width = 0x3F0;
-    particle_bank->texs[0].height = 0xFC;
-    particle_bank->texs[0].mode = 2;
-    particle_bank->texs[1].clut_x = 0x1F;
-    particle_bank->texs[1].clut_y = 0x1F;
-    particle_bank->texs[1].tex_x = 0x3F0;
-    particle_bank->texs[1].tex_y = 0x40;
-    particle_bank->texs[1].width = 0x3F0;
-    particle_bank->texs[1].height = 0xFD;
-    particle_bank->texs[1].mode = 2;
+    for (uint32 i = 0; i < 2; ++i)
+    {
+        particle_bank->texs[i].width = 31;
+        particle_bank->texs[i].height = 31;
+        particle_bank->texs[i].tex_x = 0x3F0;
+        particle_bank->texs[i].tex_y = (uint16)(0x20 + 0x20 * i);
+        particle_bank->texs[i].clut_x = 0x3F0;
+        particle_bank->texs[i].clut_y = (uint16)(0xFC + i);
+        particle_bank->texs[i].mode = 2;
+    }
     for (idx = 0; idx < count; ++idx)
     {
         for (bank = 1; bank <= 2; ++bank)
@@ -672,6 +809,8 @@ uint32 draw_billboard_quad(uint32 image, const uint32 *pos, uint32 scale, uint32
                 center_y = (uint16)(scr_xy[0] >> 16);
                 poly->p[3].xy.y = (sint16)(center_y + dy_b);
             }
+            if (centered && !vertical_scale)
+                hd_quad(poly, period ? (const void *)pos : tex, pos, angle, scale, width, height, tex);
             AddPrim(ordering_table + (proj_depth >> 4), poly);
             visible = 1;
         }
@@ -1126,13 +1265,17 @@ uint32 test_actor_visibility(uint32 owner, uint32 target, uint32 property, uint3
     uint32 heading, delta, angle, sign, distance, current, candidate, radius, trace_status, axis;
     sint32 limit;
     static const SVECTOR sight_offset = {-100, 0, 15, 0};
+    if (!live_actor(owner))
+        return 0;
+    if (!live_actor(target))
+        goto rejected;
     height = registered_actor_slot(target)->col_height;
     flags = registered_actor_slot(target)->roles;
     steering_allocation = registered_actor_slot(owner)->steering.allocation;
     if (flags & 0x800)
         height = (sint32)height >> 1;
     if (!steering_allocation)
-        runtime_error("Visibility without steering", owner);
+        goto rejected;
     offset = sight_offset;
     bone = registered_actor_slot(owner)->steering.sight_bone;
     MODEL_INSTANCE *model = &registered_actor_slot(owner)->playback;
@@ -1322,9 +1465,7 @@ void steer_actor_heading(uint32 object, const uint16 forward[3], const uint16 di
         else
         {
             numerator = distance << 16;
-            if (divisor == -1 && numerator == 0x80000000)
-                abort(); /* original division BREAK 0x1800 */
-            ratio = (sint32)numerator / divisor;
+            ratio = (uint32)((sint64)(sint32)numerator / divisor);
             registered_actor_slot(object)->motion.stride_scale = ratio;
             col_radius = registered_actor_slot(object)->steering.col_radius;
             registered_actor_slot(object)->steering.stride_ratio = ratio;

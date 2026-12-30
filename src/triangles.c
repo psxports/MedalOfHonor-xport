@@ -108,6 +108,17 @@ uint32 multiplayer_draw_tsp_triangles(uint32 packet, uint32 end, TSP_REGION *reg
             }
             if (light && (sint32)(light_hits - 1) >= 0)
                 multiplayer_light_tsp_triangle(region, &view, ids, colors);
+            /* a scorch-only walk updates the shared vertices without emitting packets */
+            if (!ordering_table)
+            {
+                for (idx = 0; idx < 3; ++idx)
+                {
+                    ids[idx] = view.next_ids[idx];
+                }
+                xport_gte_execute(0x280030);
+                triangle = next_triangle;
+                continue;
+            }
             for (idx = 0; idx < 3; ++idx)
             {
                 scrs[idx] = view.face.scr[idx];
@@ -789,6 +800,7 @@ static void multiplayer_light_tsp_triangle(TSP_REGION *region, const TSP_VIEW *v
             if (distances[idx] > radius)
                 continue;
             TSP_VERTEX *vertex = tsp_vertex(region, ids[idx]);
+            terrain.colors_changed = 1;
             color = vertex->color;
             scale = (sint32)(0x10000 - (uint32)project_light_quotient(distances[idx], (idx == 0 ? (sint32)radius >> 8 : radius >> 8))) >> 3;
             for (axis = 0; axis < 3; ++axis)
@@ -1322,6 +1334,17 @@ uint32 level_draw_tsp_triangles(uint32 packet, uint32 end, TSP_REGION *region, u
             }
             if (light && (sint32)(light_hits - 1) >= 0)
                 level_light_tsp_triangle(region, &view, ids, colors);
+            /* a scorch-only walk updates the shared vertices without emitting packets */
+            if (!ordering_table)
+            {
+                for (idx = 0; idx < 3; ++idx)
+                {
+                    ids[idx] = view.next_ids[idx];
+                }
+                xport_gte_execute(0x280030);
+                triangle = next_triangle;
+                continue;
+            }
             for (idx = 0; idx < 3; ++idx)
             {
                 scrs[idx] = view.face.scr[idx];
@@ -1592,6 +1615,7 @@ static void level_light_tsp_triangle(TSP_REGION *region, const TSP_VIEW *view, c
             if (distances[idx] > radius)
                 continue;
             TSP_VERTEX *vertex = tsp_vertex(region, ids[idx]);
+            terrain.colors_changed = 1;
             color = vertex->color;
             scale = (sint32)(0x10000 - (uint32)light_quotient(distances[idx], (idx == 0 ? (sint32)radius >> 8 : radius >> 8))) >> 3;
             for (axis = 0; axis < 3; ++axis)

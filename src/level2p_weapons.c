@@ -1,6 +1,7 @@
 #include "level2p_weapons.h"
 
 #include "actors.h"
+#include "controls.h"
 #include "game_main.h"
 #include "hud.h"
 #include "level2p_actors.h"
@@ -155,7 +156,7 @@ void multiplayer_dispatch_player_fire(uint32 owner)
         kind = registered_actor_slot(owner)->inventory.selection.active.kind;
         if (kind == 3 || kind == 10)
         {
-            trigger = multiplayer_actor_property(1, owner);
+            trigger = modern_throw(owner, multiplayer_actor_property(1, owner));
             idx = registered_actor_slot(owner)->inventory.selection.active.kind;
             first_bone = level_weapons[idx].first_bone;
             second_bone = level_weapons[idx].second_bone;
@@ -527,7 +528,7 @@ static void multiplayer_fire_player_weapon(uint32 owner, uint32 first_bone, uint
         case 1:
         case 7:
         case 8:
-            timed = 1;
+            timed = !modern_active;
             break;
         default:
             break;

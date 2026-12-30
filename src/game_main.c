@@ -1,4 +1,6 @@
 #include "game_main.h"
+#include "lan.h"
+#include "online.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -56,6 +58,11 @@ static void game_boot(void)
 
     game_heap_initialize(0x800D17EC, heap_size);
     game_start_modules();
+    if (lan_active())
+    {
+        lan_close();
+        return;
+    }
     /* preserve the original break if main unexpectedly returns */
     runtime_error("Original startup break 0,1", 0x8001E078);
 }
@@ -69,9 +76,9 @@ void game_mark_initialized(void)
 
 void xport_main(void)
 {
-    /* boot metadata is bound to the previously reviewed cold-disc BIOS profile */
-    psx_root_counter_bind(0, 0);
     psx_native_bus_bind();
+    /* only the game frame loop and movie decoder may present */
+    psx_native_set_vblank_present(0);
     modules_initialized = 0;
     shell_input_reset();
     game_settings = (GAME_SETTINGS){0};
@@ -151,40 +158,18 @@ void run_module_loop(uint32 module, LEVEL_SELECTION *selection)
     {
         game_heap_initialize(game_heap.module_base, game_heap.module_size);
         start_module_pads();
-        for (i = 0; i < 5; ++i)
-        {
-            VSync(0);
-        }
-        initialize_asset_reader();
-        VSync(0);
+        psx_native_poll_events();
         prepare_game_module(module);
-        cancel_asset_reads();
-        reset_asset_reader();
-        stop_disc_service();
-        VSync(0);
+        music_stream_close();
+        psx_native_poll_events();
         game_heap_reset();
         PadStopCom();
-        for (i = 0; i < 4; ++i)
-        {
-            VSync(0);
-        }
         run_game_module(module);
         reset_graphics(3);
         DrawSync(0);
-        for (i = 0; i < 4; ++i)
-        {
-            VSync(0);
-        }
         xport_bios_enter_critical();
-        for (i = 0; i < 4; ++i)
-        {
-            stop_module_counter(0xF2000000 | i);
-        }
         reset_graphics(1);
-        clear_disc_dma_callback();
-        file_set_read_callback(FILE_MODULE_ANY, NULL);
         clear_draw_callback();
-        set_game_vblank(NULL);
         for (i = 0; i < 10; ++i)
         {
             clear_interrupt_callback(i);
@@ -196,6 +181,22 @@ void run_module_loop(uint32 module, LEVEL_SELECTION *selection)
         stop_game_callbacks();
         xport_bios_exit_critical();
         reset_graphics(3);
+#if USE_NET
+        if (module && online_playing())
+        {
+            online_end();
+            if (online_menu() == ONLINE_START)
+                module = 0;
+            else
+            {
+                online_close();
+                shell_session.mode = 0;
+                shell_session.flow = 4;
+            }
+        }
+#endif
+        if (module && lan_active())
+            return;
         if (module)
         {
             module = 0;
@@ -255,9 +256,8 @@ void require_active_level(uint32 module)
 static void reset_module_state(uint32 module)
 {
     module_pending = 0;
-    if (module >= 3 || !asset_reader.ready)
+    if (module >= 3)
         runtime_error("Invalid module request", module);
-    asset_reader.status = 0;
     tsp_res_forget(0);
     clear_file_cache();
     level_files = (LEVEL_FILES){0};

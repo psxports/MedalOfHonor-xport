@@ -1,4 +1,5 @@
 #include "level_body.h"
+#include "lan.h"
 
 #include <string.h>
 
@@ -46,17 +47,26 @@ void level_draw_player(uint32 object)
     uint32 weapon, flags;
     FUNCTION_MARKER(0x8007B8F4, "LEVEL.BIN");
 
+    if (lan_coop() && object != actors.players[0])
+    {
+        if (registered_actor_slot(object)->playback.clips)
+            level_refresh_pose_once(object);
+        return;
+    }
     if (registered_actor_slot(object)->player.proj == 400 && !(registered_actor_slot(object)->player.flags & 0xC000))
     {
         flags = registered_actor_slot(object)->roles;
         MODEL_INSTANCE *render = &registered_actor_slot(object)->playback;
-        if (flags & 0x400)
+        if (!level_pause.active)
         {
-            if (render->tint >= 65)
-                render->tint -= 2;
+            if (flags & 0x400)
+            {
+                if (render->tint >= 65)
+                    render->tint -= 2;
+            }
+            else
+                render->tint = render->tint < 128 ? render->tint + 2 : 128;
         }
-        else
-            render->tint = render->tint < 128 ? render->tint + 2 : 128;
         level_draw_muzzle_flash(actor_muzzle_flash(object));
         level_draw_model_actor(object);
     }
@@ -167,6 +177,8 @@ void level_apply_damage(uint32 victim, uint32 damage, uint32 attacker)
 {
     uint32 flags, health, frame_flags, victim_flags, attacker_roles;
     FUNCTION_MARKER(0x8004AC58, "LEVEL.BIN");
+    if (lan_coop() && registered_actor_slot(victim)->kind == 1 && !online_present(registered_actor_slot(victim)->player.port))
+        return;
     if ((sint32)registered_actor_slot(victim)->damage_delay > 0)
         return;
     flags = attacker ? registered_actor_slot(attacker)->flags : 0;
@@ -291,17 +303,25 @@ void level_start_life(void)
             level_remove_actor(node);
     }
     level_stop_music();
-    file_set_read_callback(FILE_MODULE_LEVEL, level_continue_stream);
     level_release_scripts();
     level_flush_deferred_releases();
     level_reset_actor_pools();
     level_reset_player_life(actors.players[0], 0);
     level_reset_camera(actors.cameras[0]);
+    for (uint32 i = 1; lan_coop() && i < online_capacity(); ++i)
+    {
+        level_reset_player_life(actors.players[i], 0);
+        level_reset_camera(actors.cameras[i]);
+    }
     level_reset_spawn_queue();
     level_reset_compartment_request();
     level_initialize_scripts();
     level_reset_face_animations();
     level_send_initialize(actors.players[0], 0);
+    for (uint32 i = 1; lan_coop() && i < online_capacity(); ++i)
+    {
+        level_send_initialize(actors.players[i], 0);
+    }
     level_reset_desc_flags();
     level_initialize_desc_events();
     level_disp.scene_flags &= 0xFFFFFFFD;
@@ -480,7 +500,7 @@ static void level_restore_player_controls(uint32 player, uint32 mode)
     registered_actor_slot(player)->centers.local.y = (sint16)0xFF9Cu;
     registered_actor_slot(player)->bounds_radius = (uint16)200;
     registered_actor_slot(player)->col_radius = (uint16)100;
-    camera = actors.cameras[0];
+    camera = actors.cameras[registered_actor_slot(player)->player.port];
     registered_actor_slot(player)->motion.contact_threshold = (uint16)128;
     if (camera)
     {
@@ -496,7 +516,7 @@ static void level_restore_player_controls(uint32 player, uint32 mode)
 void level_register_players_ammo(void)
 {
     FUNCTION_MARKER(0x80061130, "LEVEL.BIN");
-    level_register_ammo_text(actors.players[0]);
+    level_register_ammo_text(actors.players[lan_coop() ? lan_slot() : 0]);
 }
 
 static uint32 level_place_player_at_spawn(uint32 player)
@@ -504,7 +524,7 @@ static uint32 level_place_player_at_spawn(uint32 player)
     SCENE_DESCRIPTOR *spawn_desc;
     uint32 x, y, z, rx, ry, rz;
     FUNCTION_MARKER(0x8007555C, "LEVEL.BIN");
-    spawn_desc = level_find_player_desc(registered_actor_slot(player)->player.port);
+    spawn_desc = level_find_player_desc(0);
 
     registered_actor_slot(player)->motion.pos.wrap.x = (uint32)(sint16)(uint16)spawn_desc->placement.pos.x << 16;
 
@@ -512,6 +532,12 @@ static uint32 level_place_player_at_spawn(uint32 player)
 
     registered_actor_slot(player)->motion.pos.wrap.z = (uint32)(sint16)(uint16)spawn_desc->placement.pos.z << 16;
 
+    if (lan_coop())
+    {
+        uint32 slot = registered_actor_slot(player)->player.port;
+        registered_actor_slot(player)->motion.pos.wrap.x += (slot & 1) * (220u << 16);
+        registered_actor_slot(player)->motion.pos.wrap.z += (slot >> 1) * (220u << 16);
+    }
     rx = (uint32)(sint16)(uint16)spawn_desc->placement.rot.x << 16;
     y = registered_actor_slot(player)->motion.pos.wrap.y;
     registered_actor_slot(player)->motion.rot.wrap.x = rx;
@@ -566,7 +592,13 @@ void level_setup_player(uint32 player)
     uint32 kind, lives, pad_idx, rot_x, rot_y, pitch_vel, yaw_vel, pitch_input, yaw_input, prev;
     sint32 idx;
     FUNCTION_MARKER(0x8007BE04, "LEVEL.BIN");
-    registered_actor_slot(player)->player.port = 0;
+    uint32 slot = 0;
+    while (lan_coop() && slot + 1 < online_capacity() && actors.players[slot] != player)
+    {
+        ++slot;
+    }
+    registered_actor_slot(player)->player.port = (uint8)slot;
+    registered_actor_slot(player)->identifier = registered_actor_slot(player)->player.port;
     registered_actor_slot(player)->initial_health = 0x800000;
     registered_actor_slot(player)->health = 0x800000;
     level_restore_player_controls(player, 0);

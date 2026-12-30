@@ -1,6 +1,7 @@
 #include "level2p_parts.h"
 
 #include "actors.h"
+#include "hd.h"
 #include "animation.h"
 #include "diagnostics.h"
 #include "effects.h"
@@ -60,8 +61,7 @@ void multiplayer_pose_slot(uint32 owner, const MODEL_INSTANCE *playback, ACTOR_P
     uint32 quat_xy, quat_zw, rot_x, rot_y, rot_z, quat_zy, matrix_zz, axis_bone, qx, qy, qz, qw;
     uint32 twice_qx, twice_qy, twice_qw, qz_sq, qw_sq, x, y, z;
     FUNCTION_MARKER(0x80051840, "LEVEL2P.BIN");
-    uint32 has_playback = playback->present;
-    if (!part)
+    if (!part || !playback || !playback->present)
         return;
 
     part->prev_pos.wrap.x = part->pos.wrap.x;
@@ -150,8 +150,6 @@ void multiplayer_pose_slot(uint32 owner, const MODEL_INSTANCE *playback, ACTOR_P
     }
     else
     {
-        if (!has_playback)
-            runtime_error("Missing model for attachment", 0x8008BCF0);
         multiplayer_model_slot(owner, playback, bone, &axis_start, NULL, NULL);
         part->pos.wrap.x = (uint32)axis_start.vx << 16;
         part->pos.wrap.y = (uint32)axis_start.vy << 16;
@@ -165,24 +163,16 @@ void multiplayer_pose_slot(uint32 owner, const MODEL_INSTANCE *playback, ACTOR_P
         if (!bone)
             return;
         axis_bone = part->axis_bones[2];
-        if (!has_playback)
-            runtime_error("Missing model for attachment", 0x8008BCF0);
         multiplayer_model_slot(owner, playback, axis_bone, &axis_start, NULL, NULL);
         axis_bone = part->axis_bones[3];
-        if (!has_playback)
-            runtime_error("Missing model for attachment", 0x8008BCF0);
         multiplayer_model_slot(owner, playback, axis_bone, &axis_end, NULL, NULL);
         primary.vx = (uint32)(uint16)axis_end.vx - (uint16)axis_start.vx;
         primary.vy = (uint32)(uint16)axis_end.vy - (uint16)axis_start.vy;
         primary.vz = (uint32)(uint16)axis_end.vz - (uint16)axis_start.vz;
         slot_normalize(&primary);
         axis_bone = part->axis_bones[0];
-        if (!has_playback)
-            runtime_error("Missing model for attachment", 0x8008BCF0);
         multiplayer_model_slot(owner, playback, axis_bone, &axis_start, NULL, NULL);
         axis_bone = part->axis_bones[1];
-        if (!has_playback)
-            runtime_error("Missing model for attachment", 0x8008BCF0);
         multiplayer_model_slot(owner, playback, axis_bone, &axis_end, NULL, NULL);
         secondary.vx = (uint32)(uint16)axis_end.vx - (uint16)axis_start.vx;
         secondary.vy = (uint32)(uint16)axis_end.vy - (uint16)axis_start.vy;
@@ -356,7 +346,9 @@ void multiplayer_draw_model_part(ACTOR_PART *part)
         multiplayer_install_free_part_transform(part);
     ordering_table = level_disp.ordering;
     packet_idx = level_disp.packet_idx;
+    uint32 start = level_packets.cursor;
     multiplayer_draw_model(&part->playback, ordering_table, packet_idx, 0x80, NULL);
+    hd_part(resolve_actor_handle(part->playback.owner_handle), 0, start);
 }
 
 void multiplayer_draw_model_actor(uint32 owner)
@@ -393,6 +385,8 @@ void multiplayer_draw_model_actor(uint32 owner)
         multiplayer_refresh_col_bounds(owner);
     if (!visible)
     {
+        ACTOR_SLOT *actor = registered_actor_slot(owner);
+        hd_actor(owner, actor->flags & 1 ? &actor->body_playback : &actor->playback, level_packets.cursor);
         multiplayer_age_hidden_actor(owner);
         return;
     }
@@ -449,7 +443,9 @@ static void multiplayer_draw_actor_model(uint32 owner, uint32 depth_bias)
         playback = &registered_actor_slot(owner)->playback;
         ordering_table = actor_model_ordering(owner);
     }
+    uint32 start = level_packets.cursor;
     visible = multiplayer_draw_model(playback, level_disp.ordering, level_disp.packet_idx, depth_bias, ordering_table);
+    hd_actor(owner, playback, visible ? start : level_packets.cursor);
     flags = registered_actor_slot(owner)->flags;
     registered_actor_slot(owner)->visibility.draw_result = visible;
     if (flags & 0x8000)

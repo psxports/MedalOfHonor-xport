@@ -15,7 +15,7 @@ typedef struct
     uint32 near_depth, subdiv_depth, crouch_subdiv, debug_mode, alternate_walk;
     uint32 ignore_regions, region_bits, region_mask;
     uint8 explosion_ticks;
-    uint32 light_enabled, radius_sq;
+    uint32 light_enabled, radius_sq, colors_changed;
     uint16 radius;
     uint8 light_rgb[3];
     uint32 count;

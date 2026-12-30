@@ -79,31 +79,8 @@ void level_update_anim_streams(uint32 owner)
 
 static void level_apply_face_frame(const TSP_ANIMATION *anim, uint32 grp)
 {
-    uint32 offset, idx = 0, src_offset;
-    const uint8 *src;
-    uint16 face_idx;
-    TSP_REGION *region = tsp_region(grp);
-    TSP_FACE *face;
     FUNCTION_MARKER(0x80054498, "LEVEL.BIN");
-    offset = anim->frame * anim->face_count * 10;
-    while (idx < anim->face_count)
-    {
-        src_offset = anim->frames_offset + offset;
-        if (src_offset > region->bytes || region->bytes - src_offset < 10 || anim->indices_offset > region->bytes || idx >= (region->bytes - anim->indices_offset) / 2)
-            runtime_error("Animated TSP frame", anim->frame);
-        src = region->file + src_offset;
-        memcpy(&face_idx, region->file + anim->indices_offset + idx * 2, 2);
-        if (face_idx >= region->face_count)
-            runtime_error("Animated TSP face", face_idx);
-        face = &region->faces[face_idx];
-        memcpy(&face->uv[0], src, 2);
-        memcpy(&face->uv[1], src + 4, 2);
-        memcpy(&face->uv[2], src + 8, 2);
-        memcpy(&face->page_flags, src + 6, 2);
-        ++idx;
-        memcpy(&face->clut, src + 2, 2);
-        offset += 10;
-    }
+    tsp_apply_face_frame(grp, anim);
 }
 
 void level_advance_face_anim(uint32 anim_id)

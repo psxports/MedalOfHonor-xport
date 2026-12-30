@@ -88,7 +88,7 @@ typedef struct
     sint16 col_radius, bounds_radius, contact_threshold;
     sint16 limit[2], default_limit[2];
     AXIS_VECTOR saved_pos, update_pos;
-    uint32 target_actor, point_idx, actor_property, point_property, coord_property;
+    uint32 target_handle, point_idx, actor_property, point_property, coord_property;
     sint16 threshold, turn_step;
     SVECTOR facing;
     STEERING_CONTACT contacts[3];
@@ -281,7 +281,7 @@ typedef struct ACTOR_SLOT
     uint16 bounds_radius;
     sint16 bounds_bone;
     uint16 shape_count;
-    uint8 identifier;
+    uint8 identifier, aim_scale;
     ACTOR_VISIBILITY visibility;
     ACTOR_DRAW draw, saved_draw;
     ACTOR_DESTROY destroy;
@@ -324,7 +324,7 @@ typedef struct
     uint32 light_allocation;
     AXIS_VECTOR light_pos;
     uint8 detached_light;
-    uint32 cameras[2], players[2], active_camera, active_player, ammo_target;
+    uint32 cameras[4], players[4], active_camera, active_player, ammo_target;
     DETACHED_PART_PROFILE part_profiles[3];
     uint32 delayed_sounds, motion_impulse, range_cached;
     sint16 first_range_third, probe_floor;
@@ -344,7 +344,7 @@ typedef struct
     } serials;
 
     ACTOR_SLOT slots[256];
-    VIEW_FRUSTUM frusta[2];
+    VIEW_FRUSTUM frusta[4];
 } ACTOR_REGISTRY;
 
 struct LEVEL_POOL_SLOT
@@ -382,12 +382,16 @@ uint32 calculate_scene_bearing(uint32 owner, SCENE_BEARING *state, uint32 idx);
 void calculate_vector_angles(const sint16 *vector, uint32 *pitch_output, uint32 *heading_output);
 sint32 approximate_distance(sint16 x, sint16 y, sint16 z);
 uint32 physics_owner(uint32 object, uint32 peer_overlay);
+void update_aim_scale(ACTOR_SLOT *actor);
 uint32 *actor_property_word(ACTOR_SLOT *actor, uint32 property_idx);
 uint32 actor_matches_reference(uint32 handle, uint32 object, uint32 peer_overlay);
 ACTOR_SLOT *actor_slot(uint32 idx);
 uint32 actor_slot_handle(const ACTOR_SLOT *slot);
 uint32 actor_id(const ACTOR_SLOT *slot);
 uint32 resolve_actor_handle(uint32 handle);
+uint32 live_actor(uint32 object);
+uint32 animation_actor(uint32 value);
+uint32 animation_actor_handle(uint32 value);
 uint32 actor_handle_expired(uint32 handle);
 uint32 actor_handle_resolves_to(uint32 handle, uint32 owner);
 void initialize_actor_slot(uint32 idx);
@@ -409,6 +413,7 @@ void build_scaled_transform(const uint32 pos[3], const uint32 rot[3], const uint
 void install_scene_matrix(MATRIX matrix);
 void slot_scale(MATRIX *matrix, VECTOR *scale);
 void slot_normalize(SVECTOR *vector);
+uint32 player_camera(uint32 owner, uint32 multiplayer);
 void transform_slot_point(uint32 owner, const MODEL_INSTANCE *playback, uint32 bone, SVECTOR *output, const SVECTOR *offset, MATRIX *matrix, uint32 multiplayer);
 const sint16 *model_point(const SCENE_MATERIAL *material, uint32 idx);
 

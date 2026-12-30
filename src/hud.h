@@ -17,18 +17,18 @@ typedef struct
 typedef struct
 {
     char loaded[4], reserve[4], effects[4][4];
-    char scores[2][32], clock[32];
+    char scores[4][32], clock[32];
 } PLAYER_HUD;
 
 typedef struct
 {
     const char *text;
-    uint32 id, complete;
+    uint32 id, complete, text_id;
 } LEVEL_OBJECTIVE;
 
 typedef struct
 {
-    PLAYER_HUD players[2];
+    PLAYER_HUD players[4];
     LEVEL_OBJECTIVE objectives[10];
     uint32 objective_count, primary_complete, message_y, last_message;
     char score[11], results[2][40];
@@ -67,7 +67,7 @@ typedef struct
 {
     HUD_PANEL panels[9];
     POLY_F4 ring[2][2][32];
-    LINE_F2 radar[2][2][4];
+    LINE_F2 radar[2][2][8];
     POLY_F3 damage_arcs[2][4];
     POLY_FT4 compass[2];
     POLY_G3 scope[2][SCOPE_TRIANGLES];
@@ -134,5 +134,6 @@ uint16 *weapon_reserve(PLAYER_INVENTORY *inventory, sint32 slot);
 uint8 equipped_weapon_kind(sint32 slot);
 uint32 text_buffer_begin(uint32 image, uint32 packet_idx, uint32 *limit);
 const char *hud_message(uint32 id);
+const char *hud_try_message(uint32 id);
 
 #endif

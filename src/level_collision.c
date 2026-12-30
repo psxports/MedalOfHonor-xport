@@ -199,7 +199,7 @@ static void level_expand_col_bounds(uint32 object, const MODEL_INSTANCE *playbac
         vertex_b_idx = shapes[idx].second_vertex;
         if (vertex_a_idx == 0xFFFE)
         {
-            actor = actors.cameras[0];
+            actor = camera_mode ? player_camera(object, 0) : actors.cameras[0];
             point[0] = shapes[idx].offset.wrap.x;
             offset_y = shapes[idx].offset.wrap.y;
             bias = ((uint16)registered_actor_slot(actor)->camera.eye_height);
@@ -298,7 +298,7 @@ static void level_expand_col_bounds(uint32 object, const MODEL_INSTANCE *playbac
             }
             if (camera_mode)
             {
-                actor = actors.cameras[0];
+                actor = camera_mode ? player_camera(object, 0) : actors.cameras[0];
                 bias = ((uint16)registered_actor_slot(actor)->camera.eye_height);
                 point[1] = (uint16)(point[1] + bias);
             }
@@ -342,7 +342,10 @@ void level_refresh_col_bounds(uint32 object)
     uint32 x, y, z;
     sint32 bone;
     FUNCTION_MARKER(0x8004D43C, "LEVEL.BIN");
-    bone = registered_actor_slot(object)->bounds_bone;
+    ACTOR_SLOT *actor = registered_actor_slot(object);
+    if (actor->aim_scale)
+        update_aim_scale(actor);
+    bone = actor->bounds_bone;
     if (bone == -1)
     {
         use_native = registered_actor_slot(object)->flags & 1;

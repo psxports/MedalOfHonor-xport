@@ -71,6 +71,7 @@ uint32 bsp_require_live_res(const TSP_REGION *region, uint32 pending_capacity);
 void tsp_res_forget(uint32 allocation);
 TSP_REGION *tsp_region(uint32 idx);
 TSP_VERTEX *tsp_vertex(TSP_REGION *region, uint32 idx);
+void tsp_apply_face_frame(uint32 slot, const TSP_ANIMATION *anim);
 void decode_tsp_geometry(TSP_REGION *region, uint32 idx);
 void read_tsp_file(uint32 image, const char *filename, uint32 filename_bytes, TSP_REGION *region);
 void load_triangle_vertices(const SCENE_MATERIAL *material, uint32 packed);

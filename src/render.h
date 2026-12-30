@@ -7,7 +7,7 @@
 
 typedef struct
 {
-    uint32 swap_armed, swap_complete, service_phase, idle_phase, skip_phase, prev_vblank;
+    uint32 service_phase;
     uint32 front_idx, packet_idx, clip_width, clip_height;
     uint32 second_view_pending, second_view_sent;
     uint32 width, height, proj;
@@ -59,7 +59,7 @@ typedef struct MODEL_WORK
 } MODEL_WORK;
 
 extern LEVEL_DISPLAY level_disp;
-extern MODEL_ORDERING player_ordering[2];
+extern MODEL_ORDERING player_ordering[4];
 extern LEVEL_PACKETS level_packets;
 extern LEVEL_SKY level_sky;
 extern uint32 model_sort_word;
@@ -78,6 +78,7 @@ uint32 sky_step(uint32 color, uint32 divisor);
 void sky_band(POLY_G4 *poly, uint32 r, uint32 g, uint32 b, uint32 dr, uint32 dg, uint32 db);
 void shade_sky_bands(uint32 buffer_idx, sint32 angle);
 uint32 upload_tim_sequence(const uint8 *tim_stream, uint32 readable_bytes, uint32 *end);
+uint32 decode_tim_sequence(const uint8 *tim_stream, uint32 readable_bytes, uint32 *end, uint16 *atlas);
 void game_clear_ordering_table(uint32 *ordering_table, sint32 count);
 void present_frame(DISPENV *environment);
 MODEL_ORDERING *actor_model_ordering(uint32 object);

@@ -1,3 +1,5 @@
+#include "hd.h"
+#include "lan.h"
 #include "level_terrain.h"
 
 #include <stdio.h>
@@ -198,16 +200,21 @@ static void level_apply_player_height_limit(uint32 owner)
     uint32 player, distance, limit, height;
     ACTOR_SLOT *limit_actor;
     FUNCTION_MARKER(0x800611D0, "LEVEL.BIN");
-    player = actors.players[0];
-    limit_actor = registered_actor_slot(owner);
-    distance = level_approximate_distance_xz(owner, player);
-    if ((sint32)(uint32)limit_actor->height_limit.radius < (sint32)distance)
-        return;
-    height = registered_actor_slot(player)->motion.pos.wrap.y;
-    limit = limit_actor->height_limit.height;
-    if ((sint32)height < (sint32)limit)
-        return;
-    registered_actor_slot(player)->player.height_limit = limit;
+    for (uint32 i = 0; i < (lan_coop() ? online_capacity() : 1u); i++)
+    {
+        player = actors.players[i];
+        if (!player)
+            continue;
+        limit_actor = registered_actor_slot(owner);
+        distance = level_approximate_distance_xz(owner, player);
+        if ((sint32)(uint32)limit_actor->height_limit.radius < (sint32)distance)
+            continue;
+        height = registered_actor_slot(player)->motion.pos.wrap.y;
+        limit = limit_actor->height_limit.height;
+        if ((sint32)height < (sint32)limit)
+            continue;
+        registered_actor_slot(player)->player.height_limit = limit;
+    }
 }
 
 static uint32 level_create_height_limit(SCENE_DESCRIPTOR *desc)
@@ -481,9 +488,21 @@ uint32 level_draw_compartment(TSP_REGION *region, uint32 *ordering_table, uint32
     uint32 packet, end;
     FUNCTION_MARKER(0x8008BF00, "LEVEL.BIN");
     packet = level_packet_cursor(buffer_idx, &end);
+    uint32 scorch = hd_scorch();
+    if (!scorch && hd_terrain(region, region_idx))
+        return level_packets.cursor;
     terrain.count = 0;
     end -= 40;
     level_collect_visible_nodes(region);
+    if (scorch)
+    {
+        terrain.colors_changed = 0;
+        level_draw_tsp_triangles(packet, end, region, NULL);
+        if (terrain.colors_changed)
+            hd_forget_region(region_idx);
+        hd_terrain(region, region_idx);
+        return level_packets.cursor;
+    }
     if (terrain.debug_mode)
         packet = level_draw_debug_triangles(packet, end, region, ordering_table, region_idx);
     else

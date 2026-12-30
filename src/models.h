@@ -137,7 +137,7 @@ struct MODEL_ROTATION
 
 enum
 {
-    SCENE_POSE_FILES = 4,
+    SCENE_POSE_FILES = 8,
     MODEL_FRAME_LIMIT = 7113,
     MODEL_CLIP_LIMIT = 246,
     MODEL_CLIP_SLOTS = 335
@@ -395,7 +395,7 @@ typedef struct
 enum
 {
     SCENE_MATERIAL_LIMIT = 42,
-    EXTRA_MATERIAL_LIMIT = 14,
+    EXTRA_MATERIAL_LIMIT = 22,
     SCENE_ANIMATION_WORDS = 4 * 18247
 };
 
@@ -440,6 +440,7 @@ uint32 decode_desc_list(uint32 *values, uint32 capacity, const uint8 *bsd, uint3
 SCENE_DESCRIPTOR *scene_desc(uint32 idx);
 SCENE_DESCRIPTOR *script_desc(uint32 id);
 uint32 script_desc_id(const SCENE_DESCRIPTOR *desc);
+void decode_model_geometry(SCENE_MATERIAL *entry, const uint8 *bsd, uint32 bytes, uint32 i);
 void decode_scene_materials(SCENE_MATERIAL *materials, uint32 count, const uint8 *bsd, uint32 bytes);
 uint32 load_scene_file(uint32 image, const char *path, uint32 path_bytes, uint32 *sel);
 SCENE_POINT *scene_point(uint32 idx);

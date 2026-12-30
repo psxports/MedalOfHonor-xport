@@ -1,3 +1,5 @@
+#include "callbacks.h"
+#include "hd.h"
 #include "level2p_particles.h"
 
 #include "actors.h"
@@ -188,6 +190,7 @@ void multiplayer_draw_fixed_particles(uint32 owner)
         {
             ((uint8 *)&poly->p[2].rgbc)[axis] = streak->end_rgb[axis];
         }
+        hd_streak(poly, owner, streak, 4, 3);
         link = gpu_packet_link((uintptr)poly);
         if (mode)
         {
@@ -330,6 +333,7 @@ void multiplayer_draw_particle_bank(uint32 owner)
             poly->p[0].rgbc.code = (uint8)(poly_code | 2);
         }
         poly->p[0].attr = (uint16)(clut_y[sel] << 6 | clut_x[sel] >> 4 & 0x3F);
+        hd_streak(poly, owner, streak, shift, 4);
         link = gpu_packet_link((uintptr)poly);
         tag = poly->tag;
         ot_bucket = ordering_table + (uint32)((sint32)proj_depth >> 4);
@@ -523,6 +527,7 @@ static void multiplayer_draw_particle_burst(uint32 owner)
                 poly->tag = tag & 0xFF000000 | link & 0xFFFFFF;
                 ot_bucket = ordering_table + (uint32)((sint32)proj_depth >> 4);
                 link = *ot_bucket;
+                hd_debris(poly, owner, particle, (sint32)grp->motion.burst.scale);
                 poly_link = gpu_packet_link((uintptr)poly);
                 packet += 40;
                 *ot_bucket = link & 0xFF000000 | poly_link;
@@ -581,12 +586,40 @@ commit:
     multiplayer_commit_packets(packet);
 }
 
+static void multiplayer_tick_billboards(BILLBOARD_BANK *bank, uint32 frame, uint32 paused)
+{
+    PARTICLE_EMITTER *emitter = &bank->emitter;
+    if (emitter->frames < 2 || bank->animation_frame == frame)
+        return;
+    bank->animation_frame = frame;
+    for (uint32 idx = 0; idx < 20; ++idx)
+    {
+        EFFECT_PARTICLE *particle = &emitter->particles[idx];
+        if (!(particle->flags & 1))
+            continue;
+        /* the page flips between views, but both display the same animation sample */
+        uint32 left = ((bank->tex_x + (particle->frame << 3)) & 63) << 2;
+        uint32 top = bank->tex_y;
+        for (uint32 page = 0; page < 2; ++page)
+        {
+            POLY_FT4 *packet = &bank->packets[idx][page];
+            setUV4(packet, left, top, left + 31, top, left, top + 31, left + 31, top + 31);
+        }
+        if (!paused && ++particle->ticks >= emitter->frame_ticks)
+        {
+            particle->ticks = 0;
+            if (++particle->frame >= emitter->frames)
+                particle->frame = 0;
+        }
+    }
+}
+
 static uint32 multiplayer_emit_billboards(uint32 object)
 {
     uint16 center[3], extent[3], corner[3];
     uint32 proj_depth, scr_xy[3];
     uint32 width, height, *ordering_table, extent_x, extent_z, packet_idx, scr_x, scr_y, vertical;
-    uint32 idx, x, y, z, count, extent_y, center_x, frame, ticks;
+    uint32 idx, x, y, z, count, extent_y, center_x;
     uint32 dx, dy, brightness, mode, vertex, add_x, add_y;
 
     BILLBOARD_BANK *bank = actor_billboards(object);
@@ -594,6 +627,7 @@ static uint32 multiplayer_emit_billboards(uint32 object)
     PARTICLE_EMITTER *emitter = &bank->emitter;
     EFFECT_PARTICLE *particle;
     FUNCTION_MARKER(0x8006E544, "LEVEL2P.BIN");
+    multiplayer_tick_billboards(bank, level_timing.frames, level_pause.active);
     width = bank->width;
     ordering_table = level_disp.ordering;
     height = bank->height;
@@ -634,29 +668,6 @@ static uint32 multiplayer_emit_billboards(uint32 object)
         xport_gte_execute(0x280030);
         packet_idx = level_disp.front_idx;
         packet = &bank->packets[idx][packet_idx];
-        if (emitter->frames >= 2)
-        {
-            if ((uint32)particle->ticks < 2 || level_pause.active)
-            {
-                uint32 left = (bank->tex_x + (particle->frame << 3) & 63) << 2;
-                uint32 top = bank->tex_y;
-                setUV4(packet, left, top, left + 31, top, left, top + 31, left + 31, top + 31);
-                if (level_pause.active)
-                    goto proj;
-            }
-            ticks = particle->ticks + 1;
-            particle->ticks = (uint16)ticks;
-            if ((ticks & 0xFFFF) >= (uint32)emitter->frame_ticks)
-            {
-                frame = particle->frame;
-                particle->ticks = (uint16)0;
-                ++frame;
-                particle->frame = (uint16)frame;
-                if ((frame & 0xFFFF) >= (uint32)emitter->frames)
-                    particle->frame = (uint16)0;
-            }
-        }
-    proj:
         if ((sint32)xport_gte_read_control(31) < 0)
             continue;
         proj_depth = xport_gte_read_data(19);
@@ -703,6 +714,7 @@ static uint32 multiplayer_emit_billboards(uint32 object)
                 packet->p[vertex].xy.y = (sint16)(add_y ? scr_y + dy : scr_y - dy);
             }
         }
+        hd_sprite(packet, object, bank, particle, 0);
         AddPrim(ordering_table + (proj_depth >> 4), packet);
     }
     return count;
@@ -1281,6 +1293,7 @@ void multiplayer_initialize_billboards(uint32 object, uint32 x, uint32 y, uint32
     uint32 idx, buffer, left, mode, page;
     FUNCTION_MARKER(0x8006B91C, "LEVEL2P.BIN");
     bank = actor_billboards(object);
+    bank->animation_frame = level_timing.frames - 1;
     bank->tex_x = (uint16)x;
     bank->tex_y = (uint16)y;
     bank->width = (uint16)width;

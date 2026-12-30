@@ -386,11 +386,19 @@ void multiplayer_aim_projectile(uint32 owner, uint32 moving, uint32 first_bone, 
         {
             handle = registered_actor_slot(owner)->view_handle;
             related = resolve_actor_handle(handle);
-            /* original forwards the resolved owner even when zero */
-            multiplayer_copy_actor_pos(related, registered_actor_slot(moving)->motion.pos.axis);
-            multiplayer_aim_at_camera_focus(related, registered_actor_slot(moving)->motion.pos.axis, registered_actor_slot(moving)->motion.rot.axis);
-            return;
+            if (related)
+            {
+                multiplayer_copy_actor_pos(related, registered_actor_slot(moving)->motion.pos.axis);
+                multiplayer_aim_at_camera_focus(related, registered_actor_slot(moving)->motion.pos.axis, registered_actor_slot(moving)->motion.rot.axis);
+                return;
+            }
         }
+    }
+    if (!(slot ? slot->playback.present : registered_actor_slot(owner)->playback.present))
+    {
+        multiplayer_copy_actor_pos(owner, registered_actor_slot(moving)->motion.pos.axis);
+        multiplayer_copy_actor_rot(owner, registered_actor_slot(moving)->motion.rot.axis);
+        return;
     }
     kind = registered_actor_slot(moving)->kind;
     direct = kind == 0x13F3;
@@ -410,8 +418,8 @@ static uint32 multiplayer_has_clear_sight(uint32 owner, uint32 target, uint32 li
     SVECTOR n, impact;
     uint32 fraction, start[3], end[3], model, owner_x, owner_y, owner_z, target_y, target_x, target_y_raw, target_z, col_height, bone_z, bone_idx;
     FUNCTION_MARKER(0x80054718, "LEVEL2P.BIN");
-    if (!registered_actor_slot(owner)->steering.allocation)
-        runtime_error("Sight query without steering", owner);
+    if (!live_actor(owner) || !live_actor(target) || !registered_actor_slot(owner)->steering.allocation)
+        return 0;
     owner_x = registered_actor_slot(owner)->motion.pos.wrap.x;
     target_x = registered_actor_slot(target)->motion.pos.wrap.x;
     difference[0] = (sint32)(owner_x - target_x) >> 16;
@@ -424,7 +432,7 @@ static uint32 multiplayer_has_clear_sight(uint32 owner, uint32 target, uint32 li
     bone_idx = registered_actor_slot(owner)->steering.sight_bone;
     model = registered_actor_slot(owner)->playback.present;
     if (!model)
-        runtime_error("Missing model for attachment", 0x8008BCF0);
+        return 0;
     multiplayer_model_slot(owner, &registered_actor_slot(owner)->playback, bone_idx, &bone, NULL, NULL);
     bone_z = bone.vz;
     start[0] = ((uint32)bone.vx) << 16;
@@ -457,6 +465,8 @@ static uint32 multiplayer_test_target_radius(uint32 owner, uint32 target)
     uint32 word0, word1, q0, q1, q2, q3, square2, square3, diagonal;
     uint32 x, y, z, a, b, c;
     FUNCTION_MARKER(0x80054978, "LEVEL2P.BIN");
+    if (!live_actor(target))
+        return 0;
     radius = registered_actor_slot(owner)->bounds_radius;
     ACTOR_SLOT *player = registered_actor_slot(target);
     if (!radius)
@@ -476,7 +486,7 @@ static uint32 multiplayer_test_target_radius(uint32 owner, uint32 target)
         offset = anchors->anchor_bones[1];
         reference = 0;
         if (view_handle)
-            reference = actor_id(actor_slot(view_handle & 0xFFFF));
+            reference = resolve_actor_handle(view_handle);
         offset <<= 3;
         const MODEL_INSTANCE *playback = &player->playback;
         const MODEL_ROTATION *pose = playback->cur_pose;

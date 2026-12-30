@@ -1,4 +1,5 @@
 #include "level_combat.h"
+#include "lan.h"
 
 #include "psx_gte.h"
 
@@ -150,7 +151,12 @@ static void level_update_aim_actor(uint32 owner)
             input = level_read_digital_axis(pad_idx, 3, 1);
             if (!input && level_input.ports[0].analog)
                 input = level_read_axis(pad_idx, 3, 1);
-            if (input + 0x10000 > 0x20000)
+            if (modern_active)
+            {
+                registered_actor_slot(owner)->motion.angular_vel.wrap.y = 0;
+                registered_actor_slot(owner)->motion.rot.wrap.y += input;
+            }
+            else if (input + 0x10000 > 0x20000)
             {
                 yaw_speed = registered_actor_slot(owner)->motion.angular_vel.wrap.y;
                 turn_input = yaw_speed * 3 + input;
@@ -203,45 +209,62 @@ static void level_update_aim_actor(uint32 owner)
                     registered_actor_slot(owner)->motion.rot.wrap.y = reference + 0x02940000;
             }
             input = level_read_digital_axis(pad_idx, 2, 0);
-            if (!input && level_input.ports[pad_idx].analog)
+            if (modern_active)
             {
-                input = level_read_axis(pad_idx, 2, 0);
-                if (!input)
-                    input = level_read_modified_axis(pad_idx, 0, 2, 0);
+                /* original elevation stops are 60 up and 110 down at a range of 200 */
+                sint32 elevation = prev_mode == aim_mode ? (sint32)registered_actor_slot(owner)->motion.rot.wrap.x : 0;
+                elevation -= (sint32)input / 2;
+                if (elevation > 190 * 65536)
+                    elevation = 190 * 65536;
+                if (elevation < -328 * 65536)
+                    elevation = -328 * 65536;
+                registered_actor_slot(owner)->motion.rot.wrap.x = (uint32)elevation;
             }
-            step = (sint32)input >> 3;
-            if (step)
+            else
             {
-                if (step > 0x30000)
-                    step = 0x30000;
-                if (step < -0x30000)
-                    step = -0x30000;
-                focus_y = tracking->focus_target.wrap.y;
-                focus_y += step;
-                min_focus_y = base_height - 60;
-                min_focus_y <<= 16;
-                max_focus_y = base_height + 110;
-                max_focus_y <<= 16;
-                tracking->focus_target.wrap.y = focus_y;
-                if ((sint32)max_focus_y < (sint32)focus_y)
-                    tracking->focus_target.wrap.y = max_focus_y;
-                if ((sint32)tracking->focus_target.wrap.y < (sint32)min_focus_y)
-                    tracking->focus_target.wrap.y = min_focus_y;
+                if (!input && level_input.ports[pad_idx].analog)
+                {
+                    input = level_read_axis(pad_idx, 2, 0);
+                    if (!input)
+                        input = level_read_modified_axis(pad_idx, 0, 2, 0);
+                }
+                step = (sint32)input >> 3;
+                if (step)
+                {
+                    if (step > 0x30000)
+                        step = 0x30000;
+                    if (step < -0x30000)
+                        step = -0x30000;
+                    focus_y = tracking->focus_target.wrap.y;
+                    focus_y += step;
+                    min_focus_y = base_height - 60;
+                    min_focus_y <<= 16;
+                    max_focus_y = base_height + 110;
+                    max_focus_y <<= 16;
+                    tracking->focus_target.wrap.y = focus_y;
+                    if ((sint32)max_focus_y < (sint32)focus_y)
+                        tracking->focus_target.wrap.y = max_focus_y;
+                    if ((sint32)tracking->focus_target.wrap.y < (sint32)min_focus_y)
+                        tracking->focus_target.wrap.y = min_focus_y;
+                }
+                focus_z = ((sint16)(tracking->focus_target.wrap.z >> 16));
+                focus_x = ((sint16)(tracking->focus_target.wrap.x >> 16));
+                xport_gte_write_data(9, focus_x);
+                xport_gte_write_data(10, focus_x);
+                xport_gte_write_data(11, focus_z);
+                xport_gte_execute(0xA00428);
+                vertical = ((sint16)(tracking->focus_target.wrap.y >> 16)) - base_height;
+                x = xport_gte_read_data(25);
+                y = xport_gte_read_data(26);
+                z = xport_gte_read_data(27);
+                (void)y;
+                horizontal_distance = SquareRoot0((sint32)(x + z));
+                pitch = ratan2(vertical, (sint32)horizontal_distance);
+                registered_actor_slot(owner)->motion.rot.wrap.x = (0 - pitch) << 16;
             }
-            focus_z = ((sint16)(tracking->focus_target.wrap.z >> 16));
-            focus_x = ((sint16)(tracking->focus_target.wrap.x >> 16));
-            xport_gte_write_data(9, focus_x);
-            xport_gte_write_data(10, focus_x);
-            xport_gte_write_data(11, focus_z);
-            xport_gte_execute(0xA00428);
-            vertical = ((sint16)(tracking->focus_target.wrap.y >> 16)) - base_height;
-            x = xport_gte_read_data(25);
-            y = xport_gte_read_data(26);
-            z = xport_gte_read_data(27);
-            (void)y;
-            horizontal_distance = SquareRoot0((sint32)(x + z));
-            pitch = ratan2(vertical, (sint32)horizontal_distance);
-            registered_actor_slot(owner)->motion.rot.wrap.x = (0 - pitch) << 16;
+            ACTOR_SLOT *player = registered_actor_slot(gunner);
+            player->player.sight.yaw = registered_actor_slot(owner)->motion.rot.wrap.y;
+            player->player.sight.pitch = registered_actor_slot(owner)->motion.rot.wrap.x;
         }
     }
     else
@@ -272,10 +295,17 @@ static void level_update_aim_actor(uint32 owner)
             mode = registered_actor_slot(owner)->properties[9];
             if (mode)
             {
+                if (gunner)
+                    level_build_actor_matrix(owner);
                 created = level_create_bullet(owner, 0x94, 0x38, 0, 0, 0, 0, 0x50000, 0, 0, 0x13F4, 0, 0, 0);
                 if (created)
                 {
-                    registered_actor_slot(created)->col_mask = 0x08000450;
+                    if (gunner)
+                    {
+                        registered_actor_slot(created)->motion.rot.wrap.x = registered_actor_slot(owner)->motion.rot.wrap.x;
+                        registered_actor_slot(created)->motion.rot.wrap.y = registered_actor_slot(owner)->motion.rot.wrap.y;
+                    }
+                    registered_actor_slot(created)->col_mask = lan_coop() ? 0x08000451 : 0x08000450;
                     spawn_flags = registered_actor_slot(created)->flags;
                     spawn_roles = registered_actor_slot(created)->roles;
                     registered_actor_slot(created)->flags = spawn_flags | 0x2000;
@@ -295,7 +325,7 @@ static void level_update_aim_actor(uint32 owner)
             }
             else
             {
-                candidate = actors.players[0];
+                candidate = level_closest_player(owner);
                 aim.vx = ((sint16)(registered_actor_slot(candidate)->motion.pos.wrap.x >> 16));
                 candidate_height = registered_actor_slot(candidate)->col_height;
                 candidate_y = registered_actor_slot(candidate)->motion.pos.wrap.y;
@@ -556,7 +586,7 @@ void level_fire_actor_weapon(uint32 owner, uint32 target, uint32 kind, struct AC
         else if (projectile)
         {
             level_offset_tracer(projectile, owner);
-            player = actors.players[0];
+            player = target;
             player_flags = registered_actor_slot(player)->player.flags;
             pitch = registered_actor_slot(projectile)->motion.rot.wrap.x;
             registered_actor_slot(projectile)->motion.rot.wrap.x = enemy_firing_angle(pitch, spread, (player_flags & 2) != 0);
@@ -646,7 +676,7 @@ void level_fire_actor_weapon(uint32 owner, uint32 target, uint32 kind, struct AC
         level_offset_tracer(projectile, owner);
         if (mode != 3)
         {
-            player = actors.players[0];
+            player = target;
             player_flags = registered_actor_slot(player)->player.flags;
             if (player_flags & 2)
             {
@@ -750,7 +780,6 @@ void level_aim_from_mirrored_pos(uint32 owner)
 
 void level_weapon_anchor(uint32 object, uint32 *anchor, uint32 first_bone, uint32 second_bone, struct ACTOR_PART *slot, const SVECTOR *first_offset, const SVECTOR *second_offset, SVECTOR *first_out, SVECTOR *second_out)
 {
-    uint32 first_model, second_model;
     FUNCTION_MARKER(0x80044E0C, "LEVEL.BIN");
     if (slot)
     {
@@ -759,12 +788,8 @@ void level_weapon_anchor(uint32 object, uint32 *anchor, uint32 first_bone, uint3
     }
     else
     {
-        second_model = registered_actor_slot(object)->playback.present;
         level_model_slot(object, &registered_actor_slot(object)->playback, second_bone, second_out, second_offset, 0);
-        first_model = registered_actor_slot(object)->playback.present;
         level_model_slot(object, &registered_actor_slot(object)->playback, first_bone, first_out, first_offset, 0);
-        if (!first_model || !second_model)
-            runtime_error("Model did not produce native attachment points", object);
     }
     anchor[0] = (uint32)second_out->vx << 16;
     anchor[1] = (uint32)second_out->vy << 16;
@@ -823,9 +848,15 @@ void level_aim_projectile(uint32 owner, uint32 object, uint32 first_bone, uint32
     }
     if (registered_actor_slot(owner)->flags & 1 && registered_actor_slot(owner)->player.flags & 0x100)
     {
-        camera = actors.cameras[0];
+        camera = player_camera(owner, 0);
         level_copy_actor_pos(camera, registered_actor_slot(object)->motion.pos.axis);
         level_aim_at_camera_focus(camera, registered_actor_slot(object)->motion.pos.axis, registered_actor_slot(object)->motion.rot.axis);
+        return;
+    }
+    if (!(slot ? slot->playback.present : registered_actor_slot(owner)->playback.present))
+    {
+        level_copy_actor_pos(owner, registered_actor_slot(object)->motion.pos.axis);
+        level_copy_actor_rot(owner, registered_actor_slot(object)->motion.rot.axis);
         return;
     }
     kind = registered_actor_slot(object)->kind;
@@ -844,8 +875,8 @@ static uint32 level_has_clear_sight(uint32 owner, uint32 target, uint32 limit)
     SVECTOR n, impact;
     uint32 fraction, start[3], end[3], model, owner_x, owner_y, owner_z, target_y, target_x, target_y_raw, target_z, col_height, bone_z, bone_idx;
     FUNCTION_MARKER(0x80056D08, "LEVEL.BIN");
-    if (!registered_actor_slot(owner)->steering.allocation)
-        runtime_error("Sight query without steering", owner);
+    if (!live_actor(owner) || !live_actor(target) || !registered_actor_slot(owner)->steering.allocation)
+        return 0;
     owner_x = registered_actor_slot(owner)->motion.pos.wrap.x;
     target_x = registered_actor_slot(target)->motion.pos.wrap.x;
     difference[0] = (sint32)(owner_x - target_x) >> 16;
@@ -858,7 +889,7 @@ static uint32 level_has_clear_sight(uint32 owner, uint32 target, uint32 limit)
     bone_idx = registered_actor_slot(owner)->steering.sight_bone;
     model = registered_actor_slot(owner)->playback.present;
     if (!model)
-        runtime_error("Missing model for attachment", 0x8008DABC);
+        return 0;
     level_model_slot(owner, &registered_actor_slot(owner)->playback, bone_idx, &bone, NULL, NULL);
     bone_z = bone.vz;
     start[0] = ((uint32)bone.vx) << 16;
@@ -878,7 +909,12 @@ static uint32 level_has_clear_sight(uint32 owner, uint32 target, uint32 limit)
 uint32 level_test_player_radius(uint32 owner)
 {
     FUNCTION_MARKER(0x80056F38, "LEVEL.BIN");
-    return level_test_target_radius(owner, actors.players[0]);
+    for (uint32 i = 0; i < (lan_coop() ? online_capacity() : 1); ++i)
+    {
+        if (online_present(i) && actors.players[i] && (!lan_coop() || registered_actor_slot(actors.players[i])->health) && level_test_target_radius(owner, actors.players[i]))
+            return 1;
+    }
+    return 0;
 }
 
 static uint32 level_test_target_radius(uint32 owner, uint32 target)
@@ -890,6 +926,8 @@ static uint32 level_test_target_radius(uint32 owner, uint32 target)
     uint32 twice_a, twice_b, twice_d, c_sq, d_sq, x, y, z, bone;
     uint32 target_x, target_y, target_z, owner_x, owner_y, owner_z, sum;
     FUNCTION_MARKER(0x80056F60, "LEVEL.BIN");
+    if (!live_actor(target))
+        return 0;
     distance = registered_actor_slot(owner)->bounds_radius;
     ACTOR_SLOT *player = registered_actor_slot(target);
     if (!distance)
@@ -898,10 +936,12 @@ static uint32 level_test_target_radius(uint32 owner, uint32 target)
         if (extra)
             distance = (uint16)registered_actor_slot(owner)->steering.bounds_radius;
     }
+    if (!player->playback.present)
+        return 0;
     if (player->playback.skeleton != NULL)
     {
         const SCENE_MATERIAL *anchors = player->playback.material;
-        global_owner = actors.cameras[0];
+        global_owner = player_camera(target, 0);
         bone = anchors->anchor_bones[1];
         const MODEL_INSTANCE *playback = &player->playback;
         const MODEL_ROTATION *pose = playback->cur_pose;
@@ -1004,12 +1044,8 @@ static uint32 level_test_target_radius(uint32 owner, uint32 target)
     else
     {
         bone = level_weapons[player->inventory.selection.active.kind].first_bone;
-        if (!player->playback.present)
-            runtime_error("Missing model for attachment", 0x8008DABC);
         level_model_slot(target, &player->playback, bone, &point0, NULL, NULL);
         bone = level_weapons[player->inventory.selection.active.kind].second_bone;
-        if (!player->playback.present)
-            runtime_error("Missing model for attachment", 0x8008DABC);
         level_model_slot(target, &player->playback, bone, &point1, NULL, NULL);
     }
     dir.vx = point1.vx - point0.vx;

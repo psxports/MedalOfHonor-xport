@@ -1,4 +1,5 @@
 #include "level2p_body.h"
+#include "lan.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -758,28 +759,24 @@ apply_anim:
     registered_actor_slot(owner)->player.body.pos.wrap.z = z;
 }
 
+const PLAYER_WEAPON_MOUNT player_weapon_mounts[13] = {
+    {0xD2242491, 21, {3, -1, 33, 0} },
+    {0x1F2FC14D, 21, {8, -6, 34, 0} },
+    {0xBC3FE9CC, 21, {14, 5, 39, 0} },
+    {0xBB2224B4, 21, {7, 11, 25, 0} },
+    {0x3F6C94E4, 21, {5, -3, 24, 0} },
+    {0x4ED8A3AE, 21, {3, -3, 33, 0} },
+    {0x18B9CDF6, 21, {3, -1, 46, 0} },
+    {0xFFFFFFFF, 21, {3, -1, 46, 0} },
+    {0x3C1B73C6, 21, {7, -3, 27, 0} },
+    {0x0B0B1B0B, 21, {7, -2, 39, 0} },
+    {0x582CBFCB, 21, {15, -3, 28, 0}},
+    {0x5B24050A, 21, {15, -3, 28, 0}},
+    {0x6EB4A258, 21, {-1, -1, 39, 0}},
+};
+
 uint32 multiplayer_attach_weapon(uint32 owner, uint32 reset)
 {
-    static const struct
-    {
-        uint32 model, bone;
-        sint16 offset[4];
-    } weapons[13] = {
-        {0xD2242491, 21, {3, -1, 33, 0} },
-        {0x1F2FC14D, 21, {8, -6, 34, 0} },
-        {0xBC3FE9CC, 21, {14, 5, 39, 0} },
-        {0xBB2224B4, 21, {7, 11, 25, 0} },
-        {0x3F6C94E4, 21, {5, -3, 24, 0} },
-        {0x4ED8A3AE, 21, {3, -3, 33, 0} },
-        {0x18B9CDF6, 21, {3, -1, 46, 0} },
-        {0xFFFFFFFF, 21, {3, -1, 46, 0} },
-        {0x3C1B73C6, 21, {7, -3, 27, 0} },
-        {0x0B0B1B0B, 21, {7, -2, 39, 0} },
-        {0x582CBFCB, 21, {15, -3, 28, 0}},
-        {0x5B24050A, 21, {15, -3, 28, 0}},
-        {0x6EB4A258, 21, {-1, -1, 39, 0}},
-    };
-
     uint32 idx, scale_x, scale_y, scale_z, axis;
     ACTOR_PART *part = &registered_actor_slot(owner)->parts[0];
     FUNCTION_MARKER(0x80078320, "LEVEL2P.BIN");
@@ -789,7 +786,7 @@ uint32 multiplayer_attach_weapon(uint32 owner, uint32 reset)
     idx = registered_actor_slot(owner)->inventory.selection.active.kind;
     if (idx >= 13)
         runtime_error("Weapon model", idx);
-    multiplayer_bind_model(&part->playback, weapons[idx].model, 0x57, 0);
+    multiplayer_bind_model(&part->playback, player_weapon_mounts[idx].model, 0x57, 0);
     part->playback.owner_handle = actor_slot_handle(registered_actor_slot(owner));
     part->playback.parent = &registered_actor_slot(owner)->body_playback;
     scale_x = registered_actor_slot(owner)->scale.wrap.x;
@@ -802,11 +799,11 @@ uint32 multiplayer_attach_weapon(uint32 owner, uint32 reset)
     part->flags = 1;
     if (idx >= 13)
         runtime_error("Weapon bone", idx);
-    part->bone = weapons[idx].bone;
+    part->bone = player_weapon_mounts[idx].bone;
     idx = registered_actor_slot(owner)->inventory.selection.active.kind;
     for (axis = 0; axis < 4; ++axis)
     {
-        part->offset.bits[axis] = weapons[idx].offset[axis];
+        part->offset.bits[axis] = player_weapon_mounts[idx].offset[axis];
     }
     return 1;
 }
@@ -1031,6 +1028,8 @@ void multiplayer_draw_player(uint32 owner)
     uint32 bone, *ordering_table, kind;
 
     FUNCTION_MARKER(0x80077D70, "LEVEL2P.BIN");
+    if (owner != actors.active_player && !online_present(registered_actor_slot(owner)->player.port))
+        return;
     if (owner == actors.active_player)
     {
         if (registered_actor_slot(owner)->player.proj == 400 && !(registered_actor_slot(owner)->player.flags & 0x8000))
@@ -1063,19 +1062,17 @@ void multiplayer_draw_player(uint32 owner)
 
 void multiplayer_apply_damage(uint32 owner, uint32 damage, uint32 target)
 {
-    uint32 player = 0, flags, health, score_player, change, award;
+    uint32 player = 0, flags, health;
     FUNCTION_MARKER(0x8004B60C, "LEVEL2P.BIN");
-    if ((sint32)registered_actor_slot(owner)->damage_delay > 0)
+    if (!online_present(registered_actor_slot(owner)->player.port) || (sint32)registered_actor_slot(owner)->damage_delay > 0)
         return;
     if (target && registered_actor_slot(target)->flags & 1)
         player = target;
     else if (target)
     {
         flags = registered_actor_slot(target)->roles;
-        if (flags & 0x1000)
-            player = actors.players[0];
-        else if (flags & 0x2000)
-            player = actors.players[1];
+        if (flags & 0x3000)
+            player = actors.players[((flags & 0x1000) ? 0 : 1) + (online_playing() && (flags & 0x40000000) ? 2 : 0)];
     }
     if (player)
     {
@@ -1093,38 +1090,8 @@ void multiplayer_apply_damage(uint32 owner, uint32 damage, uint32 target)
         {
             if (target)
             {
-                flags = registered_actor_slot(target)->roles;
-                score_player = 0;
-                change = 1;
-                award = 0;
-                if (flags & 0x1000)
-                {
-                    score_player = actors.players[0];
-                    if (owner == score_player)
-                    {
-                        score_player = owner;
-                        change = 0xFFFFFFFF;
-                        award = 1;
-                    }
-                    else if (owner == actors.players[1])
-                        award = 1;
-                }
-                else if (flags & 0x2000)
-                {
-                    if (owner == actors.players[0])
-                    {
-                        score_player = actors.players[1];
-                        award = 1;
-                    }
-                    else if (owner == actors.players[1])
-                    {
-                        score_player = owner;
-                        change = 0xFFFFFFFF;
-                        award = 1;
-                    }
-                }
-                if (award)
-                    multiplayer_add_score(score_player, change);
+                if (player)
+                    multiplayer_add_score(player, owner == player ? 0xFFFFFFFF : 1);
             }
             registered_actor_slot(owner)->frame_flags = registered_actor_slot(owner)->frame_flags | 0x4000;
             registered_actor_slot(owner)->flags = registered_actor_slot(owner)->flags | 0x20000000;
@@ -1133,21 +1100,8 @@ void multiplayer_apply_damage(uint32 owner, uint32 damage, uint32 target)
     }
     if (!target || !(registered_actor_slot(target)->flags & 0x10000000))
         return;
-    if (registered_actor_slot(target)->roles & 0x1000)
-    {
-        player = actors.players[0];
-        if (owner != player)
-        {
-            multiplayer_count_marked_hit(player);
-            return;
-        }
-    }
-    if (registered_actor_slot(target)->roles & 0x2000)
-    {
-        player = actors.players[1];
-        if (owner != player)
-            multiplayer_count_marked_hit(player);
-    }
+    if (player && owner != player)
+        multiplayer_count_marked_hit(player);
 }
 
 void multiplayer_add_score(uint32 player, uint32 change)
@@ -1193,7 +1147,10 @@ void multiplayer_register_players_ammo(void)
 {
     FUNCTION_MARKER(0x8005C7F0, "LEVEL2P.BIN");
     multiplayer_register_ammo_text(actors.players[0]);
-    multiplayer_register_ammo_text(actors.players[1]);
+    for (uint32 i = 1; i < online_capacity(); ++i)
+    {
+        multiplayer_register_ammo_text(actors.players[i]);
+    }
 }
 
 static void multiplayer_install_player_callbacks(uint32 owner)
@@ -1222,6 +1179,7 @@ uint32 multiplayer_create_player(void)
     multiplayer_install_player_callbacks(owner);
     if (multiplayer_attach_player_model(owner))
         return owner;
+    multiplayer_defer_actor_removal(owner);
     game_heap_release(registered_actor_slot(owner)->heap_reservation);
     return 0;
 }
@@ -1233,7 +1191,7 @@ static void multiplayer_restore_player_controls(uint32 owner, uint32 bind_player
     registered_actor_slot(owner)->flags = 0x29;
     registered_actor_slot(owner)->roles = 0x20000;
     player = registered_actor_slot(owner)->player.port;
-    registered_actor_slot(owner)->roles = player ? 0x22000 : 0x21000;
+    registered_actor_slot(owner)->roles = (player & 1 ? 0x22000 : 0x21000) | (player >= 2 ? 0x40000000 : 0);
     registered_actor_slot(owner)->player.prev_grounded = 1;
     flags = registered_actor_slot(owner)->player.flags;
     registered_actor_slot(owner)->inventory.selection.active.slot = (uint8)0;
@@ -1257,9 +1215,8 @@ static void multiplayer_restore_player_controls(uint32 owner, uint32 bind_player
     registered_actor_slot(owner)->motion.contact_threshold = (uint16)0x80;
     view_handle = registered_actor_slot(owner)->view_handle;
     target = 0;
-    /* TODO: Original nonzero handle uses an unchecked low16 table index */
     if (view_handle)
-        target = actor_id(actor_slot(view_handle & 0xFFFF));
+        target = resolve_actor_handle(view_handle);
     if (target)
     {
         ACTOR_CAMERA *tracking = &registered_actor_slot(target)->camera;
@@ -1360,8 +1317,12 @@ void multiplayer_setup_player(uint32 owner)
 {
     uint32 player, initial_lives, sight_y, port, mode, angle, delta, prev, gain, aim_mode;
     FUNCTION_MARKER(0x800786F4, "LEVEL2P.BIN");
-    player = actors.players[0];
-    registered_actor_slot(owner)->player.port = (uint8)(owner == player ? 0 : 1);
+    player = 0;
+    while (player + 1 < online_capacity() && actors.players[player] != owner)
+    {
+        ++player;
+    }
+    registered_actor_slot(owner)->player.port = (uint8)player;
     registered_actor_slot(owner)->initial_health = 0x200000;
     registered_actor_slot(owner)->health = 0x200000;
     multiplayer_restore_player_controls(owner, 0);
@@ -1457,11 +1418,11 @@ void multiplayer_respawn_player(uint32 owner)
     view_handle = registered_actor_slot(owner)->view_handle;
     /* original handle index and target are unchecked */
     if (view_handle)
-        target = actor_id(actor_slot(view_handle & 0xFFFF));
+        target = resolve_actor_handle(view_handle);
     multiplayer_reset_camera(target);
     flags = level_disp.scene_flags;
     flags &= 0xFFFFFFFD;
-    flags &= 0xFFFFF9FF;
+    flags &= ~(0x200u << registered_actor_slot(owner)->player.port);
     level_disp.scene_flags = flags;
 }
 
@@ -1499,7 +1460,6 @@ void multiplayer_start_life(void)
         owner = next;
     }
     multiplayer_stop_music();
-    file_set_read_callback(FILE_MODULE_MULTIPLAYER, multiplayer_continue_stream);
     multiplayer_release_scripts();
     multiplayer_flush_deferred_releases();
     multiplayer_initialize_scripts();
@@ -1514,6 +1474,12 @@ void multiplayer_start_life(void)
     multiplayer_reset_camera(actors.cameras[1]);
     multiplayer_send_initialize(actors.players[0], 0);
     multiplayer_send_initialize(actors.players[1], 0);
+    for (uint32 i = 2; i < online_capacity(); ++i)
+    {
+        multiplayer_spawn_player(actors.players[i], 0);
+        multiplayer_reset_camera(actors.cameras[i]);
+        multiplayer_send_initialize(actors.players[i], 0);
+    }
     level_disp.scene_flags &= 0xFFFFFFFD;
     multiplayer_after_life_start();
     multiplayer_prepare_night_sky();
@@ -1586,8 +1552,8 @@ static uint32 multiplayer_place_player_at_spawn(uint32 owner)
     uint32 port, pos_x, pos_y, pos_z, rot_x, rot_y, actor_yaw, actor_pitch, x, y, z, pitch, yaw, roll, delta, prev;
     FUNCTION_MARKER(0x8006F890, "LEVEL2P.BIN");
     port = registered_actor_slot(owner)->player.port;
-    spawn_desc = multiplayer_find_player_desc(port);
-    pos_x = spawn_desc->placement.pos.x;
+    spawn_desc = multiplayer_find_player_desc(port & 1);
+    pos_x = spawn_desc->placement.pos.x + (port >= 2 ? 220 : 0);
     registered_actor_slot(owner)->motion.pos.wrap.x = pos_x << 16;
     pos_y = spawn_desc->placement.pos.y;
     registered_actor_slot(owner)->motion.pos.wrap.y = pos_y << 16;

@@ -342,6 +342,7 @@ void level_set_objective(uint32 id, uint32 text_id)
     if (idx == count)
         ++level_text.objective_count;
     level_text.objectives[idx].complete = 0;
+    level_text.objectives[idx].text_id = text_id;
     level_text.objectives[idx].text = hud_message(text_id);
     level_text.objectives[idx].id = id;
 }
@@ -726,7 +727,7 @@ void level_command_unregister(const SCRIPT_MESSAGE *message, const SCRIPT_PROGRA
     if (!handler)
         return;
     handle = message->handles[0];
-    owner = handle ? actor_id(actor_slot(handle & 0xFFFF)) : 0;
+    owner = resolve_actor_handle(handle);
     instance = message->instances[0];
     level_unregister_message(handler->event, owner, instance, filter, other_owner, other_instance, category);
 }

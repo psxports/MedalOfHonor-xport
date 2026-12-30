@@ -1,8 +1,11 @@
+#include "hd.h"
+#include "lan.h"
 #include "level2p_explosions.h"
 
 #include <string.h>
 
 #include "actors.h"
+#include "controls.h"
 #include "diagnostics.h"
 #include "effects.h"
 #include "game_main.h"
@@ -198,8 +201,11 @@ static void multiplayer_draw_explosion(uint32 owner)
             tex.height = particle->height;
             scale = (sint32)grp->motion.explosion.scale >> 4;
             angle = (sint16)particle->angle;
-            if (multiplayer_draw_effect_quad(particle->pos.axis, scale, angle, color, &tex, packet_span(packet, sizeof(POLY_FT4)), 4, 0, 0, 1))
+            POLY_FT4 *quad = packet_span(packet, sizeof(POLY_FT4));
+            if (multiplayer_draw_effect_quad(particle->pos.axis, scale, angle, color, &tex, quad, 4, 0, 0, 1))
             {
+                if (!bank)
+                    hd_explosion_fire(quad);
                 packet += 40;
                 if (limit < packet)
                     goto finish;
@@ -379,6 +385,8 @@ uint32 multiplayer_create_explosion(uint32 parent, sint32 fire_count, sint32 smo
     sint32 idx, random, signed_product, angle = 0, s_fixed, c_fixed;
     FUNCTION_MARKER(0x8006CD4C, "LEVEL2P.BIN");
     intensity = 0x640000;
+    if (!parent && !placement)
+        return 0;
     explosion = multiplayer_allocate_actor(0, (raw_fire + raw_smoke + 1) * 60 + 100, 0xFFFFFFFF, 0, 1, 0, 0, 0);
     if (!explosion)
         return 0;
@@ -407,6 +415,8 @@ uint32 multiplayer_create_explosion(uint32 parent, sint32 fire_count, sint32 smo
         registered_actor_slot(explosion)->motion.pos.wrap.z = z;
         registered_actor_slot(explosion)->score_weapon = registered_actor_slot(parent)->score_weapon;
         actor_roles = registered_actor_slot(parent)->roles;
+        if (online_playing())
+            registered_actor_slot(explosion)->roles |= actor_roles & 0x40000000;
         roles = registered_actor_slot(explosion)->roles;
         registered_actor_slot(explosion)->roles = roles | actor_roles & 0x100000;
         if (!registered_actor_slot(parent)->contact_n.vx && !registered_actor_slot(parent)->contact_n.vy && !registered_actor_slot(parent)->contact_n.vz)
@@ -421,11 +431,6 @@ uint32 multiplayer_create_explosion(uint32 parent, sint32 fire_count, sint32 smo
     }
     else
     {
-        if (!placement)
-        {
-            game_heap_release(registered_actor_slot(explosion)->heap_reservation);
-            return 0;
-        }
         pos_x = placement->pos.x;
         registered_actor_slot(explosion)->motion.pos.wrap.x = pos_x << 16;
         pos_y = placement->pos.y;
@@ -601,6 +606,8 @@ uint32 multiplayer_create_explosion(uint32 parent, sint32 fire_count, sint32 smo
     if (parent)
     {
         actor_roles = registered_actor_slot(parent)->roles;
+        if (online_playing())
+            registered_actor_slot(explosion)->roles |= actor_roles & 0x40000000;
         if (actor_roles & 0x1000)
             registered_actor_slot(explosion)->roles = registered_actor_slot(explosion)->roles | 0x1000;
         else if (actor_roles & 0x2000)
@@ -615,8 +622,6 @@ static uint32 multiplayer_projectile_hit(uint32 owner, uint32 projectile_shape, 
 {
     PROJECTILE_STATE *shot;
     uint32 kind;
-    uint32 center_coord, pos, midpoint;
-    const ACTOR_SHAPE *shape;
     FUNCTION_MARKER(0x800441E0, "LEVEL2P.BIN");
     shot = actor_projectile(owner);
 
@@ -641,20 +646,6 @@ static uint32 multiplayer_projectile_hit(uint32 owner, uint32 projectile_shape, 
         multiplayer_play_voice(0, (uint32)((sint32)random_next() >> 15) + 12, owner, 0x20000, 0, 0x10000, 0x4CCD, 0, 0, 0, 0);
     }
     multiplayer_remove_actor(owner);
-    if (target_shape >= ACTOR_SHAPE_LIMIT)
-        runtime_error("Projectile contact", target_shape);
-    shape = &registered_actor_slot(target)->shapes[target_shape];
-    pos = registered_actor_slot(owner)->motion.pos.wrap.x;
-    midpoint = (sint32)((shape->center.wrap.x << 16) + pos) >> 1;
-    (void)midpoint;
-    center_coord = shape->center.wrap.y;
-    pos = registered_actor_slot(owner)->motion.pos.wrap.y;
-    midpoint = (sint32)((center_coord << 16) + pos) >> 1;
-    (void)midpoint;
-    center_coord = shape->center.wrap.z;
-    pos = registered_actor_slot(owner)->motion.pos.wrap.z;
-    midpoint = (sint32)((center_coord << 16) + pos) >> 1;
-    (void)midpoint;
     return 1;
 }
 
@@ -963,6 +954,7 @@ static void multiplayer_draw_tracer(uint32 owner)
     proj_depth = xport_gte_read_data(19);
     if ((sint32)proj_depth < 0 || (sint32)proj_depth >> 4 >= 512)
         return;
+    hd_tracer(packet, owner, shot->flags & 0x2000 ? shot->launch_pos.axis : registered_actor_slot(owner)->motion.frame_pos.axis);
     if (shot->flags & 0x2000)
     {
         x = shot->launch_pos.wrap.x >> 16;
@@ -1092,6 +1084,7 @@ static void multiplayer_draw_rocket_trail(uint32 owner)
         x = scr & 0xFFFF;
         y = scr >> 16;
         setXY4(packet, x - size, y - size, x + size, y - size, x - size, y, x + size, y);
+        hd_sprite(packet, owner, bank, particle, 1);
         color = (particle->life << 1) + 10;
         setRGB0(packet, color, color, color);
         AddPrim(ordering + (proj_depth >> 4), packet);
@@ -1134,6 +1127,8 @@ static uint32 multiplayer_create_projectile(uint32 owner, uint32 kind, uint32 mo
     shot->grenade_preset = 0;
     shot->acceleration_y = 0x10000;
     flags = registered_actor_slot(owner)->roles;
+    if (online_playing())
+        registered_actor_slot(object)->roles |= flags & 0x40000000;
     if (flags & 0x1000)
         registered_actor_slot(object)->roles = registered_actor_slot(object)->roles | 0x1000;
     else if (flags & 0x2000)
@@ -1142,7 +1137,9 @@ static uint32 multiplayer_create_projectile(uint32 owner, uint32 kind, uint32 mo
     registered_actor_slot(object)->motion.vel.wrap.y = 0;
     registered_actor_slot(object)->motion.vel.wrap.z = 0;
     registered_actor_slot(object)->motion.speed = speed;
-    multiplayer_aim_projectile(owner, object, first_bone, second_bone, explicit_point, slot, first_anchor, second_anchor, timed);
+    uint32 from_muzzle = !slot && !explicit_point && kind != 0x13F3 && aimed_projectile(owner, object, 1);
+    if (!from_muzzle)
+        multiplayer_aim_projectile(owner, object, first_bone, second_bone, explicit_point, slot, first_anchor, second_anchor, timed);
     registered_actor_slot(object)->motion.grounded = 0;
     shot->secondary_handle = 0;
     shot->on_fuse = NULL;
@@ -1160,7 +1157,7 @@ static uint32 multiplayer_create_projectile(uint32 owner, uint32 kind, uint32 mo
     {
         src_idx = ((sint8)registered_actor_slot(owner)->inventory.selection.active.slot);
         idx = equipped_weapon_kind(src_idx);
-        if (level_weapons[idx].flags & 2)
+        if (!from_muzzle && (level_weapons[idx].flags & 2))
         {
             rot[0] = (sint16)(uint16)registered_actor_slot(object)->matrix.m[0][2];
             rot[1] = (sint16)(uint16)registered_actor_slot(object)->matrix.m[1][2];

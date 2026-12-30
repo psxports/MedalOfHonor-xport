@@ -252,7 +252,7 @@ const uint32 *multiplayer_command_steering(uint32 owner, const uint32 *command, 
     FUNCTION_MARKER(0x8005863C, "LEVEL2P.BIN");
     ACTOR_STEERING *steering = &registered_actor_slot(owner)->steering;
     if (!steering->allocation)
-        runtime_error("Steering command without state", owner);
+        return command + 4;
     operand_lo = (uint16)command[3];
     operand_hi = (uint16)(command[3] >> 16);
     mode = multiplayer_anim_operand(1, flags, command[1], owner);
@@ -299,7 +299,7 @@ const uint32 *multiplayer_command_steering(uint32 owner, const uint32 *command, 
                 steering->point_idx = target_operand;
             else if (mode != 0x1000)
             {
-                steering->target_actor = target_operand;
+                steering->target_handle = animation_actor_handle(target_operand);
             }
             property_operand = multiplayer_anim_operand(3, flags, (uint32)(sint32)(sint16)operand_lo, owner);
             if (mode == 0x4000)
@@ -726,13 +726,13 @@ void multiplayer_update_steering(uint32 owner)
         registered_actor_slot(owner)->steering.contact_flags = old_flags & 0xFFFFFFE0;
     if (flags & 1)
     {
-        target = registered_actor_slot(owner)->steering.target_actor;
+        target = resolve_actor_handle(registered_actor_slot(owner)->steering.target_handle);
         property = registered_actor_slot(owner)->steering.actor_property;
         multiplayer_steer_to_actor(owner, target, property, 0);
     }
     if (flags & 0x4000)
     {
-        target = registered_actor_slot(owner)->steering.target_actor;
+        target = resolve_actor_handle(registered_actor_slot(owner)->steering.target_handle);
         property = registered_actor_slot(owner)->steering.actor_property;
         multiplayer_steer_to_actor(owner, target, property, 1);
     }

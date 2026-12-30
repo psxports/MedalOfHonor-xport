@@ -250,6 +250,7 @@ void multiplayer_set_objective(uint32 id, uint32 text_id)
     if (idx == count)
         ++level_text.objective_count;
     level_text.objectives[idx].complete = 0;
+    level_text.objectives[idx].text_id = text_id;
     level_text.objectives[idx].text = hud_message(text_id);
     level_text.objectives[idx].id = id;
 }

@@ -113,6 +113,7 @@ sint32 progress_register_scr(uint32 load);
 void progress_enter_scr(SCREEN_STATE *scr, uint32 load);
 sint32 load_scr_create(void);
 sint32 save_scr_create(void);
+void progress_autosave(void);
 void progress_apply_result(uint8 advance);
 uint32 progress_earned_cheat(uint8 stored_scores);
 uint32 progress_new_awards(uint8 stored_scores);

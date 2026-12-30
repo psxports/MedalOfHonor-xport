@@ -1,8 +1,11 @@
+#include "hd.h"
+#include "lan.h"
 #include "level_contacts.h"
 
 #include <string.h>
 
 #include "actors.h"
+#include "controls.h"
 #include "diagnostics.h"
 #include "game_main.h"
 #include "geometry.h"
@@ -21,6 +24,14 @@ uint32 level_object_touch(uint32 owner, uint32 other)
 {
     ACTOR_TOUCH touch = registered_actor_slot(owner)->touch;
     return touch ? touch(owner, other) : 0;
+}
+
+static uint32 inactive_partner(uint32 object)
+{
+    if (!lan_coop())
+        return 0;
+    const ACTOR_SLOT *actor = registered_actor_slot(object);
+    return actor->kind == 1 && !online_present(actor->player.port);
 }
 
 void level_process_actor_contacts(uint32 head)
@@ -53,7 +64,7 @@ void level_process_actor_contacts(uint32 head)
     {
         actor_flags = registered_actor_slot(object)->flags;
         next = actor_id(registered_actor_slot(object)->next);
-        if (actor_flags & 0x80000)
+        if ((actor_flags & 0x80000) || inactive_partner(object))
             goto next_object;
         actor_roles = registered_actor_slot(object)->roles;
         if (actor_roles & 2)
@@ -65,7 +76,7 @@ void level_process_actor_contacts(uint32 head)
             {
                 target_flags = registered_actor_slot(target)->flags;
                 next_target = actor_id(registered_actor_slot(target)->next);
-                if (!(target_flags & 0x80000) && !(registered_actor_slot(target)->roles & 6) && registered_actor_slot(object)->col_mask & target_flags && level_actor_spheres_overlap(object, target))
+                if (!(target_flags & 0x80000) && !inactive_partner(target) && !(registered_actor_slot(target)->roles & 6) && registered_actor_slot(object)->col_mask & target_flags && level_actor_spheres_overlap(object, target))
                 {
                     level_object_touch(object, target);
                     level_object_touch(target, object);
@@ -125,6 +136,10 @@ void level_process_actor_contacts(uint32 head)
         {
             target_flags = registered_actor_slot(target)->flags;
             next_target = actor_id(registered_actor_slot(target)->next);
+            if (inactive_partner(target))
+                goto next_candidate;
+            if (lan_coop() && (target_flags & 1) && registered_actor_slot(object)->kind - 0x13F0 < 10 && projectile_shooter(actor_projectile(object)) == target)
+                goto next_candidate;
             if (target_flags & 0x80000 || registered_actor_slot(target)->roles & 6 || !(registered_actor_slot(object)->col_mask & target_flags) || target == object || !level_query_motion_sphere(object, target, &dir, &distance_out))
                 goto next_candidate;
             if (!(registered_actor_slot(object)->roles & 0x80000))
@@ -236,9 +251,8 @@ void level_process_actor_contacts(uint32 head)
         if (!(registered_actor_slot(object)->flags & 0x80000) && registered_actor_slot(object)->roles & 8)
         {
             events = registered_actor_slot(object)->events;
-            if (!events)
-                runtime_error("Missing actor contact events", object);
-            events(object, 0);
+            if (events)
+                events(object, 0);
         }
     next_object:
         object = next;
@@ -629,8 +643,10 @@ void level_install_scaled_camera(uint32 object)
         actor_matrix.t[2] = 0;
         actor_matrix.t[0] = 0;
         MulMatrix2(&scene, &actor_matrix);
+        modern_viewmodel(object, &actor_matrix);
         memcpy(matrix_words, &actor_matrix, sizeof(matrix_words));
     }
+    hd_weapon_matrix(object, matrix_words);
     rot_xz_yx = matrix_words[1];
     xport_gte_write_control(0, matrix_words[0]);
     xport_gte_write_control(1, rot_xz_yx);
@@ -678,6 +694,7 @@ void level_install_free_part_transform(ACTOR_PART *part)
     {
         MATRIX local = {0};
         level_build_scaled_matrix(part->pos.axis, part->rot.axis, part->scale.axis, &local);
+        part->matrix = local;
         install_scene_matrix(local);
     }
 }

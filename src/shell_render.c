@@ -1,3 +1,5 @@
+#include "hd.h"
+#include "shell_callbacks.h"
 #include "shell_render.h"
 
 #include <stdlib.h>
@@ -305,6 +307,7 @@ void shell_draw_image(SHELL_IMAGE *image, uint32 mode)
         image->depth = 0;
     if (image->depth >= 1536)
         image->depth = 1535;
+    hd_motion(poly, image, shell_scrs.active);
     AddPrim(&shell_disp.current->primary_ot[image->depth], poly);
 }
 
@@ -741,7 +744,7 @@ void shell_release_disp(uint32 clear)
     else
     {
         DrawSync(0);
-        VSync(2);
+        psx_native_poll_events();
         PutDispEnv(&shell_disp.frames[1].disp);
     }
     shell_free_retired_packets();

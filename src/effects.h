@@ -43,7 +43,7 @@ typedef struct
 
     struct
     {
-        uint16 clut_x, clut_y, tex_x, tex_y, width, height, mode;
+        uint16 width, height, tex_x, tex_y, clut_x, clut_y, mode, reserved;
     } texs[2];
 
     PARTICLE_STREAK streaks[10];
@@ -178,6 +178,7 @@ typedef struct BILLBOARD_BANK
     PARTICLE_EMITTER emitter;
     uint16 tex_x, tex_y, width, height, orientation;
     POLY_FT4 packets[20][2];
+    uint32 animation_frame;
 } BILLBOARD_BANK;
 
 typedef struct ACTOR_FADE
@@ -247,6 +248,8 @@ typedef struct
 extern IMPACT_MARKS impact_marks;
 
 void aim_from_points(uint32 origin[3], uint32 angles[3], const SVECTOR *target, const SVECTOR *start_point, const SVECTOR *end_point);
+uint32 aimed_muzzle(uint32 owner, uint32 multiplayer, SVECTOR *point);
+uint32 aimed_projectile(uint32 owner, uint32 projectile, uint32 multiplayer);
 void calculate_aim_angles(const uint32 origin[3], const uint32 target[3], uint32 angles[3], sint32 height);
 uint32 scr_fade(uint32 x, uint32 y, uint32 width, uint32 height, uint32 fade_in, uint32 fade_out, sint32 duration, sint32 input_delay, uint32 brightness, uint32 fade_target, uint32 input_mask, uint32 peer_overlay);
 void advance_fade_color(ACTOR_FADE *fade);

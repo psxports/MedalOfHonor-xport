@@ -1,4 +1,6 @@
 #include "level2p_world.h"
+#include "online.h"
+#include "hd.h"
 
 #include <limits.h>
 #include <stdio.h>
@@ -426,45 +428,10 @@ void multiplayer_release_after_delay(uint32 allocation, uint32 deferred)
     level_scene.pending_count = idx + 1;
 }
 
-void multiplayer_read_stream(uint32 offset, uint32 bytes, uint32 slot)
-{
-    FUNCTION_MARKER(0x8004A164, "LEVEL2P.BIN");
-    file_stream_read(1, offset, bytes, slot);
-}
-
-void multiplayer_continue_stream(void)
-{
-    FUNCTION_MARKER(0x80049D90, "LEVEL2P.BIN");
-    LEVEL_STREAM *level = &level_files.streams[0];
-    if (!level->active || !level_files.resume_level)
-        return;
-    level_files.resume_level = 0;
-    multiplayer_read_stream(level->offset, 0x19000, 0);
-}
-
-void multiplayer_initialize_files(void)
-{
-    FUNCTION_MARKER(0x80049DF8, "LEVEL2P.BIN");
-    initialize_asset_reader();
-    file_set_read_callback(FILE_MODULE_MULTIPLAYER, multiplayer_continue_stream);
-}
-
-void multiplayer_refill_music(uint32 slot, uint32 bytes)
-{
-    FUNCTION_MARKER(0x8004A23C, "LEVEL2P.BIN");
-    LEVEL_STREAM *state = &level_files.streams[slot];
-    state->failed = 0;
-    state->remaining = bytes;
-    state->written = 0;
-    multiplayer_read_stream(state->offset, 0xA000, 1);
-    level_files.resume_level = 1;
-    file_read_complete();
-}
-
 static char *multiplayer_format_file_path(char *path, uint32 capacity, const char *filename, uint32 filename_bytes)
 {
     FUNCTION_MARKER(0x80049E2C, "LEVEL2P.BIN");
-    build_disc_path(path, capacity, filename, filename_bytes, 0);
+    asset_cache_path(path, capacity, filename, filename_bytes);
     return path;
 }
 
@@ -480,16 +447,6 @@ uint8 *multiplayer_begin_stream(const char *filename, uint32 filename_bytes, uin
 {
     FUNCTION_MARKER(0x8004A29C, "LEVEL2P.BIN");
     return begin_asset_stream(1, filename, filename_bytes, slot, count, buffer, NULL);
-}
-
-void multiplayer_wait_for_read(void)
-{
-    sint32 status;
-    FUNCTION_MARKER(0x8004A484, "LEVEL2P.BIN");
-    do
-    {
-        status = file_poll_read();
-    } while (status > 0);
 }
 
 uint32 multiplayer_choose_bsd_variant(const uint32 header[512], uint32 *sel)
@@ -544,6 +501,55 @@ uint32 multiplayer_after_services(void)
     return 0;
 }
 
+void load_campaign_partner(uint32 slot)
+{
+    char path[96];
+    uint32 size, count;
+    const char *stem = multiplayer_characters[slot ^ 1].path;
+    snprintf(path, sizeof(path), "DATA\\TwoPlayr\\Players\\%s_p%u.BSD", stem, (slot & 1) + 1);
+    uint8 *bsd = read_asset_bytes(path, &size);
+    if (!bsd || size < 0xDA8)
+        runtime_error("Missing partner model", slot);
+    memcpy(&count, bsd + 0xDA4, 4);
+    if (count != 2 || level_scene.appended_count)
+        runtime_error("Invalid partner model directory", count);
+    // keep the extra materials outside campaign actor lookups
+    decode_scene_materials(level_scene.extra_materials + 14 + slot * 2, count, bsd + 0x800, size - 0x800);
+    free(bsd);
+    SCENE_MATERIAL *body = &level_scene.extra_materials[15 + slot * 2];
+    if (!body->clips || !body->skeleton || !body->mesh_vertices || !body->mesh_polygons)
+        runtime_error("Missing partner mesh", slot);
+    snprintf(path, sizeof(path), "DATA\\TwoPlayr\\Players\\%s_p%u.TAF", stem, (slot & 1) + 1);
+    uint8 *taf = read_asset_bytes(path, &size);
+    if (!taf)
+        runtime_error("Missing partner textures", slot);
+    // all split-screen maps carry the same third-person weapon set
+    uint32 bytes;
+    bsd = read_asset_bytes("DATA\\MSN12\\LVL1\\12_1.BSD", &bytes);
+    if (!bsd || bytes < 0xDA8)
+        runtime_error("Missing partner weapons", slot);
+    memcpy(&count, bsd + 0xDA4, 4);
+    if (count > (bytes - 0xDA8) / 256)
+        runtime_error("Invalid partner weapons", count);
+    for (uint32 i = 0; i < count; ++i)
+    {
+        uint32 id;
+        memcpy(&id, bsd + 0xDA8 + i * 256, 4);
+        for (uint32 kind = 0; kind < 13; ++kind)
+        {
+            if (!slot && id != 0xFFFFFFFF && id == player_weapon_mounts[kind].model)
+                decode_model_geometry(&level_scene.extra_materials[2 + kind - (kind > 7)], bsd + 0x800, bytes - 0x800, i);
+        }
+    }
+    free(bsd);
+    uint8 *textures = read_asset_bytes("DATA\\MSN12\\LVL1\\12_10.TAF", &bytes);
+    if (!textures)
+        runtime_error("Missing partner weapon textures", slot);
+    hd_partner_assets(slot, body, taf, size, textures, bytes);
+    free(textures);
+    free(taf);
+}
+
 static const char *multiplayer_asset_stem(uint32 idx)
 {
     static const char *const sets[5] = {"Set1", "Set2", "Set3", "Set4", "Set5"};
@@ -559,10 +565,21 @@ static const char *multiplayer_asset_stem(uint32 idx)
     return multiplayer_characters[uniform].path;
 }
 
+#if USE_NET
+const char *online_character(uint32 idx)
+{
+    return idx < 29 ? multiplayer_characters[idx].name : "-";
+}
+#endif
+
 const char *multiplayer_player_name(uint32 idx)
 {
     uint32 sel;
     FUNCTION_MARKER(0x80087824, "LEVEL2P.BIN");
+#if USE_NET
+    if (online_playing() && idx < online_capacity())
+        return online_name(idx);
+#endif
     sel = level_assets.uniforms[(uint8)idx != 0];
     if (sel >= 29)
         runtime_error("Invalid player name", sel);
@@ -832,9 +849,6 @@ static uint32 load_additional_bsd(const char *path, uint32 path_bytes, uint32 *c
         runtime_error("Resource path belongs to a different overlay", image);
     if (!path || !path_bytes || !xport_memory_readable(path, path_bytes) || memchr(path, 0, path_bytes) != path + path_bytes - 1)
         runtime_error("Invalid bounded native resource path", image);
-    if (!asset_reader.ready)
-        runtime_error("Native files are not initialized", image);
-    asset_reader.status = -1;
     file = open_host_asset(path);
     if (!file)
         return 0;
@@ -866,7 +880,6 @@ static uint32 load_additional_bsd(const char *path, uint32 path_bytes, uint32 *c
         return 0;
     }
     bsd[size] = 0;
-    asset_reader.status = 0;
     if (size < 0xDA8)
         runtime_error("Truncated additional BSD", size);
     memcpy(count, bsd + 0xDA4, 4);

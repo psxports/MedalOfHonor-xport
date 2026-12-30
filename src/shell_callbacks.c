@@ -1,5 +1,6 @@
 #include "shell_callbacks.h"
 
+#include "psx_gpu.h"
 #include "shell_archive.h"
 #include "shell_calibration.h"
 #include "shell_gallery.h"
@@ -14,11 +15,19 @@
 #include "shell_title.h"
 #include "shell_video.h"
 
+static void draw_movie_frame(SCREEN_STATE *scr)
+{
+    /* the movie owns its own frame loop while the shell is suspended */
+    gpu_frame_end();
+    movie_scr_draw(scr);
+    gpu_frame_begin();
+}
+
 static const SCREEN_CALLBACKS movie_callbacks = {
     .release = movie_scr_release,
     .enter = movie_scr_enter,
     .leave = movie_scr_leave,
-    .draw = movie_scr_draw,
+    .draw = draw_movie_frame,
     .movie_event = movie_scr_event,
 };
 

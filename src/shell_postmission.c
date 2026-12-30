@@ -345,6 +345,8 @@ void postmission_evaluation_enter(SCREEN_STATE *scr)
     postmission_show_cheat(scr);
     postmission_show_failure(scr);
     postmission_show_awards(scr);
+    /* calculate the award display before committing the new progress */
+    progress_autosave();
     image = shell_find_image(scr->layers[0], 3);
     image->x = (uint16)((((uint32)strlen(state->statistics->text[4])) << 3) + 0xA7);
 }

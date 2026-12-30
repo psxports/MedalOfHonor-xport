@@ -402,6 +402,15 @@ static sint32 progress_save_action(void)
     return save_status;
 }
 
+void progress_autosave(void)
+{
+    if (!mission_result.success || shell_session.mode != 1 || (shell_session.flow != 0 && shell_session.flow != 3))
+        return;
+    progress_apply_result(1);
+    if (progress_save_action() != 1)
+        fprintf(stderr, "MOH: autosave failed\n");
+}
+
 /* apply game effects only after a validated payload was loaded */
 static sint32 progress_load_action(void)
 {

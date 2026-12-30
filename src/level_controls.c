@@ -1,4 +1,5 @@
 #include "level_controls.h"
+#include "lan.h"
 
 #include <stdio.h>
 
@@ -50,7 +51,7 @@ void level_poll_controllers(void)
     uint32 timer;
     sint32 port;
     FUNCTION_MARKER(0x8004D974, "LEVEL.BIN");
-    for (idx = 0; idx < 2; ++idx)
+    for (idx = 0; idx < online_capacity(); ++idx)
     {
         LEVEL_PAD *pad = &level_input.ports[idx];
         uint8 *packet = pad->packet;
@@ -62,6 +63,20 @@ void level_poll_controllers(void)
         {
             pad->prev_axes[axis] = pad->axes[axis];
         }
+#if USE_NET
+        if (lan_active())
+        {
+            const XportDesktopInput *input = lan_input(idx);
+            pad->kind = 7;
+            pad->analog = 1;
+            pad->buttons = pad->sampled_buttons = input->buttons[1] | 0xFFFF0000u;
+            for (uint32 axis = 0; axis < 4; ++axis)
+            {
+                pad->axes[axis] = input->axes[0][axis];
+            }
+            continue;
+        }
+#endif
         pad->kind = (uint8)kind;
         pad->analog = (uint8)0;
         if (!pad->mode_requested)
@@ -276,7 +291,7 @@ static uint32 level_pause_axis3_changed(uint32 pad_idx)
 
 static uint32 level_pause_button(uint32 mask)
 {
-    return level_check_button_history(((uint16)level_timing.frame_skips) + 1 & 0xFFFF, level_pause.port, mask, 1, 0);
+    return level_check_button_history(1, level_pause.port, mask, 1, 0);
 }
 
 static uint32 level_pause_dir(void)
@@ -416,7 +431,7 @@ uint32 level_update_pause(void)
         disconnected = level_pause.disconnected[0] != 0;
         if (disconnected)
             level_pause.port = 0;
-        pressed = level_check_button_history(((uint16)level_timing.frame_skips) + 1 & 0xFFFF, 0, 0x800, 1, 0) != 0;
+        pressed = level_check_button_history(1, 0, 0x800, 1, 0) != 0;
         if (pressed)
             level_pause.port = 0;
         if (disconnected || pressed)
@@ -434,7 +449,7 @@ uint32 level_update_pause(void)
 paused:
     if (!level_pause.confirming)
     {
-        if (level_pause_dir())
+        if (modern_pause_move || level_pause_dir())
         {
             level_pause_sound(0x21, 0x10000, 0x10000);
             panel_idx = level_panels.pause_panel[0];
@@ -520,7 +535,7 @@ paused:
         level_pause.accept_pending = 0;
         goto resume;
     }
-    if (level_pause_dir())
+    if (modern_pause_move || level_pause_dir())
     {
         level_pause_sound(0x21, 0x10000, 0x10000);
         panel_idx = level_panels.pause_panel[0];
@@ -549,6 +564,9 @@ resume:
     level_remove_text_id(1);
     level_pause.confirming = 0;
     level_pause.active = 0;
+    /* resume gameplay with a fresh sample instead of one classic recenter step */
+    modern_capture(1);
+    modern_sample(0);
     level_pause.accept_pending = 0;
     level_pause.axis1 = 0;
     voices = level_audio.voices_saved;
@@ -907,6 +925,8 @@ static void level_bind_digital_axis(uint32 pad_idx, uint32 slot, uint32 negative
 
 uint32 level_get_control_mode(uint32 pad_idx)
 {
+    if (modern_active)
+        return 1;
     FUNCTION_MARKER(0x800760AC, "LEVEL.BIN");
     return level_input.ports[pad_idx].control_mode;
 }
@@ -919,6 +939,8 @@ uint32 level_digital_gain(uint32 pad_idx, uint32 axis)
 
 uint32 level_read_axis(uint32 pad_idx, uint32 axis, uint32 gated)
 {
+    if (modern_active)
+        return 0;
     FUNCTION_MARKER(0x80075FB4, "LEVEL.BIN");
     const LEVEL_ANALOG_AXIS *binding = &level_input.ports[pad_idx].bindings[axis];
     return level_evaluate_axis(pad_idx, binding, binding->src, gated);
@@ -926,6 +948,8 @@ uint32 level_read_axis(uint32 pad_idx, uint32 axis, uint32 gated)
 
 uint32 level_read_modified_axis(uint32 pad_idx, uint32 axis, uint32 modifier, uint32 enabled)
 {
+    if (modern_active)
+        return 0;
     FUNCTION_MARKER(0x80076008, "LEVEL.BIN");
     const LEVEL_PAD *pad = &level_input.ports[pad_idx];
     if (!pad->modified_axes)
@@ -935,6 +959,8 @@ uint32 level_read_modified_axis(uint32 pad_idx, uint32 axis, uint32 modifier, ui
 
 uint32 level_read_digital_axis(uint32 pad_idx, uint32 axis, uint32 gated)
 {
+    if (modern_active)
+        return modern_axis(pad_idx, axis);
     uint32 modifier, buttons, flags, speed, limit, axis_value;
     sint32 dir = 0;
     FUNCTION_MARKER(0x80075A30, "LEVEL.BIN");
@@ -995,6 +1021,8 @@ uint32 level_read_digital_axis(uint32 pad_idx, uint32 axis, uint32 gated)
 
 uint32 level_action_held(uint32 pad_idx, uint32 action)
 {
+    if (modern_active)
+        return modern_action(pad_idx, action, 0);
     FUNCTION_MARKER(0x8007570C, "LEVEL.BIN");
     const LEVEL_PAD *pad = &level_input.ports[pad_idx];
     const LEVEL_ACTION *binding = &pad->actions[action];
@@ -1006,6 +1034,8 @@ uint32 level_action_held(uint32 pad_idx, uint32 action)
 
 uint32 level_action_pressed(uint32 pad_idx, uint32 action)
 {
+    if (modern_active)
+        return modern_action(pad_idx, action, 1);
     FUNCTION_MARKER(0x80075778, "LEVEL.BIN");
     const LEVEL_PAD *pad = &level_input.ports[pad_idx];
     const LEVEL_ACTION *binding = &pad->actions[action];

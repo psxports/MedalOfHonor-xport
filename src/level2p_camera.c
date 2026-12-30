@@ -3,6 +3,7 @@
 #include <string.h>
 
 #include "actors.h"
+#include "controls.h"
 #include "diagnostics.h"
 #include "geometry.h"
 #include "heap.h"
@@ -56,6 +57,13 @@ void multiplayer_shake_camera(uint32 owner, uint32 amplitude, uint32 duration)
 {
     FUNCTION_MARKER(0x80046E98, "LEVEL2P.BIN");
     ACTOR_CAMERA *tracking = &registered_actor_slot(owner)->camera;
+    /* keep first-person shake above the ground even while crouched */
+    if ((tracking->mode & 0x80) && (sint32)tracking->eye_height < 0)
+    {
+        uint32 limit = (0u - tracking->eye_height) / 2;
+        if (amplitude > limit)
+            amplitude = limit;
+    }
     tracking->shake = (uint16)amplitude;
     tracking->shake_ticks = (uint16)duration;
 }
@@ -773,6 +781,8 @@ static void multiplayer_build_view_matrix(uint32 owner)
     view->matrix.t[1] = 0;
     view->matrix.t[2] = 0;
     view->matrix.m[2][2] = (sint16)((uint32)forward.vz << 1);
+    if (!(tracking->mode & 0x1800) && (tracking->mode & 0x480))
+        modern_camera(resolve_actor_handle(tracking->target_handle), &view->matrix);
     negative.vx = 0 - view->eye.wrap.x;
     negative.vy = 0 - view->eye.wrap.y;
     negative.vz = 0 - view->eye.wrap.z;

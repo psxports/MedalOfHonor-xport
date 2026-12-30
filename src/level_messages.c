@@ -115,7 +115,7 @@ static uint32 level_message_is_registered(const SCRIPT_MESSAGE *message)
     {
         handle = message->handles[0];
         if (handle)
-            object = actor_id(actor_slot(handle & 0xFFFF));
+            object = resolve_actor_handle(handle);
     }
     if (!object)
     {
@@ -395,10 +395,8 @@ static uint32 level_queue_message(const SCRIPT_HANDLER *registration, uint32 own
     }
     handle = registration->owner;
     if (handle)
-        object = actor_id(actor_slot(handle & 0xFFFF));
-    if (object)
     {
-        object = resolve_actor_handle(registration->owner);
+        object = resolve_actor_handle(handle);
         if (level_actor_missing_or_removed(object))
             return 1;
     }
@@ -447,7 +445,7 @@ uint32 level_script_handler_idx(uint32 object, SCENE_DESCRIPTOR *trigger)
     FUNCTION_MARKER(0x8006602C, "LEVEL.BIN");
     if (trigger)
         return trigger->trigger_program;
-    if (!object || level_actor_handle_expired(actor_slot_handle(registered_actor_slot(object))))
+    if (!live_actor(object))
         return 4294967295;
     desc = registered_actor_slot(object)->desc;
     return desc ? desc->actor_program : 0xFFFFFFFF;
@@ -1145,7 +1143,7 @@ void level_script_trace_disabled(void)
 uint32 level_actor_missing_or_removed(uint32 object)
 {
     FUNCTION_MARKER(0x80064870, "LEVEL.BIN");
-    return object ? registered_actor_slot(object)->flags & 0x80000 : 1;
+    return !live_actor(object);
 }
 
 uint8 *level_script_variable_address(uint32 object, SCENE_DESCRIPTOR *trigger, uint32 offset)

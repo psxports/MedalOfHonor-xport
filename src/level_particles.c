@@ -1,3 +1,4 @@
+#include "hd.h"
 #include "level_particles.h"
 
 #include "actors.h"
@@ -323,6 +324,7 @@ static uint32 level_emit_billboards(uint32 object)
                 packet->p[3].xy.y = (sint16)((uint16)(scr_xy[0] >> 16) - dy);
                 break;
         }
+        hd_sprite(packet, object, bank, particle, 0);
         AddPrim(ordering_table + (proj_depth >> 4), packet);
     }
     return count;
@@ -783,6 +785,7 @@ void level_draw_particle_bank(uint32 object)
         if (mode[tex])
             poly->p[0].rgbc.code = (uint8)(poly->p[0].rgbc.code | 2);
         poly->p[0].attr = (uint16)(clut_y[tex] << 6 | clut_x[tex] >> 4 & 63);
+        hd_streak(poly, object, streak, shift, 4);
         link = gpu_packet_link((uintptr)poly);
         poly_tag = poly->tag;
         ot_bucket = ordering_table + (uint32)((sint32)proj_depth >> 4);
@@ -1030,6 +1033,7 @@ static void level_draw_particle_burst(uint32 object)
             head = *ot_bucket;
             poly->tag = tag & 0xFF000000 | head & 0xFFFFFF;
             depth = proj_depth;
+            hd_debris(poly, object, particle, (sint32)grp->motion.burst.scale);
             link = gpu_packet_link((uintptr)poly);
             ot_bucket = ordering_table + (uint32)((sint32)depth >> 4);
             head = *ot_bucket;
@@ -1167,6 +1171,7 @@ void level_draw_fixed_particles(uint32 object)
         poly->p[2].rgbc.r = streak->end_rgb[0];
         poly->p[2].rgbc.g = streak->end_rgb[1];
         poly->p[2].rgbc.b = streak->end_rgb[2];
+        hd_streak(poly, object, streak, 4, 3);
         link = gpu_packet_link((uintptr)poly);
         if (mode)
             poly->p[0].rgbc.code = (uint8)(poly->p[0].rgbc.code | 2);

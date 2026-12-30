@@ -5,8 +5,7 @@
 #include "models.h"
 #include "terrain.h"
 
-void multiplayer_wait_for_frame(void);
-void multiplayer_vsync_callback(void);
+void multiplayer_advance_page(void);
 uint32 multiplayer_draw_debug_triangles(uint32 cursor, uint32 limit, TSP_REGION *region, uint32 *ordering_table, uint32 idx);
 void multiplayer_fatal_gradient(uint32 category, uint32 code);
 void multiplayer_show_return_scr(uint32 mode);

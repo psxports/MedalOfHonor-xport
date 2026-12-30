@@ -1,4 +1,5 @@
 #include "level_pickups.h"
+#include "lan.h"
 
 #include "actors.h"
 #include "diagnostics.h"
@@ -403,6 +404,16 @@ static uint32 level_collect_ammo(uint32 object, uint32 other)
                     text = level_text.ammo_labels[pickup_idx];
                     level_add_fading_text(text, 10, 0x46, 0, 0, 0, 1, 0x28, 2, mask, 0x28, 11, 10, 8, 4, 0);
                     level_play_voice(0, 0x20, other, 0x10000, 0, 0x10000, 0x3333, 0, 0, 0, 0);
+                    // campaign missions can supply the starting weapon through a single pickup
+                    if (lan_coop() && !amount && !registered_actor_slot(other)->inventory.loaded[idx])
+                    {
+                        for (uint32 i = 0; i < online_capacity(); ++i)
+                        {
+                            PLAYER_INVENTORY *inv = &registered_actor_slot(actors.players[i])->inventory;
+                            if (actors.players[i] != other && !inv->reserve[idx] && !inv->loaded[idx] && inv->selection.active.slot == idx)
+                                inv->reserve[idx] = (uint16)(pickup_state->amount < inv->ceiling[idx] ? pickup_state->amount : inv->ceiling[idx]);
+                        }
+                    }
                     level_add_ammo(other, idx, pickup_state->amount);
                     level_remove_actor(object);
                 }
