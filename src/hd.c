@@ -304,6 +304,8 @@ typedef struct
     uintptr start, end;
     uint32 owner, identity, count, frame;
     float tint;
+    uint32 bone;
+    VECTORF offset;
 } HD_RIGID;
 
 typedef struct
@@ -324,6 +326,10 @@ typedef struct
     HD_BODY body;
     VID_GEOMETRY *weapon;
     uint32 kind, vertices;
+    uint16 *atlas;
+    VID_VERTEX16 *geometry, *gun;
+    POLY_GT3 *packets;
+    uint32 capacity;
 } HD_PARTNER;
 
 static HD_PARTNER partners[4];
@@ -400,7 +406,11 @@ static const char star_fragment[] = "void main(){float d=dot(vUV,vUV);float glow
                                     "outColor=vec4(vColor.rgb*glow,1.);}";
 
 static const char ui_vertex[] = HD_ATTR "layout(location=4)in float aAlpha;uniform vec4 uDraw[72];out vec2 vPixel;out vec3 vOffset;"
-                                        "void main(){bool motion=(aTex.z&512u)!=0u;vPixel=aPos.xy+(motion?aPos.zw*uDraw[2].w:vec2(0.));vec2 p=(vPixel-uDraw[0].xy)/uDraw[0].zw;"
+                                        "void main(){bool motion=(aTex.z&512u)!=0u;vPixel=aPos.xy+(motion?aPos.zw*uDraw[2].w:vec2(0.));"
+                                        "if((aTex.z&32768u)!=0u){vec2 f=uDraw[5].zx;vec2 cs=length(f)>0.001?normalize(f):vec2(1.,0.);"
+                                        "vec2 corner=sign(aUV.yx-vec2(127.5,159.5))*vec2(-1.,1.);"
+                                        "vec2 rotated=mat2(cs.x,-cs.y,cs.y,cs.x)*corner;vPixel+=rotated*vec2(2.,1.)*(23.*400./521.);}"
+                                        "vec2 p=(vPixel-uDraw[0].xy)/uDraw[0].zw;"
                                         "vec2 scale=!motion&&aPos.w>0.?vec2(1.):uDraw[2].xy;gl_Position=vec4((2.*p.x-1.)*scale.x+(1.-scale.x)*(motion?0.:aPos.z),(1.-2.*p.y)*scale.y,0.,1.);"
                                         "vOffset=vec3(0.);"
                                         "if((aTex.z&16384u)!=0u&&uDraw[7].x>0.){vec3 ray=vec3(gl_Position.xy/uDraw[6].xy,1.)*uDraw[9].xyz*uDraw[9].xyz;"
@@ -444,7 +454,9 @@ static const char ui_fragment[] = HD_SAMPLING "uniform vec4 uDraw[72];in vec2 vP
 
 static const char body_vertex[] = HD_ATTR "uniform vec4 uDraw[72];out vec3 vDelta;"
                                           "void main(){int bone=8+2*int(aPos.w);vec4 r=uDraw[bone];"
-                                          "vec3 p=aPos.xyz+2.*cross(r.xyz,cross(r.xyz,aPos.xyz)+r.w*aPos.xyz)+uDraw[bone+1].xyz;"
+                                          // tuck only the crown inside the equipped helmet
+                                          "vec3 point=aPos.xyz;if(uDraw[7].z>0.&&aPos.w==uDraw[7].z)point.z-=max(point.z-17.,0.)*0.55;"
+                                          "vec3 p=point+2.*cross(r.xyz,cross(r.xyz,point)+r.w*point)+uDraw[bone+1].xyz;"
                                           "vec4 v=vec4(p,1.);vec3 q=vec3(dot(uDraw[0],v),dot(uDraw[1],v),dot(uDraw[2],v));"
                                           "gl_Position=vec4(q.xy*uDraw[3].xy,q.z*uDraw[3].z+uDraw[3].w,q.z);"
                                           "if(uDraw[7].x>0.)gl_Position=vec4(q,1.);"
@@ -548,6 +560,10 @@ void hd_leave_scene(void)
             vid_mat_free(model->pass);
         if (model->texture)
             vid_tex_free(model->texture);
+        gpu_packet_free(model->packets);
+        free(model->atlas);
+        free(model->geometry);
+        free(model->gun);
         memset(model, 0, sizeof(*model));
     }
     for (uint32 i = 0; i < hd.fallen_count; ++i)
@@ -638,7 +654,8 @@ void hd_partner_assets(uint32 slot, const SCENE_MATERIAL *body, const uint8 *taf
     decode_tim_sequence(textures, bytes, NULL, atlas);
     decode_tim_sequence(taf, size, NULL, atlas);
     hd_upload_pixels(model->texture, atlas);
-    free(atlas);
+    free(model->atlas);
+    model->atlas = atlas;
     model->source = body;
 }
 
@@ -824,7 +841,19 @@ uint32 hd_terrain(TSP_REGION *region, uint32 slot)
     return 1;
 }
 
-static void hd_body_mesh(HD_BODY *body, const MODEL_INSTANCE *playback)
+static void hd_cache_mesh(VID_GEOMETRY *mesh, uint32 count, VID_VERTEX16 **copy)
+{
+    if (copy)
+    {
+        *copy = malloc(count * sizeof(**copy));
+        if (!*copy)
+            runtime_error("Partner geometry allocation failed", count);
+        memcpy(*copy, vid_mesh_data_16(mesh), count * sizeof(**copy));
+    }
+    vid_mesh_static(mesh);
+}
+
+static void hd_body_mesh(HD_BODY *body, const MODEL_INSTANCE *playback, VID_VERTEX16 **copy)
 {
     const MESH_POLYGONS *source = playback->mesh_polygons;
     body->source = source;
@@ -877,10 +906,10 @@ static void hd_body_mesh(HD_BODY *body, const MODEL_INSTANCE *playback)
             v->rect[1] = (uint16)((right - left) | (bottom - top) << 8);
         }
     }
-    vid_mesh_static(body->mesh);
+    hd_cache_mesh(body->mesh, body->vertices, copy);
 }
 
-static VID_GEOMETRY *hd_rigid_mesh(const SCENE_MATERIAL *material, uint32 count, const PLAYER_WEAPON_MOUNT *mount)
+static VID_GEOMETRY *hd_rigid_mesh(const SCENE_MATERIAL *material, uint32 count, const PLAYER_WEAPON_MOUNT *mount, VID_VERTEX16 **copy)
 {
     VID_GEOMETRY *mesh = vid_mesh_create_16(count);
     if (!mesh)
@@ -935,7 +964,7 @@ static VID_GEOMETRY *hd_rigid_mesh(const SCENE_MATERIAL *material, uint32 count,
             }
         }
     }
-    vid_mesh_static(mesh);
+    hd_cache_mesh(mesh, count, copy);
     return mesh;
 }
 
@@ -996,25 +1025,29 @@ static HD_TRANSFORM hd_actor_transform(uint32 object, const MATRIX *matrix)
     return pose;
 }
 
-static HD_TRANSFORM hd_attached_pose(const HD_BODY_POSE *body, const ACTOR_PART *part)
+static HD_BONE hd_joint(const HD_BODY *body, uint32 j, float phase)
 {
-    const HD_BONE *joint = &body->joints[part->bone];
-    VECTORF offset = {(sint16)part->offset.wrap.x, (sint16)part->offset.wrap.y, (sint16)part->offset.wrap.z};
+    const HD_BONE *a = &body->previous.joints[j], *b = &body->current.joints[j];
+    HD_BONE joint;
+    SlerpQuatf(&a->rotation, &b->rotation, phase, &joint.rotation);
+    joint.position.vx = hd_mix(a->position.vx, b->position.vx, phase);
+    joint.position.vy = hd_mix(a->position.vy, b->position.vy, phase);
+    joint.position.vz = hd_mix(a->position.vz, b->position.vz, phase);
+    return joint;
+}
+
+static MATRIXF hd_attachment(const HD_BODY *body, const HD_RIGID *item, float phase)
+{
+    HD_BONE joint = hd_joint(body, item->bone, phase);
+    MATRIXF root = hd_model(&body->previous.root, &body->current.root, phase), local, world;
     VECTORF delta;
-    MATRIXF local, model, world;
-    QuatMatrixf(&joint->rotation, &local);
-    ApplyMatrixf(&local, &offset, &delta);
-    local.t[0] = joint->position.vx + delta.vx;
-    local.t[1] = joint->position.vy + delta.vy;
-    local.t[2] = joint->position.vz + delta.vz;
-    HD_TRANSFORM pose = body->root;
-    QuatMatrixf(&pose.rotation, &model);
-    memset(model.t, 0, sizeof(model.t));
-    CompMatrixf(&model, &local, &world);
-    MatrixQuatf(&world, &pose.rotation);
-    for (uint32 i = 0; i < 3; ++i)
-        pose.origin[i] += world.t[i] * pose.scale[i];
-    return pose;
+    QuatMatrixf(&joint.rotation, &local);
+    ApplyMatrixf(&local, &item->offset, &delta);
+    local.t[0] = joint.position.vx + delta.vx;
+    local.t[1] = joint.position.vy + delta.vy;
+    local.t[2] = joint.position.vz + delta.vz;
+    CompMatrixf(&root, &local, &world);
+    return world;
 }
 
 static void hd_rigid(uint32 object, const MODEL_INSTANCE *playback, const MATRIX *matrix, uint32 start, uint32 part)
@@ -1042,14 +1075,18 @@ static void hd_rigid(uint32 object, const MODEL_INSTANCE *playback, const MATRIX
         *item = (HD_RIGID){0};
     }
     if (!item->mesh)
-        item->mesh = hd_rigid_mesh(material, count, NULL);
+        item->mesh = hd_rigid_mesh(material, count, NULL, NULL);
     HD_TRANSFORM pose = part ? hd_transform(matrix) : hd_actor_transform(object, matrix);
+    item->bone = 0;
     if (part)
     {
         const ACTOR_PART *piece = &registered_actor_slot(object)->parts[part - 1];
         const HD_BODY *body = &list->bodies[registered_actor_idx(object)];
         if (piece->bone && piece->bone < body->groups && body->owner == owner && body->frame == list->frame && !body->weapon)
-            pose = hd_attached_pose(&body->current, piece);
+        {
+            item->bone = piece->bone;
+            item->offset = (VECTORF){(sint16)piece->offset.wrap.x, (sint16)piece->offset.wrap.y, (sint16)piece->offset.wrap.z};
+        }
         else if (!piece->bone)
             for (uint32 i = 0; i < 3; ++i)
                 pose.origin[i] = (sint32)piece->pos.axis[i] / 65536.0f;
@@ -1094,7 +1131,8 @@ static void hd_draw_props(uint32 index, float params[][4])
         const HD_RIGID *item = n < list->prop_count ? &list->props[list->rigid[n]] : &hd.fallen[n - list->prop_count].helmet;
         if (!item->mesh)
             continue;
-        MATRIXF model = hd_model(&item->previous, &item->current, hd.phase);
+        const HD_BODY *parent = n < list->prop_count ? &list->bodies[list->rigid[n] / 4] : &hd.fallen[n - list->prop_count];
+        MATRIXF model = item->bone ? hd_attachment(parent, item, hd.phase) : hd_model(&item->previous, &item->current, hd.phase);
         for (uint32 i = 0; i < 3; ++i)
         {
             memcpy(params[53 + i], model.m[i], sizeof(model.m[i]));
@@ -1320,7 +1358,7 @@ void hd_actor(uint32 object, const MODEL_INSTANCE *playback, uint32 start)
         body->mesh = NULL;
     }
     if (!body->mesh)
-        hd_body_mesh(body, playback);
+        hd_body_mesh(body, playback, NULL);
     HD_BODY_POSE pose = {0};
     body->weapon = weapon;
     pose.root = weapon ? hd_transform(&hd.weapon_matrix) : hd_actor_transform(object, &actor->matrix);
@@ -1359,11 +1397,98 @@ void hd_actor(uint32 object, const MODEL_INSTANCE *playback, uint32 start)
     body->end = (uintptr)level_packets.data + level_packets.cursor;
 }
 
+static MATRIXF original_camera(void)
+{
+    MATRIXF view;
+    for (uint32 i = 0; i < 3; ++i)
+    {
+        view.t[i] = (float)level_disp.camera.t[i];
+        for (uint32 j = 0; j < 3; ++j)
+        {
+            view.m[i][j] = level_disp.camera.m[i][j] / 4096.0f;
+        }
+    }
+    return view;
+}
+
+static float original_project(const MATRIXF *m, float x, float y, float z, sint32 *sx, sint32 *sy)
+{
+    float q[3];
+    for (uint32 i = 0; i < 3; ++i)
+    {
+        q[i] = m->t[i] + m->m[i][0] * x + m->m[i][1] * y + m->m[i][2] * z;
+    }
+    if (q[2] < 1 || q[2] >= 8192)
+        return 0;
+    float scale = level_disp.proj / q[2];
+    *sx = (sint32)(level_disp.width * 0.5f + q[0] * scale);
+    *sy = (sint32)(level_disp.height * 0.5f + q[1] * scale);
+    return q[2];
+}
+
+static void original_triangles(POLY_GT3 *packet, const MATRIXF *bones, const VID_VERTEX16 *v, uint32 count)
+{
+    for (uint32 i = 0; i < count; i += 3, v += 3)
+    {
+        POLY_GT3 poly = {0};
+        setPolyGT3(&poly);
+        float sum = 0;
+        uint32 j;
+        for (j = 0; j < 3; ++j)
+        {
+            const sint16 *p = v[j].pos;
+            sint32 x, y;
+            float depth = original_project(&bones[p[3]], p[0], p[1], p[2], &x, &y);
+            if (!depth || x < -1024 || x > 1023 || y < -1024 || y > 1023)
+                break;
+            sum += depth;
+            poly.p[j].xy.xy = (uint16)x | (uint32)(uint16)y << 16;
+            memcpy(&poly.p[j].rgbc, v[j].color, 3);
+            poly.p[j].uv.u = (uint8)v[j].uv[0];
+            poly.p[j].uv.v = (uint8)v[j].uv[1];
+        }
+        if (j != 3 || sum < 48)
+            continue;
+        poly.p[0].attr = v->tex[1];
+        poly.p[1].attr = v->tex[0];
+        *packet = poly;
+        AddPrim(level_disp.ordering + (uint32)(sum / 48), packet);
+        ++packet;
+    }
+}
+
+static void original_partner(HD_PARTNER *model)
+{
+    HD_BODY_POSE *pose = &model->body.current;
+    MATRIXF view = original_camera(), root = hd_model(&pose->root, &pose->root, 1), transform, bones[MODEL_JOINT_LIMIT];
+    CompMatrixf(&view, &root, &transform);
+    for (uint32 j = 0; j < model->body.groups; ++j)
+    {
+        MATRIXF local;
+        QuatMatrixf(&pose->joints[j].rotation, &local);
+        memcpy(local.t, &pose->joints[j].position, sizeof(local.t));
+        CompMatrixf(&transform, &local, &bones[j]);
+    }
+    // campaign packet storage has no allowance for extra players
+    uint32 count = (model->body.vertices + (model->gun ? model->vertices : 0)) / 3;
+    if (model->capacity < count)
+    {
+        gpu_packet_free(model->packets);
+        model->packets = gpu_packet_alloc(count * sizeof(*model->packets));
+        if (!model->packets)
+            runtime_error("Partner packet allocation failed", count);
+        model->capacity = count;
+    }
+    original_triangles(model->packets, bones, model->geometry, model->body.vertices);
+    if (model->gun)
+        original_triangles(model->packets + model->body.vertices / 3, bones, model->gun, model->vertices);
+}
+
 void hd_partner(uint32 object)
 {
     HD_PARTNER *model = partners + registered_actor_slot(object)->player.port;
     const SCENE_MATERIAL *source = model->source;
-    if (!hd.selected || !source)
+    if (!source)
         return;
     ACTOR_SLOT *actor = registered_actor_slot(object);
     HD_BODY *body = &model->body;
@@ -1372,7 +1497,7 @@ void hd_partner(uint32 object)
         MODEL_INSTANCE playback = {0};
         playback.mesh_vertices = source->mesh_vertices;
         playback.mesh_polygons = source->mesh_polygons;
-        hd_body_mesh(body, &playback);
+        hd_body_mesh(body, &playback, &model->geometry);
         body->groups = source->mesh_vertices->count;
         if (body->groups > MODEL_JOINT_LIMIT)
             runtime_error("Partner joint count", body->groups);
@@ -1396,6 +1521,8 @@ void hd_partner(uint32 object)
     {
         if (model->weapon)
             vid_mesh_free(model->weapon);
+        free(model->gun);
+        model->gun = NULL;
         model->weapon = NULL;
         model->kind = kind + 1;
         if (kind < 13 && kind != 7 && player_weapon_mounts[kind].bone < body->groups)
@@ -1410,7 +1537,7 @@ void hd_partner(uint32 object)
             if (vertices && material->identity == player_weapon_mounts[kind].model)
             {
                 model->vertices = vertices;
-                model->weapon = hd_rigid_mesh(material, vertices, &player_weapon_mounts[kind]);
+                model->weapon = hd_rigid_mesh(material, vertices, &player_weapon_mounts[kind], &model->gun);
             }
         }
     }
@@ -1426,6 +1553,8 @@ void hd_partner(uint32 object)
     body->current = pose;
     body->owner = object;
     body->frame = tick;
+    if (!hd.selected)
+        original_partner(model);
 }
 
 static VID_MATERIAL *hd_partner_pass(HD_PARTNER *model)
@@ -1464,7 +1593,6 @@ static void hd_draw_bodies(uint32 index, uint32 source, const float *projection)
             continue;
         const HD_BODY_POSE *a = &body->previous, *b = &body->current;
         float params[72][4] = {0};
-        QUATF rotation;
         MATRIXF model, transform;
         model = hd_model(&a->root, &b->root, phase);
         if (body->weapon)
@@ -1497,14 +1625,13 @@ static void hd_draw_bodies(uint32 index, uint32 source, const float *projection)
         params[6][3] = hd.brightness;
         for (uint32 j = 0; j < body->groups; ++j)
         {
-            const HD_BONE *prev = &a->joints[j], *cur = &b->joints[j];
-            SlerpQuatf(&prev->rotation, &cur->rotation, phase, &rotation);
-            memcpy(params[8 + 2 * j], rotation.v, sizeof(rotation.v));
-            float *position = params[9 + 2 * j];
-            position[0] = hd_mix(prev->position.vx, cur->position.vx, phase);
-            position[1] = hd_mix(prev->position.vy, cur->position.vy, phase);
-            position[2] = hd_mix(prev->position.vz, cur->position.vz, phase);
+            HD_BONE joint = hd_joint(body, j, phase);
+            memcpy(params[8 + 2 * j], joint.rotation.v, sizeof(joint.rotation.v));
+            memcpy(params[9 + 2 * j], &joint.position, 3 * sizeof(float));
         }
+        const HD_RIGID *helmet = i < list->count ? &list->props[list->visible[i] * 4 + 2] : &body->helmet;
+        if (helmet->mesh && helmet->bone && helmet->frame == body->frame && helmet->owner == body->owner)
+            params[7][2] = (float)helmet->bone;
         vid_uniforms(&params[0][0], 8 + 2 * body->groups);
         vid_pass(!projection ? hd.shadow.pass[0] : partner_slot ? hd_partner_pass(partner_slot) : hd.body.pass[0]);
         if (!vid_submit(body->mesh, NULL, 0, body->vertices))
@@ -1683,15 +1810,25 @@ static HD_STYLE styles[2048];
 void hd_names(uint32 channel)
 {
 #if USE_NET
-    if (!online_playing() || (hd.count == 2 && channel != (online_slot() & 1)))
+    if (!online_playing() || (!lan_coop() && channel != (online_slot() & 1)))
         return;
     for (uint32 i = 0; i < online_capacity() && level_text.count < 50; ++i)
     {
         if (i == online_slot() || !online_present(i))
             continue;
         const char *name = online_name(i);
+        sint32 x = 256, y = 32;
+        if (!hd.selected)
+        {
+            const ACTOR_SLOT *a = registered_actor_slot(actors.players[i]);
+            MATRIXF camera = original_camera();
+            if (!a->health || !original_project(&camera, (sint32)a->motion.pos.axis[0] / 65536.0f, ((sint32)a->motion.pos.axis[1] - (float)a->col_height) / 65536.0f - 58, (sint32)a->motion.pos.axis[2] / 65536.0f, &x, &y))
+                continue;
+            if (x < 0 || y < 0 || x >= (sint32)level_disp.width || y >= (sint32)level_disp.height)
+                continue;
+        }
         LEVEL_TEXT_ROW *row = &level_text.rows[level_text.count++];
-        *row = (LEVEL_TEXT_ROW){.text = name, .x = (uint16)(256 - strlen(name) * 6), .y = 32, .r = online_coop() ? 80 : 210, .g = online_coop() ? 180 : 120, .b = 90, .mask = 1u << channel, .id = (uint8)(240 + i)};
+        *row = (LEVEL_TEXT_ROW){.text = name, .x = (uint16)(x - strlen(name) * 6), .y = (uint16)y, .r = online_coop() ? 80 : 210, .g = online_coop() ? 180 : 120, .b = 90, .mask = 1u << channel, .id = (uint8)(240 + i)};
     }
 #endif
 }
@@ -1825,7 +1962,7 @@ void hd_impact_trail(const void *packet, const IMPACT_TRAIL *trail)
     hd_effect(packet, trail, 0, FX_STREAK, 4, pose);
 }
 
-void hd_tracer(const void *packet, uint32 object, const uint32 *tail)
+void hd_tracer(const void *packet, uint32 object, const uint32 *head, const uint32 *tail)
 {
     if (!hd.selected)
         return;
@@ -1833,7 +1970,7 @@ void hd_tracer(const void *packet, uint32 object, const uint32 *tail)
     FX_POSE pose = {0};
     for (uint32 i = 0; i < 3; ++i)
     {
-        pose.a[i] = (sint32)actor->motion.pos.axis[i] / 65536.0f;
+        pose.a[i] = (sint32)head[i] / 65536.0f;
         pose.b[i] = (sint32)tail[i] / 65536.0f;
     }
     hd_effect(packet, actor, actor_slot_handle(actor), FX_TRACER, 4, pose);
@@ -2003,7 +2140,7 @@ static void hd_layer_primitive(HD_LAYER *layer, const GpuDrawPrimitive *p, const
         const GpuDrawVertex *source = &p->vertex[p->count == 2 ? corner / 2 : corner];
         VID_VERTEX2D *v = &layer->vertices[layer->used++];
         *v = (VID_VERTEX2D){0};
-        v->pos[2] = style == HD_LEFT ? -1.0f : style == HD_RIGHT ? 1.0f : 0.0f;
+        v->pos[2] = style == HD_LEFT || style == HD_COMPASS ? -1.0f : style == HD_RIGHT ? 1.0f : 0.0f;
         v->pos[3] = style == HD_FILL || style == HD_SKY;
         v->pos[0] = (float)source->x;
         v->pos[1] = (float)source->y;
@@ -2021,6 +2158,13 @@ static void hd_layer_primitive(HD_LAYER *layer, const GpuDrawPrimitive *p, const
         v->tex[0] = p->page;
         v->tex[1] = p->clut;
         v->tex[2] = (uint16)p->flags;
+        if (style == HD_COMPASS)
+        {
+            // retain the original HUD anchor and rotate the unrounded quad at presentation
+            v->tex[2] |= 32768;
+            v->pos[0] = layer->area.x + layer->area.w * 0.5f - 197;
+            v->pos[1] = layer->area.y + layer->area.h * 0.5f - 76;
+        }
         if (style == HD_SKY)
         {
             v->tex[2] |= 16384;
@@ -2115,6 +2259,26 @@ static void hd_tag(void *context, const uint32 *tag)
         layer->stage = HD_FOREGROUND;
 }
 
+static const uint16 *original_texture(const void *packet)
+{
+    for (uint32 i = 0; i < 4; ++i)
+    {
+        const HD_PARTNER *model = &partners[i];
+        if ((uintptr)packet - (uintptr)model->packets < model->capacity * sizeof(*model->packets))
+            return model->atlas;
+    }
+    return NULL;
+}
+
+static void original_table(uint32 *table)
+{
+    if (lan_coop())
+        gpu_set_linked_texture_source(original_texture);
+    DrawOTag(table);
+    if (lan_coop())
+        gpu_set_linked_texture_source(NULL);
+}
+
 void hd_replay_pause(void)
 {
     if (hd.selected)
@@ -2122,7 +2286,7 @@ void hd_replay_pause(void)
     for (uint32 i = 0; i < 2 && hd.replay[i]; ++i)
     {
         PutDrawEnv(&hd.replay_draw[i]);
-        DrawOTag(hd.replay[i]);
+        original_table(hd.replay[i]);
     }
 }
 
@@ -2133,7 +2297,7 @@ void hd_ordering_table(uint32 *table, const DRAWENV *draw, uint32 index)
     {
         hd.replay[index] = table;
         hd.replay_draw[index] = *draw;
-        DrawOTag(table);
+        original_table(table);
         return;
     }
     HD_LAYER *layer = &hd.layer[index];
@@ -2286,7 +2450,7 @@ static void hd_layer_draw(const HD_LAYER *layer, VID_RECT viewport, HD_STAGE sta
 void hd_select(void)
 {
     hd.brightness = 1.0f;
-    uint32 selected = xport_hd != 0 || lan_coop() || online_playing();
+    uint32 selected = xport_hd != 0;
     if (hd.selected != selected)
     {
         hd_reset_views();

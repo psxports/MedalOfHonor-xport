@@ -1,4 +1,5 @@
 #include "level_scene.h"
+#include "lan.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -892,6 +893,11 @@ void level_spawn_desc(SCENE_DESCRIPTOR *trigger)
 {
     uint32 pending = 0;
     FUNCTION_MARKER(0x8007505C, "LEVEL.BIN");
+    if (lan_coop() && (trigger->flags & 2))
+    {
+        trigger->flags &= ~1u;
+        return;
+    }
     switch (trigger->kind)
     {
         case 2:

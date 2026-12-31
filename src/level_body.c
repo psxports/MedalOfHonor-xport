@@ -94,6 +94,15 @@ uint32 level_count_scripted_action(uint32 owner)
     return total;
 }
 
+static void mark_hit(uint32 object, uint32 direction)
+{
+    uint32 slot = registered_actor_slot(object)->player.port;
+    if (online_playing())
+        online_hit(slot, direction);
+    else if (!lan_coop() || slot == lan_slot())
+        level_panels.damage_ticks[direction] = 40;
+}
+
 static void level_mark_damage_dir(uint32 object, uint32 src)
 {
     SVECTOR rot, vector;
@@ -131,16 +140,16 @@ static void level_mark_damage_dir(uint32 object, uint32 src)
     if ((sint32)((sint32)z < 0 ? 0 - z : z) < (sint32)((sint32)x < 0 ? 0 - x : x))
     {
         if ((sint32)x < 0)
-            level_panels.damage_ticks[0] = 40;
+            mark_hit(object, 0);
         if ((sint32)x > 0)
-            level_panels.damage_ticks[1] = 40;
+            mark_hit(object, 1);
     }
     else
     {
         if ((sint32)z < 0)
-            level_panels.damage_ticks[3] = 40;
+            mark_hit(object, 3);
         if ((sint32)z > 0)
-            level_panels.damage_ticks[2] = 40;
+            mark_hit(object, 2);
     }
 }
 
@@ -202,6 +211,8 @@ void level_apply_damage(uint32 victim, uint32 damage, uint32 attacker)
             registered_actor_slot(victim)->flags = victim_flags | 0x20000000;
         }
         registered_actor_slot(victim)->health = 0;
+        if (registered_actor_slot(victim)->steering.allocation)
+            online_kill_npc(victim);
     }
     flags = registered_actor_slot(victim)->flags;
     if (flags & 1)
@@ -323,6 +334,7 @@ void level_start_life(void)
         level_send_initialize(actors.players[i], 0);
     }
     level_reset_desc_flags();
+    online_reset_npcs();
     level_initialize_desc_events();
     level_disp.scene_flags &= 0xFFFFFFFD;
     level_after_life_start();

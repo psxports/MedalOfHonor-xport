@@ -1,4 +1,6 @@
 #include "level2p_music.h"
+#include "lan.h"
+#include "level_music.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -511,6 +513,11 @@ static void multiplayer_pan_voice(uint32 channel, sint16 *left_out, sint16 *righ
     uint16 output;
     sint32 x, y, z, swap_axis, distance[2], first_volume, second_volume, scale;
     FUNCTION_MARKER(0x80042E9C, "LEVEL2P.BIN");
+    if (lan_active())
+    {
+        level_pan_voice(channel, left_out, right_out, mode);
+        return;
+    }
     first_word = xport_gte_read_control(0);
     saved_transform[1] = xport_gte_read_control(1);
     saved_transform[0] = first_word;

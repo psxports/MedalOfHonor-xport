@@ -42,7 +42,7 @@ void movie_scr_draw(SCREEN_STATE *scr)
     shell_mix_cd_audio(127, game_settings.sound_mode == 1);
     movie_volume = 127;
     if (shell_draw_background(scr) < 0)
-        runtime_error("Movie screen service failed", 0x800429A0);
+        fprintf(stderr, "Movie skipped: %s (status %d)\n", scr->movie.path, movie_error);
 }
 
 static sint32 movie_run(const char *media, uint32 last_frame, const XportFmvPlayback *playback, sint32 serial_volume)
@@ -226,11 +226,12 @@ sint32 shell_play_movie(const SHELL_MOVIE *movie)
     playback.skip_after_present = 1;
     playback.preserve_volume = 1;
     playback_status = movie_run(movie->path, final_frame, &playback, movie_volume);
+    if (getenv("MOH_VIDEO_TRACE"))
+        fprintf(stderr, "MOVIE %s status %d frame %u target %u\n", movie->path, playback_status, movie_ctx.number, final_frame);
     free(movie_ctx.border);
     if (playback_status < 0)
     {
-        if (playback_status == -3)
-            movie_error = -3;
+        movie_error = playback_status;
         return playback_status;
     }
     shell_res.movie_buffers[0] = NULL;

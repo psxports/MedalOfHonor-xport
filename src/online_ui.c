@@ -32,6 +32,7 @@ enum
 static uint32 screen[HEIGHT][WIDTH], board[HEIGHT][WIDTH], office[HEIGHT][WIDTH];
 static uint32 band[32][WIDTH];
 static uint8 ink[2][GLYPHS][CELL][CELL], advance[2][GLYPHS];
+static sint32 text_offset[2];
 static SHELL_DIRECTORY options;
 static GpuTimImage cards[12];
 
@@ -98,6 +99,21 @@ static void load_letters(uint32 font, sint32 height)
     #else
     web_letters(&ink[font][0][0][0], advance[font], height);
     #endif
+    // center the visible capitals independently of platform font padding
+    sint32 top = CELL, bottom = 0;
+    for (sint32 y = 0; y < CELL; ++y)
+    {
+        for (sint32 x = 0; x < CELL; ++x)
+        {
+            if (ink[font]['H' - 32][y][x] < 128)
+                continue;
+            if (top > y)
+                top = y;
+            bottom = y + 1;
+            break;
+        }
+    }
+    text_offset[font] = (font ? 11 : 7) - (top + bottom) / 2;
 }
 
 static uint32 texel(const GpuTimImage *image, uint32 x, uint32 y)
@@ -248,7 +264,7 @@ static void draw_line(sint32 x, sint32 y, uint32 size, uint32 color, sint32 avai
     sint32 width = length > available ? available : length;
     if (x < 0)
         x = (WIDTH - width) / 2;
-    y -= font ? 6 : 4;
+    y += text_offset[font];
     for (uint32 pass = 0; pass < 2; pass++)
     {
         sint32 pen = 0;
@@ -295,8 +311,8 @@ static void route(uint32 choice)
     memcpy(screen, office, sizeof(screen));
     label(-350, 137, 3, GOLD, "Multiplayer");
     strip(132, 193 + choice * 53, 376, 42);
-    label(-350, 205, 2, choice ? PAPER : 0xFFFFFF, "Online");
-    label(-350, 258, 2, choice ? 0xFFFFFF : PAPER, "Split Screen");
+    label(-350, 207, 2, choice ? PAPER : 0xFFFFFF, "Online");
+    label(-350, 260, 2, choice ? 0xFFFFFF : PAPER, "Split Screen");
     label(-350, 316, 2, GREEN, choice ? "Two players on one console" : "Deathmatch  /  Co-op Campaign");
 }
 
@@ -504,7 +520,7 @@ static void editor(uint32 edge)
     uint32 confirm = ui.key == n - 1;
     if (confirm)
         strip(349, 336, 201, 37);
-    label(370, 343, 2, confirm ? 0xFFFFFF : GOLD, ui.field == ui.chat ? "Send" : "OK");
+    label(370, 348, 2, confirm ? 0xFFFFFF : GOLD, ui.field == ui.chat ? "Send" : "OK");
     if (action)
     {
         if (action == XPORT_TEXT_ACCEPT)
@@ -901,12 +917,30 @@ static void setup(uint32 edge)
     }
 }
 
+static const char *connection_stage(NET_SESSION_PROGRESS link, uint32 offerer)
+{
+    if (link.connected)
+        return "Receiving host data...";
+    if (link.relay_only)
+        return "Trying relay...";
+    if (link.attempt > 1)
+        return "Retrying connection...";
+    if (!link.local_description && !link.remote_description)
+        return offerer ? "Preparing connection..." : "Waiting for host offer...";
+    if (!link.local_description)
+        return "Preparing reply...";
+    if (!link.remote_description)
+        return "Waiting for reply...";
+    return "Opening game channel...";
+}
+
 static void lobby(const NET_SESSION_VIEW *v, uint32 edge)
 {
     uint32 owner = v->token == v->room.directory.host;
     uint32 c = move(edge, owner ? 5 : 4);
     char stage[40];
     stage_text(v->room.settings.stage, stage, sizeof(stage));
+    uint32 linking = 0, confirming = 0;
     panel(v->finished ? "After Action" : "Assembly Room");
     label(41, 101, 2, GOLD, "%.19s / %s / %s", v->room.directory.name, mode(v->room.settings.stage), stage);
     for (uint32 i = 0; i < v->player_count && i < 4; i++)
@@ -914,6 +948,14 @@ static void lobby(const NET_SESSION_VIEW *v, uint32 edge)
         const NET_SESSION_PLAYER *p = v->players + i;
         uint32 y = 125 + 20 * i;
         label(41, y, 2, GOLD, "%s", p->token == v->room.directory.host ? "Host" : "Guest");
+        if (owner && p->token != v->token && !net_session_peer_progress(online, p->token).connected)
+        {
+            label(119, y, 2, PAPER, "Connecting...");
+            linking = 1;
+            continue;
+        }
+        if (p->token == v->token && !owner)
+            confirming = ui.ready != (uint32)p->ready;
         draw_line(119, y, 2, PAPER, 180, p->name);
         draw_line(318, y, 2, PAPER, 148, v->room.settings.stage < 7 ? online_character(p->choice) : online_character(p->slot < 4 ? (p->slot ^ 1) : 0));
         label(489, y, 2, p->ready ? 0xC4F1BB : PAPER, "%s", v->room.directory.playing && !v->finished ? "Loading" : p->ready ? "Ready" : "Waiting");
@@ -934,7 +976,7 @@ static void lobby(const NET_SESSION_VIEW *v, uint32 edge)
         const NET_SESSION_CHAT *msg = v->chat + i;
         label(41, (v->finished ? 227 : 207) + 18 * (i - first), 2, GREEN, "%.12s: %.32s", msg->name, msg->text);
     }
-    row(274, c == 0, owner ? "Start Game" : ui.ready ? "Cancel Ready" : "Ready");
+    row(274, c == 0, owner ? "Start Game" : confirming ? "Sending..." : ui.ready ? "Cancel Ready" : "Ready");
     row(300, c == 1, v->room.settings.stage < 7 ? "Soldier     < %s >" : "Callsign    %s", v->room.settings.stage < 7 ? online_character(ui.character) : ui.name);
     row(326, c == 2, "Field Radio");
     row(352, c == 3, "Leave Room");
@@ -943,7 +985,7 @@ static void lobby(const NET_SESSION_VIEW *v, uint32 edge)
     {
         row(378, c == 4, "Server Settings");
         if (!can_start && v->player_count >= 2)
-            label(-540, 399, 2, GREEN, v->starting ? "Starting game..." : "Waiting for guest to be ready");
+            label(-540, 399, 2, GREEN, v->starting ? "Starting game..." : linking ? "Connecting to guest..." : "Waiting for guest to be ready");
     }
     uint32 accept = edge & (PADRdown | PADstart);
     if ((edge & PADRup) || (c == 3 && accept))
@@ -954,7 +996,7 @@ static void lobby(const NET_SESSION_VIEW *v, uint32 edge)
     }
     if (ui.pending)
         return;
-    if (!c && accept)
+    if (!c && accept && !confirming)
     {
         if (!owner)
             select_player(ui.character, !ui.ready);
@@ -982,7 +1024,7 @@ static void lobby(const NET_SESSION_VIEW *v, uint32 edge)
 
 sint32 online_menu(void)
 {
-    static const NET_SESSION_CONFIG config = {"moh", "MHRM", "MHPK", "MHLN", 5, 31, 29, 0x4D4F4832, 37875, xport_frame, 0, 1};
+    static const NET_SESSION_CONFIG config = {"moh", "MHRM", "MHPK", "MHLN", 6, 31, 29, 0x4D4F4832, 37875, xport_frame, 0, 1};
     uint32 returning = online != NULL, sound = !returning, advance = returning;
     char failure[sizeof(online_status)] = {0};
     if (returning)
@@ -1017,10 +1059,12 @@ sint32 online_menu(void)
             failure[0] = online_status[0] = 0;
         if (edge && sound && !ui.editing)
             shell_play_sample((edge & PADRup) ? 7 : (edge & (PADRdown | PADstart)) ? 6 : 5);
-        if (v && v->admitted && !ui.admitted)
+        uint32 admitted = v && v->admitted && !ui.admitted;
+        if (admitted)
         {
             ui.creating = ui.joining = 0;
             ui.admitted = 1;
+            ui.request_start = xport_frame();
             ui.returned = 0;
             if (!strcmp(ui.name, "PLAYER"))
             {
@@ -1049,6 +1093,8 @@ sint32 online_menu(void)
         }
         if (v && !v->admitted && ui.admitted)
         {
+            if (!ui.pending && v->error[0])
+                snprintf(failure, sizeof(failure), "%s", v->error);
             ui.pending = ui.admitted = 0;
             ui.editing = 0;
             xport_text_receiver(NULL);
@@ -1062,14 +1108,36 @@ sint32 online_menu(void)
             ui.returned = v->match;
             ui.ready = 0;
         }
-        if (v && v->admitted && v->room.directory.playing && v->match && !v->finished && !ui.pending && ui.returned != v->match && !returning)
+        uint32 deploying = v && v->admitted && v->room.directory.playing && !v->finished && !returning && (!v->match || ui.returned != v->match);
+        // directory membership precedes the game channel and the first authoritative roster
+        uint32 connecting = v && v->admitted && v->token != v->room.directory.host && !v->player_count && !returning;
+        if ((connecting || deploying) && !ui.pending)
         {
-            if (online_begin())
+            if (ui.editing)
             {
                 xport_text_receiver(NULL);
                 xport_text_capture(0);
                 ui.editing = 0;
-                return ONLINE_START;
+            }
+            uint32 timeout = connecting && xport_frame() - ui.request_start >= FIELD_RATE * 45;
+            if ((edge & PADRup) || timeout)
+            {
+                if (timeout)
+                {
+                    NET_SESSION_PROGRESS link = net_session_peer_progress(online, v->room.directory.host);
+                    const char *reason = link.connected ? "No lobby data from host" : !link.remote_description ? "No connection reply from host" : "Could not open game channel";
+                    snprintf(failure, sizeof(failure), "%s", reason);
+                }
+                net_session_leave(online);
+                ui.pending = 1;
+            }
+            else if (deploying)
+            {
+                // the directory can announce play before the first host snapshot
+                if (!ui.ready)
+                    select_player(ui.character, 1);
+                if (v->match && online_begin())
+                    return ONLINE_START;
             }
         }
         if (returning && (!v || !v->admitted || v->finished || !v->room.directory.playing))
@@ -1112,7 +1180,15 @@ sint32 online_menu(void)
                     error("SELECT NEXT MISSION IN SETTINGS");
             }
         }
-        if (ui.editing)
+        if (deploying || connecting)
+        {
+            NET_SESSION_PROGRESS link = net_session_peer_progress(online, v->room.directory.host);
+            panel(deploying ? "Deployment" : "Assembly Room");
+            label(-550, 210, 2, GOLD, ui.pending ? "Leaving server..." : connecting ? connection_stage(link, v->token < v->room.directory.host) : "Waiting for deployment...");
+            if (!ui.pending)
+                label(-550, 270, 2, PAPER, "Go back to cancel");
+        }
+        else if (ui.editing)
             editor(edge);
         else if (ui.page == ROUTE)
         {
@@ -1158,14 +1234,27 @@ sint32 online_menu(void)
             lobby(v, edge);
         if (!ui.editing)
         {
-            const char *hint = ui.creating ? "Opening server..." : ui.joining ? "Joining server..." : failure[0] ? failure : online_status[0] ? online_status : ui.admitted && v && v->error[0] ? "Connection interrupted" : NULL;
+            const char *hint = ui.creating ? "Opening server..." : ui.joining ? "Joining server..." : failure[0] ? failure : online_status[0] ? online_status : ui.admitted && v && v->error[0] ? v->error : NULL;
             if (hint)
                 label(-554, 435, 2, GREEN, "%.52s", hint);
         }
         present();
-        if (getenv("MOH_LAN_TRACE") && (edge || xport_frame() - start >= 120))
+        if (getenv("MOH_LAN_TRACE") && (admitted || edge || xport_frame() - start >= 120))
         {
             printf("MENU %u item %u edge %x rooms %u players %u ready %u match %u chat %u edit %u %s\n", ui.page, ui.cursor, edge, ui.page == ROOMS ? ui.visible_count : 0, online ? v ? v->player_count : 0 : 0, ui.ready, online ? v ? v->match : 0 : 0, online && v ? v->chat_count : 0, ui.editing, online_status);
+            if (v && v->admitted)
+            {
+                for (uint32 i = 0; i < v->room.directory.member_count; ++i)
+                {
+                    uint32 token = v->room.directory.members[i];
+                    if (token == v->token || !v->room.directory.online[i])
+                        continue;
+                    NET_SESSION_PROGRESS link = net_session_peer_progress(online, token);
+                    NET_STATS stats;
+                    sint32 connected = net_session_peer_stats(online, token, &stats) == NET_OK;
+                    printf("LINK %u attempt %u turn %d relayOnly %d local %d remote %d connected %d relay %d %.63s\n", i, link.attempt, link.turn_available, link.relay_only, link.local_description, link.remote_description, connected, stats.relay, v->error);
+                }
+            }
             fflush(stdout);
             start = xport_frame();
         }

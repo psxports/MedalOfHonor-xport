@@ -29,7 +29,8 @@ enum
 {
     WINDOW = 64,
     CAMPAIGN = 7,
-    PROTOCOL = 0x4D4F4805
+    NPC_BYTES = (sizeof(level_scene.descs) / sizeof(level_scene.descs[0]) + 7) / 8,
+    PROTOCOL = 0x4D4F4806
 };
 
 typedef struct
@@ -57,6 +58,7 @@ typedef struct
     PLAYER_CHECKPOINT players[4];
     // the campaign admits five live NPCs and may retain dying actors
     NPC_POSE npcs[8];
+    uint8 hits[4][4], killed[NPC_BYTES], lives[4];
 } STEP;
 
 typedef struct
@@ -84,6 +86,7 @@ static struct
     uint32 joining, ack[4], previous, predicted, authority;
     NET_SESSION_FRAME history[WINDOW];
     PLAYER_CHECKPOINT before[WINDOW];
+    uint8 hits[4][4], killed[NPC_BYTES], lives[4];
     SNAPSHOT snapshot;
 } game;
 
@@ -447,6 +450,52 @@ static void capture(PLAYER_CHECKPOINT *out, uint32 slot)
     game.scores[slot] = a->player.score;
 }
 
+void online_hit(uint32 slot, uint32 direction)
+{
+    if (!online_coop() || !game.authority || slot >= game.maximum || direction >= 4)
+        return;
+    ++game.hits[slot][direction];
+    if (slot == game.slot)
+        level_panels.damage_ticks[direction] = 40;
+}
+
+void online_reset_npcs(void)
+{
+    memset(game.killed, 0, sizeof(game.killed));
+}
+
+void online_kill_npc(uint32 object)
+{
+    if (!online_coop() || !game.authority)
+        return;
+    const ACTOR_SLOT *a = registered_actor_slot(object);
+    for (uint32 d = 0; d < level_scene.desc_count; ++d)
+    {
+        if (a->desc == level_scene.descs + d)
+        {
+            game.killed[d >> 3] |= 1u << (d & 7);
+            break;
+        }
+    }
+}
+
+static uint32 killed(const STEP *step, uint32 d)
+{
+    return step->killed[d >> 3] & (1u << (d & 7));
+}
+
+static void feedback(const STEP *step)
+{
+    // counters survive dropped frames without replaying hits on entry
+    for (uint32 i = 0; i < 4; ++i)
+    {
+        if (!game.joining && game.hits[game.slot][i] != step->hits[game.slot][i])
+            level_panels.damage_ticks[i] = 40;
+    }
+    memcpy(game.hits, step->hits, sizeof(game.hits));
+    memcpy(game.killed, step->killed, sizeof(game.killed));
+}
+
 static void capture_npcs(STEP *step)
 {
     uint32 count = 0;
@@ -458,6 +507,10 @@ static void capture_npcs(STEP *step)
         {
             if (a->desc != level_scene.descs + d)
                 continue;
+            if (a->health)
+                game.killed[d >> 3] &= ~(1u << (d & 7));
+            else if (a->flags & 0x20000000)
+                game.killed[d >> 3] |= 1u << (d & 7);
             NPC_POSE *pose = step->npcs + count++;
             pose->descriptor = d + 1;
             pose->identity = a->desc->identity;
@@ -469,6 +522,9 @@ static void capture_npcs(STEP *step)
             break;
         }
     }
+    memcpy(step->lives, game.lives, sizeof(step->lives));
+    memcpy(step->hits, game.hits, sizeof(step->hits));
+    memcpy(step->killed, game.killed, sizeof(step->killed));
 }
 
 void online_sync_npc(uint32 object)
@@ -497,7 +553,21 @@ void online_sync_npc(uint32 object)
             a->health = pose->health;
         if (step->tick % 30 == 1 && !game.predicted && getenv("MOH_LAN_TRACE"))
             printf("NPC SYNC %u desc %u at %d %d %d yaw %d\n", step->tick, pose->descriptor, a->motion.pos.x >> 16, a->motion.pos.y >> 16, a->motion.pos.z >> 16, a->motion.rot.y >> 16);
-        break;
+        return;
+    }
+    // a dropped death frame can leave a live local actor after its pose disappears
+    if (a->health && a->desc)
+    {
+        for (uint32 d = 0; d < level_scene.desc_count; ++d)
+        {
+            if (a->desc == level_scene.descs + d && killed(step, d))
+            {
+                a->frame_flags |= 0x4000;
+                a->flags |= 0x20000000;
+                a->health = 0;
+                break;
+            }
+        }
     }
 }
 
@@ -516,8 +586,10 @@ static void world(SNAPSHOT *s, uint32 write)
         }
         else
         {
-            if (s->removed[d])
+            if (s->removed[d] || (game.coop && killed(&s->step, d)))
                 desc->flags |= 2;
+            else if (game.coop)
+                desc->flags &= ~2u;
             memcpy(desc->variables, s->variables[d], 4);
         }
     }
@@ -548,7 +620,7 @@ static void world(SNAPSHOT *s, uint32 write)
         }
         else
         {
-            if (s->removed[d] && (a->kind == 2 || a->kind == 3 || a->kind == 6 || (game.coop && a->kind == 0x65)))
+            if ((game.coop && killed(&s->step, d)) || (s->removed[d] && (a->desc->kind == 2 || a->desc->kind == 3 || a->desc->kind == 6 || (game.coop && a->kind == 0x65))))
             {
                 if (game.coop)
                     level_remove_actor(actor_id(a));
@@ -598,12 +670,50 @@ static void world(SNAPSHOT *s, uint32 write)
     }
 }
 
+static void relocate(uint32 slot, const uint32 pos[3])
+{
+    ACTOR_SLOT *a = registered_actor_slot(actors.players[slot]);
+    ACTOR_SLOT *camera = registered_actor_slot(actors.cameras[slot]);
+    for (uint32 k = 0; k < 3; ++k)
+    {
+        camera->motion.pos.axis[k] += pos[k] - a->motion.pos.axis[k];
+        a->motion.pos.axis[k] = pos[k];
+    }
+    camera->motion.frame_pos = camera->motion.prev_pos = camera->motion.pos;
+    a->motion.frame_pos = a->motion.prev_pos = a->motion.pos;
+    a->parent_handle = a->support_flags = 0;
+    memset(&a->motion.delta, 0, sizeof(a->motion.delta));
+}
+
+static void revive(ACTOR_SLOT *a)
+{
+    a->health = a->initial_health;
+    a->frame_flags &= ~0x4000u;
+    a->flags &= ~0x20000000u;
+    a->player.charge_ticks = a->player.throw_ticks = a->player.trigger_held = 0;
+    if (a->player.port == game.slot)
+        memset(level_panels.damage_ticks, 0, sizeof(level_panels.damage_ticks));
+}
+
 static void restore(const STEP *step, uint32 slot, uint32 fresh)
 {
     ACTOR_SLOT *a = registered_actor_slot(actors.players[slot]);
     PLAYER_CHECKPOINT p = step->players[slot];
     uint32 local = slot == game.slot;
     NET_SESSION_REPLAY plan;
+    if (game.coop && p.health)
+    {
+        if (game.lives[slot] != step->lives[slot])
+        {
+            fresh = 1;
+            revive(a);
+            if (local)
+                memset(game.history, 0, sizeof(game.history));
+        }
+        a->frame_flags &= ~0x4000u;
+        a->flags &= ~0x20000000u;
+    }
+    game.lives[slot] = step->lives[slot];
     // rebase pending movement only, without replaying shots, scripts or sounds
     if (local && !fresh && p.health && a->health && net_session_replay_plan(&plan, game.history, WINDOW, slot, game.serial - 1, game.previous, step->ack[slot], 0) && plan.count)
     {
@@ -640,7 +750,10 @@ static void restore(const STEP *step, uint32 slot, uint32 fresh)
             }
         }
     }
-    memcpy(a->motion.pos.axis, p.pos, sizeof(p.pos));
+    if (fresh && game.coop)
+        relocate(slot, p.pos);
+    else
+        memcpy(a->motion.pos.axis, p.pos, sizeof(p.pos));
     memcpy(a->motion.rot.axis, p.rotation, sizeof(p.rotation));
     memcpy(a->motion.vel.axis, p.velocity, sizeof(p.velocity));
     a->player.sight.pitch = p.pitch;
@@ -686,6 +799,30 @@ static sint32 wait_for_players(void)
         xport_timer_wait_frame(xport_frame() + 1);
     }
     return 0;
+}
+
+static void deploy(uint32 slot, uint32 joining)
+{
+    uint32 object = actors.players[slot];
+    ACTOR_SLOT *guest = registered_actor_slot(object);
+    if (!joining && guest->health)
+        return;
+    uint32 target = joining ? actors.players[game.slot] : level_closest_player(object);
+    const ACTOR_SLOT *owner = registered_actor_slot(target);
+    if (!owner->health || target == object)
+        return;
+    if (!guest->health)
+    {
+        revive(guest);
+        ++game.lives[slot];
+    }
+    guest->motion.floor_y = owner->motion.floor_y;
+    guest->motion.grounded = owner->motion.grounded;
+    relocate(slot, owner->motion.pos.axis);
+    memset(&guest->motion.vel, 0, sizeof(guest->motion.vel));
+    guest->motion.rot = owner->motion.rot;
+    guest->player.sight.yaw = owner->player.sight.yaw;
+    guest->player.sight.pitch = owner->player.sight.pitch;
 }
 
 static void roster(const NET_SESSION_VIEW *v, uint32 host)
@@ -833,6 +970,8 @@ sint32 online_step(XportDesktopInput inputs[4])
         *step = (STEP){PROTOCOL, game.tick + 1, game.match, game.seed, level_timing.ticks, game.mask, (game.mask & ~previous_mask) != 0};
         for (uint32 i = 0; i < game.maximum; ++i)
         {
+            if (game.coop && game.tick && online_present(i))
+                deploy(i, i != game.slot && !(previous_mask & (1u << i)));
             capture(step->players + i, i);
             NET_SESSION_INPUT c = frame.commands[i];
             step->tokens[i] = game.tokens[i];
@@ -892,6 +1031,8 @@ sint32 online_step(XportDesktopInput inputs[4])
                         if (getenv("MOH_LAN_TRACE"))
                             printf("SNAPSHOT %u slot %u\n", step->tick, game.slot);
                     }
+                    if (game.coop)
+                        feedback(step);
                     // a delayed packet must not rewind the running campaign animation clock
                     if (!game.coop || game.joining || !game.tick)
                         level_timing.ticks = step->clock;

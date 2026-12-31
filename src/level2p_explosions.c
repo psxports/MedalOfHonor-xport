@@ -954,7 +954,7 @@ static void multiplayer_draw_tracer(uint32 owner)
     proj_depth = xport_gte_read_data(19);
     if ((sint32)proj_depth < 0 || (sint32)proj_depth >> 4 >= 512)
         return;
-    hd_tracer(packet, owner, shot->flags & 0x2000 ? shot->launch_pos.axis : registered_actor_slot(owner)->motion.frame_pos.axis);
+    hd_tracer(packet, owner, registered_actor_slot(owner)->motion.pos.axis, shot->flags & 0x2000 ? shot->launch_pos.axis : registered_actor_slot(owner)->motion.frame_pos.axis);
     if (shot->flags & 0x2000)
     {
         x = shot->launch_pos.wrap.x >> 16;

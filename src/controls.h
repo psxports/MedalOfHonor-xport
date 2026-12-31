@@ -60,9 +60,7 @@ extern LEVEL_INPUT level_input;
 void reset_pad_bindings(void);
 uint32 control_mag(uint32 value);
 
-#if defined(AP_WIN) || defined(AP_WEB)
 uint32 modern_pointer(const XportDesktopInput *input, sint32 *out_x, sint32 *out_y);
-#endif
 extern uint32 modern_pause_move;
 extern uint32 modern_active;
 uint32 classic_controls(void);

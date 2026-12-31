@@ -38,7 +38,6 @@ static MODERN_PAD modern[4];
 uint32 modern_active;
 static uint32 classic;
 
-#if defined(AP_WIN) || defined(AP_WEB)
 static sint32 controls_key(uint32 key)
 {
     if (key != 2 || lan_active())
@@ -47,23 +46,16 @@ static sint32 controls_key(uint32 key)
     modern_reset();
     return 1;
 }
-#endif
 
 uint32 classic_controls(void)
 {
-#if defined(AP_WIN) || defined(AP_WEB)
     return classic;
-#else
-    return 1;
-#endif
 }
 
 void modern_capture(uint32 playing)
 {
-#if defined(AP_WIN) || defined(AP_WEB)
     xport_set_function_key_handler(controls_key);
     xport_pointer_mode(playing && !classic);
-#endif
 }
 
 void modern_reset(void)
@@ -73,7 +65,6 @@ void modern_reset(void)
     modern_active = 0;
 }
 
-#if defined(AP_WIN) || defined(AP_WEB)
 static sint32 stick_axis(uint8 raw, sint32 limit)
 {
     sint32 value = (sint32)raw - 128;
@@ -82,15 +73,13 @@ static sint32 stick_axis(uint8 raw, sint32 limit)
     return (value + (value < 0 ? 24 : -24)) * (limit / 104);
 }
 
-static sint32 mouse_axis(sint32 delta)
+enum
 {
-    return (delta < -1024 ? -1024 : delta > 1024 ? 1024 : delta) * 65536;
-}
-#endif
+    MOUSE_DELTA_LIMIT = 1024
+};
 
 uint32 modern_pause_move;
 
-#if defined(AP_WIN) || defined(AP_WEB)
 uint32 modern_pointer(const XportDesktopInput *input, sint32 *out_x, sint32 *out_y)
 {
     sint32 w = input->width, h = input->height;
@@ -144,11 +133,9 @@ static void pause_pointer(const XportDesktopInput *input)
     else
         modern_pause_move = *selection != left;
 }
-#endif
 
 void modern_sample(uint32 paused)
 {
-#if defined(AP_WIN) || defined(AP_WEB)
     XportDesktopInput input;
     uint32 available = lan_active() || xport_desktop_input(&input);
     modern_active = available && !classic && !paused;
@@ -164,10 +151,10 @@ void modern_sample(uint32 paused)
             pad->wheel = 0;
             continue;
         }
-    #if USE_NET
+#if USE_NET
         if (lan_active())
             input = *lan_input(i);
-    #endif
+#endif
         uint32 device = lan_active() ? 0 : i;
         const uint8 *keys = input.keys;
         if (!device)
@@ -203,7 +190,8 @@ void modern_sample(uint32 paused)
         pad->axis[3] = stick_axis(axes[0], 0x480000);
         if (!device)
         {
-            if (input.dx || input.dy || keys[2])
+            XportMouseMotion mouse = xport_mouse_motion(input.dx, input.dy, keys[2], MOUSE_DELTA_LIMIT);
+            if (mouse.dx || mouse.dy || mouse.right)
                 pad->stick_look = 0;
             else if (pad->axis[2] || pad->axis[3])
                 pad->stick_look = 1;
@@ -211,11 +199,10 @@ void modern_sample(uint32 paused)
                 pad->axis[0] = (keys['S'] - keys['W']) * LEVEL_MOVEMENT_GAIN;
             if (keys['D'] || keys['A'])
                 pad->axis[1] = (keys['D'] - keys['A']) * LEVEL_MOVEMENT_GAIN;
-            pad->axis[2] += mouse_axis(input.dy) * 2;
-            pad->axis[3] += mouse_axis(input.dx);
+            pad->axis[2] += mouse.dy * 131072;
+            pad->axis[3] += mouse.dx * 65536;
         }
     }
-#endif
 }
 
 uint32 modern_axis(uint32 port, uint32 axis)
@@ -401,28 +388,24 @@ uint32 mounted_view(uint32 owner, MATRIXF *basis)
 
 uint32 modern_look(uint32 owner, uint32 preview, MATRIXF *basis)
 {
-#if defined(AP_WIN) || defined(AP_WEB)
     if (!owner || (modern[0].owner != owner && modern[1].owner != owner && modern[2].owner != owner && modern[3].owner != owner) || (registered_actor_slot(owner)->player.flags & 0x4000))
         return 0;
     uint32 port = registered_actor_slot(owner)->player.port;
     if (preview && (port != lan_slot() || online_paused()))
         return 0;
     const PLAYER_SIGHT *sight = &registered_actor_slot(owner)->player.sight;
-    sint32 dx = 0, dy = 0, aim = 0;
+    XportMouseMotion mouse = {0};
     if (preview && !level_pause.active)
-        xport_mouse_pending(&dx, &dy, &aim);
+        mouse = xport_mouse_preview(MOUSE_DELTA_LIMIT);
     /* keep interpolation for stick turns until the mouse moves */
-    if (preview && modern[port].stick_look && !dx && !dy && !aim)
+    if (preview && modern[port].stick_look && !mouse.dx && !mouse.dy && !mouse.right)
         return 0;
-    float gain = (aim || modern_action(port, 8, 0)) ? 0.5f : 1.0f;
-    float yaw = ((float)(sight->yaw & 0xFFFFFFF) / 65536.0f + gain * mouse_axis(dx) / 65536.0f) * RAD12;
-    float pitch = ((sint32)sight->pitch - gain * mouse_axis(dy)) / 65536.0f;
+    float gain = (mouse.right || modern_action(port, 8, 0)) ? 0.5f : 1.0f;
+    float yaw = ((float)(sight->yaw & 0xFFFFFFF) / 65536.0f + gain * mouse.dx) * RAD12;
+    float pitch = ((sint32)sight->pitch - gain * (mouse.dy * 65536)) / 65536.0f;
     pitch = fmaxf(-682.0f, fminf(682.0f, pitch)) * RAD12;
     look_basis(yaw, pitch, basis);
     return 1;
-#else
-    return 0;
-#endif
 }
 
 void modern_camera(uint32 owner, MATRIX *matrix)

@@ -145,6 +145,9 @@ uint32 level_begin_death_camera(uint32 owner, uint32 unused, uint32 reason)
     flags = registered_actor_slot(owner)->frame_flags;
     if ((flags & 0x4000) == 0)
         return 0;
+    // keep the player callbacks intact until the owner deploys the next life
+    if (online_playing() && lan_coop() && registered_actor_slot(level_closest_player(owner))->health)
+        return 0;
     src = registered_actor_slot(actors.cameras[0]);
     registered_actor_slot(owner)->update = level_update_player_camera_sequence;
     registered_actor_slot(owner)->hit = NULL;

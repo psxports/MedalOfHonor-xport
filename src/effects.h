@@ -210,6 +210,7 @@ typedef struct PROJECTILE_STATE
     AXIS_VECTOR angular_vel;
     uint32 prev_speed;
     AXIS_VECTOR launch_pos;
+    AXIS_VECTOR tracer_offset;
     uint16 flags, lifetime;
     uint8 restore_delay, fuse, grenade_preset;
 } PROJECTILE_STATE;

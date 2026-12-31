@@ -8,6 +8,7 @@ void level_music_irq(void);
 uint32 level_start_music_stream(const char *filename, uint32 filename_bytes);
 void level_reserve_music_blocks(void);
 void music_start_cur_path(void);
+void level_pan_voice(uint32 voice, sint16 *left_out, sint16 *right_out, sint32 mode);
 void level_stop_music(void);
 uint32 level_create_voice_actor(uint32 kind, sint32 identifier, uint32 delay, uint32 delay_random, uint32 volume, uint32 volume_random, uint32 pitch, uint32 pitch_random, uint32 point_idx);
 void level_select_voice_point(uint32 selector);

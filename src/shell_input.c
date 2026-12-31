@@ -243,7 +243,6 @@ static void input_shared_bit(BUTTON_EVENT *event, uint32 mask)
     input_changed(event, event->prev, event->cur);
 }
 
-#if defined(AP_WIN) || defined(AP_WEB)
 static uint32 pointer_region(const SHELL_IMAGE *image, sint32 x, sint32 y, uint32 *u, uint32 *v)
 {
     if (!image || image->disabled || !image->tex || !image->tex->first)
@@ -343,7 +342,6 @@ static void shell_pointer(void)
     if (scr->selection)
         *scr->selection = hit->idx;
 }
-#endif
 
 void shell_poll_input(void)
 {
@@ -352,9 +350,7 @@ void shell_poll_input(void)
     FUNCTION_MARKER(0x8005D590, "SHELL.BIN");
     input_packet(0);
     input_packet(1);
-#if defined(AP_WIN) || defined(AP_WEB)
     shell_pointer();
-#endif
     for (player = 0; player < 2; ++player)
     {
         BUTTON_EVENT *event = &pads[player].events[18 + player * 8];

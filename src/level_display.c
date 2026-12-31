@@ -498,7 +498,10 @@ void level_draw_scene(void)
         if (i != lan_slot() && online_present(i) && registered_actor_slot(partner)->health)
             hd_partner(partner);
     }
+    actors.players[0] = player;
     hd_names(0);
+    if (lan_coop() && lan_slot())
+        actors.players[0] = actors.players[lan_slot()];
     level_draw_text(level_disp.ordering, level_disp.packet_idx, 0);
     level_text.count = count;
     level_draw_actor_list(actor_id(actors.head));

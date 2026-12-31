@@ -48,6 +48,8 @@ void level_remove_actor(uint32 object)
     if (desc)
     {
         retained = flags >> 29 & 1;
+        if (retained && registered_actor_slot(object)->steering.allocation)
+            online_kill_npc(object);
         if ((sint32)desc->kind == 2 || (sint32)desc->kind == 3 || (sint32)desc->kind == 6)
         {
             if (desc->placement.flags & 8)

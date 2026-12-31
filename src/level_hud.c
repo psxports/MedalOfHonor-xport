@@ -479,7 +479,7 @@ void level_draw_health_ring(uint32 object)
         setSemiTrans(arc, timer < 25);
     }
     POLY_FT4 *compass = &level_panels.compass[packet_idx];
-    hd_style(compass, HD_LEFT);
+    hd_style(compass, HD_COMPASS);
     AddPrim(ordering_table, compass);
 }
 

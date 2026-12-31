@@ -1,4 +1,5 @@
 #include "level_music.h"
+#include "lan.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -29,7 +30,6 @@ static void level_release_voice_actor(uint32 owner);
 static void level_release_sample_bank(uint32 idx);
 static void level_reset_bank_slots(void);
 static void level_start_sample(sint32 bank, sint32 sample, uint32 voice, sint32 left, sint32 right, uint32 pitch, uint32 pitch_random);
-static void level_pan_voice(uint32 voice, sint16 *left_out, sint16 *right_out, sint32 mode);
 static uint32 level_sample_pitch(uint32 sample, uint32 programs, const uint8 *header);
 
 void level_music_transfer_complete(void)
@@ -987,7 +987,7 @@ static sint32 level_attenuate_volume(sint32 distance, sint32 mode)
     return (sint32)(amount * (uint32)level_parameters.effects_volume) >> 7;
 }
 
-static void level_pan_voice(uint32 voice, sint16 *left_out, sint16 *right_out, sint32 mode)
+void level_pan_voice(uint32 voice, sint16 *left_out, sint16 *right_out, sint32 mode)
 {
     uint32 saved_transform[8];
     sint16 vector[3];
@@ -1006,7 +1006,7 @@ static void level_pan_voice(uint32 voice, sint16 *left_out, sint16 *right_out, s
     saved_transform[4] = first_word;
     first_word = xport_gte_read_control(6);
     second_word = xport_gte_read_control(7);
-    camera = actors.cameras[0];
+    camera = actors.cameras[lan_active() ? lan_slot() : 0];
     saved_transform[6] = first_word;
     saved_transform[7] = second_word;
     level_relative_sound_pos(camera, level_audio.voices[voice].pos.bits, vector);

@@ -494,7 +494,8 @@ static void level_update_explosion(uint32 object)
         burst->grps[0].motion.explosion.timer = timer;
         if ((sint32)timer <= 0)
         {
-            player = level_closest_player(object);
+            uint32 listener = lan_coop() ? lan_slot() : 0;
+            player = actors.players[listener];
             explosion_x = registered_actor_slot(object)->motion.pos.wrap.x;
             player_x = registered_actor_slot(player)->motion.pos.wrap.x;
             dx = (sint16)((player_x - explosion_x) >> 16);
@@ -527,7 +528,7 @@ static void level_update_explosion(uint32 object)
             if (distance < 3000)
             {
                 strength = (3000 - distance) >> 4;
-                level_shake_camera(actors.cameras[0], strength, 10);
+                level_shake_camera(actors.cameras[listener], strength, 10);
                 level_set_vibration(0, 0, strength, 10, 1);
             }
         }
@@ -944,6 +945,21 @@ uint32 level_create_bullet(uint32 owner, uint32 first_bone, uint32 second_bone, 
     if (registered_actor_slot(owner)->flags & 1 && player_progress.active_cheats & 0x20)
         shot->flags = (uint16)0xA40;
     level_initialize_tracer(object, 0xE6, 0xB4, 0x46, 0x28, 0x14, 10);
+    // keep the network shot on the sight line and start its visible trail at the local muzzle
+    if (lan_coop() && registered_actor_slot(owner)->kind == 1 && registered_actor_slot(owner)->player.port == lan_slot())
+    {
+        SVECTOR muzzle;
+        if (aimed_muzzle(owner, 0, &muzzle))
+        {
+            const sint16 tip[3] = {muzzle.vx, muzzle.vy, muzzle.vz};
+            // match the single-player barrel offset on subsequent segments
+            for (uint32 i = 0; i < 3; ++i)
+            {
+                shot->tracer_offset.axis[i] = (sint32)(((uint32)tip[i] << 16) - shot->launch_pos.axis[i]) >> 2;
+            }
+            shot->flags |= 0x2000;
+        }
+    }
     roles = registered_actor_slot(object)->roles;
     registered_actor_slot(object)->roles = roles | 0x90004;
     if (spread)
@@ -1105,6 +1121,26 @@ apply_acceleration:
     shot->prev_speed = registered_actor_slot(object)->motion.speed;
 }
 
+static void project_local_tracer(uint32 point[3], const uint32 *eye, const uint32 *launch)
+{
+    // follow the muzzle up close and converge on the physical shot at the tracer draw limit
+    sint64 depth = 0;
+    for (uint32 i = 0; i < 3; ++i)
+    {
+        depth += (sint64)level_disp.camera.m[2][i] * (sint32)(point[i] - launch[i]);
+    }
+    // convert the 12-bit view basis and 16-bit position to camera depth
+    depth >>= 12 + 16;
+    if (depth >= 8192)
+        return;
+    if (depth < 0)
+        depth = 0;
+    for (uint32 i = 0; i < 3; ++i)
+    {
+        point[i] += (uint32)(((sint32)(eye[i] - launch[i]) * (8192 - depth)) >> 13);
+    }
+}
+
 static void level_draw_tracer(uint32 object)
 {
     PROJECTILE_STATE *shot;
@@ -1116,10 +1152,34 @@ static void level_draw_tracer(uint32 object)
     ordering = level_disp.ordering;
     SetRotMatrix(&level_disp.camera);
     SetTransMatrix(&level_disp.camera);
-    x = (uint16)(registered_actor_slot(object)->motion.pos.wrap.x >> 16);
+    const ACTOR_SLOT *bullet = registered_actor_slot(object);
+    uint32 head[3], tail[3];
+    for (uint32 i = 0; i < 3; ++i)
+    {
+        head[i] = bullet->motion.pos.axis[i] + shot->tracer_offset.axis[i];
+        tail[i] = shot->flags & 0x2000 ? shot->launch_pos.axis[i] : bullet->motion.frame_pos.axis[i] + shot->tracer_offset.axis[i];
+    }
+    if (shot->tracer_offset.wrap.x || shot->tracer_offset.wrap.y || shot->tracer_offset.wrap.z)
+    {
+        const uint32 *eye = registered_actor_slot(actors.cameras[lan_slot()])->motion.pos.axis;
+        // wait for actual travel so camera motion cannot draw a segment across the barrel
+        if (!memcmp(bullet->motion.pos.axis, shot->launch_pos.axis, sizeof(head)))
+            return;
+        project_local_tracer(head, eye, shot->launch_pos.axis);
+        if (shot->flags & 0x2000)
+        {
+            for (uint32 i = 0; i < 3; ++i)
+            {
+                tail[i] = eye[i] + 4u * shot->tracer_offset.axis[i];
+            }
+        }
+        else
+            project_local_tracer(tail, eye, shot->launch_pos.axis);
+    }
+    x = head[0] >> 16;
     idx = level_disp.packet_idx;
-    y = (uint16)(registered_actor_slot(object)->motion.pos.wrap.y >> 16);
-    z = (uint16)(registered_actor_slot(object)->motion.pos.wrap.z >> 16);
+    y = head[1] >> 16;
+    z = head[2] >> 16;
     packet = &shot->tracers[idx];
     xport_gte_write_data(0, x | y << 16);
     /* vz0 discards the original unspecified upper half */
@@ -1131,20 +1191,11 @@ static void level_draw_tracer(uint32 object)
     proj_depth = xport_gte_read_data(19);
     if ((sint32)proj_depth < 0 || (sint32)proj_depth >> 4 >= 512)
         return;
-    hd_tracer(packet, object, shot->flags & 0x2000 ? shot->launch_pos.axis : registered_actor_slot(object)->motion.frame_pos.axis);
-    if (shot->flags & 0x2000)
-    {
-        x = shot->launch_pos.wrap.x >> 16;
-        shot->flags = (uint16)(shot->flags & 0xDFFF);
-        y = shot->launch_pos.wrap.y >> 16;
-        z = shot->launch_pos.wrap.z >> 16;
-    }
-    else
-    {
-        x = (uint16)(registered_actor_slot(object)->motion.frame_pos.wrap.x >> 16);
-        y = (uint16)(registered_actor_slot(object)->motion.frame_pos.wrap.y >> 16);
-        z = (uint16)(registered_actor_slot(object)->motion.frame_pos.wrap.z >> 16);
-    }
+    hd_tracer(packet, object, head, tail);
+    shot->flags &= 0xDFFF;
+    x = tail[0] >> 16;
+    y = tail[1] >> 16;
+    z = tail[2] >> 16;
     xport_gte_write_data(0, x | y << 16);
     xport_gte_write_data(1, (uint32)(sint32)(sint16)z);
     xport_gte_execute(0x180001);

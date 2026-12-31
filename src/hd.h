@@ -13,13 +13,14 @@ enum
     HD_FILL,
     HD_SKY,
     HD_FILTER,
+    HD_COMPASS,
     HD_NAME
 };
 
 void hd_names(uint32 channel);
 void hd_partner_assets(uint32 slot, const SCENE_MATERIAL *body, const uint8 *taf, uint32 size, const uint8 *textures, uint32 bytes);
 void hd_partner(uint32 object);
-void hd_tracer(const void *packet, uint32 object, const uint32 *tail);
+void hd_tracer(const void *packet, uint32 object, const uint32 *head, const uint32 *tail);
 void hd_quad(const void *packet, const void *owner, const uint32 *pos, uint32 angle, uint32 scale, uint32 width, uint32 height, const EFFECT_TEXTURE *tex);
 void hd_smoke(const void *packet, const uint32 *pos, uint32 angle, uint32 scale, uint32 width, uint32 height, const EFFECT_TEXTURE *tex);
 void hd_explosion_fire(const void *packet);
