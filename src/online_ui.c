@@ -1024,7 +1024,7 @@ static void lobby(const NET_SESSION_VIEW *v, uint32 edge)
 
 sint32 online_menu(void)
 {
-    static const NET_SESSION_CONFIG config = {"moh", "MHRM", "MHPK", "MHLN", 6, 31, 29, 0x4D4F4832, 37875, xport_frame, 0, 1};
+    static const NET_SESSION_CONFIG config = {"moh", "MHRM", "MHPK", "MHLN", 7, 31, 29, 0x4D4F4832, 37875, xport_frame, 0, 1, NET_SESSION_SPARSE};
     uint32 returning = online != NULL, sound = !returning, advance = returning;
     char failure[sizeof(online_status)] = {0};
     if (returning)

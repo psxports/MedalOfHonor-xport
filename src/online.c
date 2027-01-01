@@ -18,6 +18,7 @@
     #include "shell_session.h"
     #include "shell_progress.h"
     #include "render.h"
+    #include <stddef.h>
     #include <stdio.h>
     #include <stdlib.h>
     #include <string.h>
@@ -30,7 +31,9 @@ enum
     WINDOW = 64,
     CAMPAIGN = 7,
     NPC_BYTES = (sizeof(level_scene.descs) / sizeof(level_scene.descs[0]) + 7) / 8,
-    PROTOCOL = 0x4D4F4806
+    NETWORK_STEPS = FIELD_RATE / FIELDS_PER_STEP / 10,
+    VERIFY_TICKS = 10,
+    PROTOCOL = 0x4D4F4807
 };
 
 typedef struct
@@ -54,7 +57,6 @@ typedef struct
 {
     uint32 protocol, tick, match, seed, clock, mask, full;
     uint32 ack[4], tokens[4];
-    COMMAND command[4];
     PLAYER_CHECKPOINT players[4];
     // the campaign admits five live NPCs and may retain dying actors
     NPC_POSE npcs[8];
@@ -84,11 +86,35 @@ static struct
     sint32 scores[4];
     char names[4][17];
     uint32 joining, ack[4], previous, predicted, authority;
+    NET_SESSION_INPUT wire;
+    uint32 movement, wire_movement, changes[WINDOW];
     NET_SESSION_FRAME history[WINDOW];
     PLAYER_CHECKPOINT before[WINDOW];
     uint8 hits[4][4], killed[NPC_BYTES], lives[4];
+    uint32 published, cursor, priority, corrected, accepted, predicted_once, retained;
+    STEP candidate;
     SNAPSHOT snapshot;
 } game;
+
+// keep entity boundaries independent of local actor allocation order
+static uint32 state_record(const uint8 *data, uint32 size, uint32 offset, uint32 ordinal, uint32 *key)
+{
+    (void)data;
+    if (offset >= size || (size != sizeof(STEP) && size != sizeof(SNAPSHOT)))
+        return 0;
+    *key = ordinal;
+    if (offset < offsetof(STEP, players))
+        return offsetof(STEP, players) - offset;
+    if (offset < offsetof(STEP, npcs))
+        return sizeof(PLAYER_CHECKPOINT);
+    if (offset < offsetof(STEP, hits))
+        return sizeof(NPC_POSE);
+    if (offset < sizeof(STEP))
+        return sizeof(STEP) - offset;
+    if (offset < offsetof(SNAPSHOT, objectives))
+        return sizeof(WORLD_ACTOR);
+    return size - offset;
+}
 
 uint32 online_capacity(void)
 {
@@ -266,6 +292,7 @@ sint32 online_begin(void)
     memset(&game, 0, sizeof(game));
     save_profile();
     online_status[0] = 0;
+    net_session_events(online, state_record);
     game.match = v->match;
     game.seed = v->seed;
     game.epoch = v->room.directory.epoch;
@@ -346,6 +373,7 @@ static NET_SESSION_INPUT sample(void)
     uint32 raw = xport_input_read(0) & 65535;
     if (!xport_desktop_input(&d))
         memset(d.axes, 128, sizeof(d.axes));
+    game.movement = 0;
     uint32 edge = raw & ~game.last;
     game.last = raw;
     if (edge & PADstart)
@@ -386,6 +414,8 @@ static NET_SESSION_INPUT sample(void)
         buttons |= PADRleft;
     if (k['G'])
         buttons |= PADR1;
+    // keyboard movement is digital even though the game consumes it as stick axes
+    game.movement = k['W'] | (k['S'] << 1) | (k['A'] << 2) | (k['D'] << 3);
     uint8 *axes = d.axes[0];
     if (raw & (PADLup | PADLdown))
         axes[3] = raw & PADLup ? 0 : 255;
@@ -412,6 +442,18 @@ static NET_SESSION_INPUT sample(void)
     if (d.wheel)
         aux = d.wheel > 0 ? 11 : 12;
     return (NET_SESSION_INPUT){(uint16)((buttons & ~(PADstart | 0xF000)) | (aux << 12)), (uint16)((raw & ~PADstart) | (type == 3 ? PADstart : 0)), packed, type};
+}
+
+static NET_SESSION_INPUT network_sample(NET_SESSION_INPUT local, uint32 serial)
+{
+    const NET_SESSION_INPUT *held = &game.wire;
+    if (!(serial % NETWORK_STEPS) || held->type != local.type || held->buttons != local.buttons || held->raw_buttons != local.raw_buttons || game.wire_movement != game.movement)
+        return local;
+
+    // relative mouse motion is additive, only absolute stick samples can be replaced
+    uint32 relative = local.type == 3 ? 0xFFFFu : 0;
+    local.axes = (local.axes & relative) | (held->axes & ~relative);
+    return local;
 }
 
 static void decode(XportDesktopInput *out, COMMAND command)
@@ -507,9 +549,9 @@ static void capture_npcs(STEP *step)
         {
             if (a->desc != level_scene.descs + d)
                 continue;
-            if (a->health)
+            if (game.authority && a->health)
                 game.killed[d >> 3] &= ~(1u << (d & 7));
-            else if (a->flags & 0x20000000)
+            else if (game.authority && (a->flags & 0x20000000))
                 game.killed[d >> 3] |= 1u << (d & 7);
             NPC_POSE *pose = step->npcs + count++;
             pose->descriptor = d + 1;
@@ -529,7 +571,7 @@ static void capture_npcs(STEP *step)
 
 void online_sync_npc(uint32 object)
 {
-    if (!online_coop() || game.authority)
+    if (!online_coop() || game.authority || !game.corrected)
         return;
     ACTOR_SLOT *a = registered_actor_slot(object);
     const STEP *step = &game.snapshot.step;
@@ -715,7 +757,7 @@ static void restore(const STEP *step, uint32 slot, uint32 fresh)
     }
     game.lives[slot] = step->lives[slot];
     // rebase pending movement only, without replaying shots, scripts or sounds
-    if (local && !fresh && p.health && a->health && net_session_replay_plan(&plan, game.history, WINDOW, slot, game.serial - 1, game.previous, step->ack[slot], 0) && plan.count)
+    if (local && !fresh && p.health && a->health && net_session_replay_plan(&plan, game.history, WINDOW, slot, game.serial - 1, game.previous, game.cursor, 0) && plan.count)
     {
         PLAYER_CHECKPOINT origin = game.before[(plan.acknowledged + 1) % WINDOW];
         const PLAYER_CHECKPOINT *base = &origin;
@@ -897,6 +939,71 @@ static void presence(uint32 i)
     }
 }
 
+static uint32 priority(const STEP *step)
+{
+    uint32 hash = step->mask;
+    for (uint32 i = 0; i < game.maximum; ++i)
+    {
+        if (!(step->mask & (1u << i)))
+            continue;
+        const PLAYER_CHECKPOINT *p = step->players + i;
+        hash = hash * 31 + p->health;
+        hash = hash * 31 + p->score;
+        hash = hash * 31 + step->lives[i];
+    }
+    for (uint32 i = 0; i < NPC_BYTES; ++i)
+    {
+        hash = hash * 31 + step->killed[i];
+    }
+    return hash;
+}
+
+static uint32 write_prediction(uint8 *data, uint32 size)
+{
+    if (size != sizeof(STEP))
+        return 0;
+    memcpy(data, &game.candidate, size);
+    return size;
+}
+
+static void predict(uint32 tick)
+{
+    STEP *p = &game.candidate;
+    *p = (STEP){PROTOCOL, tick, game.match, game.seed, level_timing.ticks, game.mask, 0};
+    for (uint32 i = 0; i < game.maximum; ++i)
+    {
+        capture(p->players + i, i);
+        p->tokens[i] = game.tokens[i];
+        p->ack[i] = game.snapshot.step.ack[i];
+    }
+    if (game.coop)
+        capture_npcs(p);
+    net_session_verify(online, tick, priority(p), 0);
+    net_session_predict(online, game.match, tick, sizeof(*p), write_prediction);
+}
+
+// only rebase the age of this correction and any unconfirmed input edges
+static uint32 replay_cursor(uint32 age, uint32 ack)
+{
+    uint32 current = game.serial - 1;
+    uint32 cursor = age < current ? current - age : 0;
+    if (cursor < ack)
+        cursor = ack;
+    uint32 first = current >= WINDOW ? current - WINDOW + 2 : 1;
+    if (first <= ack)
+        first = ack + 1;
+    for (uint32 n = first; n <= cursor; ++n)
+    {
+        // unsent stick samples are local history, not pending remote changes
+        if (game.history[n % WINDOW].tick == n && game.changes[n % WINDOW] == n)
+        {
+            cursor = n - 1;
+            break;
+        }
+    }
+    return cursor < game.previous ? game.previous : cursor;
+}
+
 sint32 online_step(XportDesktopInput inputs[4])
 {
     if (!game.loaded && !wait_for_players())
@@ -911,12 +1018,17 @@ sint32 online_step(XportDesktopInput inputs[4])
     {
         game.epoch = v->room.directory.epoch;
         game.serial = game.previous = game.predicted = 0;
+        game.wire = (NET_SESSION_INPUT){0};
+        memset(game.changes, 0, sizeof(game.changes));
+        game.published = game.cursor = game.accepted = game.predicted_once = 0;
         memset(game.history, 0, sizeof(game.history));
         memset(game.ack, 0, sizeof(game.ack));
         NET_SESSION_STATE state;
         if (promoted && game.tick)
         {
             // only promote the checkpoint already validated and applied by this guest
+            game.corrected = 1;
+            game.retained = game.snapshot.step.mask;
             STEP *confirmed = &game.snapshot.step;
             if (net_session_state_read(online, game.match, &state) != NET_OK || state.size != (confirmed->full ? sizeof(SNAPSHOT) : sizeof(STEP)) || confirmed->tick != game.tick || memcmp(state.data, &game.snapshot, state.size))
                 return 0;
@@ -943,7 +1055,26 @@ sint32 online_step(XportDesktopInput inputs[4])
         }
     }
     game.authority = host;
+    // on handback the new owner may advertise its own loaded bit first
+    if (!host && (!(v->loaded & (1u << game.slot)) || !v->prepared))
+    {
+        if (!wait_for_players())
+            return 0;
+        if (game.epoch != v->room.directory.epoch)
+            return online_step(inputs);
+    }
     uint32 previous_mask = game.mask;
+    if (host && game.retained)
+    {
+        uint32 connected = 0;
+        for (uint32 i = 0; i < v->player_count; ++i)
+        {
+            const NET_SESSION_PLAYER *p = v->players + i;
+            if (p->slot < game.maximum && game.tokens[p->slot] == p->token)
+                connected |= 1u << p->slot;
+        }
+        game.retained &= connected;
+    }
     roster(v, host);
     while (host && net_session_handoff_wait(online, xport_frame()))
     {
@@ -961,9 +1092,17 @@ sint32 online_step(XportDesktopInput inputs[4])
     if (game.joining && !host)
         cmd = (NET_SESSION_INPUT){0, 0, 0x80808080, 4};
     NET_SESSION_FRAME frame = {0};
-    if (net_session_step(online, game.match, ++game.serial, &cmd, &frame) != NET_OK)
+    NET_SESSION_INPUT wire = network_sample(cmd, game.serial + 1);
+    if (net_session_step(online, game.match, game.serial + 1, &wire, &frame) != NET_OK)
         return 0;
+    if (wire.axes != game.wire.axes || wire.buttons != game.wire.buttons || wire.raw_buttons != game.wire.raw_buttons || wire.type != game.wire.type)
+        game.changes[(game.serial + 1) % WINDOW] = game.serial + 1;
+    game.wire = wire;
+    game.wire_movement = game.movement;
+    ++game.serial;
     STEP *step = &game.snapshot.step;
+    game.corrected = 0;
+    net_session_flush(online);
     COMMAND neutral = {0x80808080, 0, 0};
     if (host)
     {
@@ -971,15 +1110,14 @@ sint32 online_step(XportDesktopInput inputs[4])
         for (uint32 i = 0; i < game.maximum; ++i)
         {
             if (game.coop && game.tick && online_present(i))
-                deploy(i, i != game.slot && !(previous_mask & (1u << i)));
+                deploy(i, i != game.slot && !((previous_mask | game.retained) & (1u << i)));
             capture(step->players + i, i);
             NET_SESSION_INPUT c = frame.commands[i];
             step->tokens[i] = game.tokens[i];
             step->ack[i] = game.ack[i];
-            game.ack[i] = frame.source[i];
-            if (c.type == 4 && online_present(i))
+            if (c.type == 4 && online_present(i) && frame.source[i] != game.ack[i])
                 step->full = 1;
-            step->command[i] = c.type == 4 || !c.type || !online_present(i) ? neutral : (COMMAND){c.axes, c.buttons, c.raw_buttons};
+            game.ack[i] = i == game.slot ? 0 : frame.source[i];
         }
         if (game.coop)
             capture_npcs(step);
@@ -988,8 +1126,18 @@ sint32 online_step(XportDesktopInput inputs[4])
             memset(game.snapshot.objects, 0, sizeof(game.snapshot.objects));
             world(&game.snapshot, 1);
         }
-        if (net_session_state_publish(online, game.match, game.serial, (const uint8 *)&game.snapshot, step->full ? sizeof(SNAPSHOT) : sizeof(STEP)) != NET_OK)
-            return 0;
+        game.retained &= ~game.mask;
+        uint32 hash = priority(step);
+        uint32 urgent = !game.published || promoted || step->full || game.mask != previous_mask || game.priority != hash;
+        if (urgent || !(game.serial % VERIFY_TICKS))
+        {
+            if (!urgent)
+                net_session_verify(online, game.serial, hash, VERIFY_TICKS * 2);
+            if (net_session_state_publish(online, game.match, game.serial, (const uint8 *)&game.snapshot, step->full ? sizeof(SNAPSHOT) : sizeof(STEP)) != NET_OK)
+                return 0;
+            game.published = game.serial;
+            game.priority = hash;
+        }
         game.tick = step->tick;
     }
     else
@@ -1015,6 +1163,13 @@ sint32 online_step(XportDesktopInput inputs[4])
                         if (inv->selection.active.kind >= 13 || inv->selection.active.slot >= 4)
                             return 0;
                     }
+                    uint32 ack = incoming.ack[game.slot];
+                    if (ack > game.serial || ack < game.accepted || incoming.tick != state.tick || incoming.tokens[game.slot] != v->token || (incoming.mask >> game.maximum))
+                        return 0;
+                    uint32 now = game.tick + game.predicted + 1;
+                    uint32 age = !game.joining && now > incoming.tick ? now - incoming.tick : 0;
+                    game.accepted = ack;
+                    game.cursor = replay_cursor(age, ack);
                     memcpy(&game.snapshot, state.data, state.size);
                     game.mask = step->mask;
                     if (game.joining)
@@ -1042,13 +1197,15 @@ sint32 online_step(XportDesktopInput inputs[4])
                         game.tokens[i] = step->tokens[i];
                     }
                     game.tick = step->tick;
-                    game.previous = step->ack[game.slot];
-                    game.joining = game.predicted = 0;
+                    game.previous = game.cursor;
+                    game.predicted = age < VERIFY_TICKS ? age : 0;
+                    game.joining = 0;
+                    game.corrected = 1;
                     net_session_state_applied(online, state.tick);
                     break;
                 }
             }
-            if (!game.joining && game.tick && game.predicted < 6)
+            if (!game.joining && game.tick && game.predicted < 4 * VERIFY_TICKS)
             {
                 ++game.predicted;
                 break;
@@ -1063,6 +1220,12 @@ sint32 online_step(XportDesktopInput inputs[4])
             emscripten_sleep(1);
     #endif
         }
+        uint32 tick = game.tick + game.predicted;
+        if (!game.corrected && (!game.predicted_once || !(tick % VERIFY_TICKS)))
+        {
+            predict(tick);
+            game.predicted_once = 1;
+        }
         uint32 idx = game.serial % WINDOW;
         NET_SESSION_FRAME *saved_frame = &game.history[idx];
         saved_frame->tick = saved_frame->source[game.slot] = game.serial;
@@ -1073,21 +1236,18 @@ sint32 online_step(XportDesktopInput inputs[4])
     for (uint32 i = 0; i < game.maximum; ++i)
     {
         presence(i);
-        COMMAND c = step->command[i];
-        if (game.predicted && (c.raw & PADstart))
-            c.raw &= ~PADstart;
-        if (i == game.slot)
-            c = cmd.type == 4 ? neutral : (COMMAND){cmd.axes, cmd.buttons, cmd.raw_buttons};
+        NET_SESSION_INPUT sample = i == game.slot ? cmd : frame.commands[i];
+        COMMAND c = sample.type == 4 || !sample.type ? neutral : (COMMAND){sample.axes, sample.buttons, sample.raw_buttons};
         decode(inputs + i, online_present(i) ? c : neutral);
     }
-    if (game.tick % 30 == 1 && getenv("MOH_LAN_TRACE"))
+    if ((game.tick + game.predicted) % 30 == 1 && getenv("MOH_LAN_TRACE"))
     {
         for (uint32 i = 0; i < game.maximum; ++i)
         {
             const ACTOR_SLOT *a = registered_actor_slot(actors.players[i]);
             printf("POS %u %d %d %d hp %u\n", i, a->motion.pos.x >> 16, a->motion.pos.y >> 16, a->motion.pos.z >> 16, a->health);
         }
-        printf("NET P%u tick %u mask %x host %u ack %u pause %u\n", game.slot + 1, game.tick, game.mask, host, game.previous, game.paused);
+        printf("NET P%u tick %u mask %x host %u ack %u pause %u\n", game.slot + 1, game.tick + game.predicted, game.mask, host, game.accepted, game.paused);
         fflush(stdout);
     }
     return 1;
@@ -1107,6 +1267,12 @@ void online_end(void)
     }
     if (v->token == v->room.directory.host)
     {
+        if (game.published != game.serial && net_session_state_publish(online, game.match, game.serial, (const uint8 *)&game.snapshot.step, sizeof(STEP)) != NET_OK)
+        {
+            net_session_leave(online);
+            game.match = 0;
+            return;
+        }
         NET_SESSION_STANDINGS result = {0};
         result.elapsed = game.tick;
         result.winner = game.slot;
